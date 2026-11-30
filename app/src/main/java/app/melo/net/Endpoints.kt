@@ -37,6 +37,9 @@ object Endpoints {
     /** Hôte des liens de playlists Apple Music partagés (import des titres uniquement). */
     const val APPLE_MUSIC_HOST = "music.apple.com"
 
+    /** Dernière release publiée d'un dépôt public (mises à jour de l'appli). */
+    fun latestRelease(repo: String) = "https://api.github.com/repos/$repo/releases/latest"
+
     fun playlist(id: String) = "$YOUTUBE_ORIGIN/playlist?list=$id"
     fun watch(id: String) = "$YOUTUBE_ORIGIN/watch?v=$id"
 }

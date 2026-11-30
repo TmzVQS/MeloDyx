@@ -46,6 +46,10 @@ class Prefs(context: Context) {
     private val _mode = MutableStateFlow(readEnum(KEY_MODE, SearchMode.MUSIC))
     val searchMode: StateFlow<SearchMode> = _mode.asStateFlow()
 
+    private val _autoCheckApp = MutableStateFlow(sp.getBoolean(KEY_AUTO_APP, true))
+    val autoCheckAppUpdates: StateFlow<Boolean> = _autoCheckApp.asStateFlow()
+    fun setAutoCheckAppUpdates(on: Boolean) { sp.edit { putBoolean(KEY_AUTO_APP, on) }; _autoCheckApp.value = on }
+
     var lastEngineUpdateCheck: Long
         get() = sp.getLong(KEY_LAST_UPDATE, 0L)
         set(value) = sp.edit { putLong(KEY_LAST_UPDATE, value) }
@@ -66,5 +70,6 @@ class Prefs(context: Context) {
         const val KEY_MODE = "search_mode"
         const val KEY_LAST_UPDATE = "last_engine_update_check"
         const val KEY_ASKED_PERM = "asked_permissions"
+        const val KEY_AUTO_APP = "auto_check_app_updates"
     }
 }

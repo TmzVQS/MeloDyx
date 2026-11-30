@@ -13,6 +13,7 @@ import app.melo.net.Http
 import app.melo.net.NetworkDownloader
 import app.melo.player.PlayerConnection
 import app.melo.potoken.PoTokenProviderImpl
+import app.melo.update.Updater
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -37,6 +38,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var downloads: Downloads; private set
     lateinit var account: Account; private set
     lateinit var player: PlayerConnection; private set
+    lateinit var updater: Updater; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -56,8 +58,14 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         downloads = Downloads(this, prefs, library)
         account = Account(this)
         player = PlayerConnection(this)
+        updater = Updater(this)
 
         createChannels()
+
+        // Nouvelle version de Mélo ? (une requête à l'ouverture, si l'option est active)
+        scope.launch {
+            if (prefs.autoCheckAppUpdates.value) updater.check()
+        }
 
         scope.launch {
             Engine.init(this@MeloApp)

@@ -71,6 +71,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val account = app.account
     val player = app.player
     val engine = Engine.state
+    val updater = app.updater
 
     private fun str(id: Int, vararg args: Any) = app.getString(id, *args)
 
@@ -259,6 +260,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playLocal(list: List<LocalTrack>, index: Int, shuffle: Boolean = false) = player.playLocal(list, index, shuffle)
+
+    // ------------------------------------------------------------ Mises à jour de Mélo
+
+    fun checkAppUpdate() { viewModelScope.launch { app.updater.check() } }
+
+    fun installAppUpdate(release: app.melo.update.Updater.Release) {
+        app.scope.launch { app.updater.downloadAndInstall(release) }
+    }
 
     // ------------------------------------------------------------ Moteur
 

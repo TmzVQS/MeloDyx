@@ -117,6 +117,18 @@
     <string name="about_privacy">Aucune pub, aucun pistage, aucun compte obligatoire. L\'appli ne s\'identifie jamais et ne collecte rien.</string>
     <string name="about_credits">Basé sur NewPipe Extractor, yt-dlp, FFmpeg, QuickJS et Media3. Le module poToken est adapté de NewPipe.</string>
 
+    <!-- Mises à jour de Mélo -->
+    <string name="set_app_update">Mises à jour de Mélo</string>
+    <string name="update_current">Version %1$s</string>
+    <string name="update_check">Rechercher</string>
+    <string name="update_install">Installer la %1$s</string>
+    <string name="update_install_short">Installer</string>
+    <string name="update_auto">Vérifier à l\'ouverture</string>
+    <string name="update_up_to_date">Mélo est à jour.</string>
+    <string name="update_error">Vérification impossible : %1$s</string>
+    <string name="update_footer">Les nouvelles versions viennent des releases GitHub du projet. Android demande une confirmation avant d\'installer.</string>
+    <string name="update_banner">Mélo %1$s est disponible</string>
+
     <!-- Erreurs -->
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>
     <string name="err_network">Pas de connexion Internet.</string>

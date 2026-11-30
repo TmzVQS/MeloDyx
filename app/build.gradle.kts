@@ -27,6 +27,9 @@ android {
         targetSdk = 36
         versionCode = meloVersionCode
         versionName = meloVersion
+        // Dépôt GitHub public dont les releases servent de source de mises à jour
+        val updateRepo = (findProperty("meloUpdateRepo") as String?).orEmpty()
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     // Un APK par architecture : Python + FFmpeg embarqués sont lourds.

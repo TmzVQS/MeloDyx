@@ -59,16 +59,11 @@ Le script compile et signe localement (la clé ne quitte jamais la machine), cr�
 
 ### Recevoir les mises à jour sur le téléphone
 
-Avec [Obtainium](https://github.com/ImranR98/Obtainium) (libre, installable depuis sa page
-GitHub ou F-Droid) :
-
-1. Sur GitHub : *Settings › Developer settings › Fine-grained tokens* › nouveau jeton limité au
-   seul dépôt Mélo, permission **Contents : Read-only**.
-2. Dans Obtainium : *Réglages › Sources › GitHub* › coller le jeton.
-3. *Ajouter une appli* › URL du dépôt › filtre d'APK `arm64-v8a` (selon le téléphone).
-
-Obtainium vérifie les nouvelles releases, prévient et installe la mise à jour. Le jeton reste
-sur le téléphone ; il n'est pas dans l'APK.
+Rien à faire : à l'ouverture, Mélo consulte la dernière release du dépôt public
+(`meloUpdateRepo` dans `gradle.properties`), télécharge l'APK adapté au téléphone et propose
+de l'installer (Android demande une confirmation). Réglages › Mises à jour de Mélo permet de
+vérifier à la main ou de désactiver la vérification. Pour un fork, changer `meloUpdateRepo`
+(vide = mises à jour désactivées).
 
 ## Architecture
 

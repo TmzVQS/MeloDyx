@@ -42,6 +42,7 @@ import app.melo.data.ThemeMode
 import app.melo.download.Engine
 import app.melo.ui.AppViewModel
 import app.melo.ui.theme.Melo
+import app.melo.update.Updater
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLogin: () -> Unit) {
@@ -54,6 +55,8 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     val engine by vm.engine.collectAsStateWithLifecycle()
     val updating by vm.updating.collectAsStateWithLifecycle()
     val engineMsg by vm.engineMessage.collectAsStateWithLifecycle()
+    val update by vm.updater.state.collectAsStateWithLifecycle()
+    val autoApp by vm.prefs.autoCheckAppUpdates.collectAsStateWithLifecycle()
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item {
@@ -62,6 +65,37 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
             Text(stringResource(R.string.settings), style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
                 color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
+        }
+
+        if (vm.updater.enabled) item {
+            val footer = when (val u = update) {
+                Updater.State.UpToDate -> stringResource(R.string.update_up_to_date)
+                is Updater.State.Error -> stringResource(R.string.update_error, u.message)
+                is Updater.State.Available -> u.release.notes.take(400).ifBlank { null }
+                else -> null
+            } ?: stringResource(R.string.update_footer)
+            Group(stringResource(R.string.set_app_update), footer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.update_current, BuildConfig.VERSION_NAME), color = c.text, fontSize = 17.sp)
+                    }
+                    when (val u = update) {
+                        Updater.State.Checking, Updater.State.Installing ->
+                            CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
+                        is Updater.State.Downloading -> Text("${(u.progress * 100).toInt()} %", color = c.accent, fontSize = 15.sp)
+                        is Updater.State.Available -> Text(stringResource(R.string.update_install, u.release.version), color = c.accent,
+                            fontSize = 15.sp, modifier = Modifier.clickable { vm.installAppUpdate(u.release) }.padding(6.dp))
+                        else -> Text(stringResource(R.string.update_check), color = c.accent, fontSize = 15.sp,
+                            modifier = Modifier.clickable(onClick = vm::checkAppUpdate).padding(6.dp))
+                    }
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.update_auto), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Switch(autoApp, vm.prefs::setAutoCheckAppUpdates,
+                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                }
+            }
         }
 
         item {

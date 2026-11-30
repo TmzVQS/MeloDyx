@@ -66,6 +66,11 @@ import app.melo.ui.components.SectionTitle
 import app.melo.ui.components.Segmented
 import app.melo.ui.components.TrackRow
 import app.melo.ui.theme.Melo
+import app.melo.update.Updater
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
 
 private enum class LibView { SONGS, ARTISTS }
@@ -76,6 +81,7 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     val all by vm.library.tracks.collectAsStateWithLifecycle()
     val loaded by vm.library.loaded.collectAsStateWithLifecycle()
     val now by vm.player.now.collectAsStateWithLifecycle()
+    val update by vm.updater.state.collectAsStateWithLifecycle()
     var view by rememberSaveable { mutableStateOf(LibView.SONGS) }
     var filter by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
@@ -123,6 +129,23 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
         item {
             LargeTitle(stringResource(R.string.tab_library)) {
                 AvatarButton(onOpenSettings, stringResource(R.string.cd_settings))
+            }
+        }
+
+        (update as? Updater.State.Available)?.let { u ->
+            item {
+                Row(
+                    Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp)).background(c.surface).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, null, tint = c.accent)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.update_banner, u.release.version), color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(onClick = { vm.installAppUpdate(u.release) }) {
+                        Text(stringResource(R.string.update_install_short), color = c.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
 
