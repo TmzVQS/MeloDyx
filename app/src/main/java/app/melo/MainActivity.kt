@@ -1,0 +1,234 @@
+package app.melo
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.PermissionChecker
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.melo.account.LoginActivity
+import app.melo.data.YouTubeRepo
+import app.melo.download.Downloads
+import app.melo.ui.AppViewModel
+import app.melo.ui.components.FullPlayer
+import app.melo.ui.components.MiniPlayer
+import app.melo.ui.components.rowStateOf
+import app.melo.ui.screens.DownloadsScreen
+import app.melo.ui.screens.LibraryScreen
+import app.melo.ui.screens.PlaylistsScreen
+import app.melo.ui.screens.SearchScreen
+import app.melo.ui.screens.SettingsScreen
+import app.melo.ui.theme.Melo
+import app.melo.ui.theme.MeloTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+
+enum class Tab { LIBRARY, SEARCH, PLAYLISTS, DOWNLOADS }
+
+class MainActivity : ComponentActivity() {
+
+    private val vm: AppViewModel by viewModels()
+    private val openPlayer = MutableStateFlow(false)
+    private val jumpToSearch = MutableStateFlow(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        vm.player.connect()
+        handleIntent(intent)
+        setContent {
+            val theme by vm.prefs.theme.collectAsStateWithLifecycle()
+            MeloTheme(theme) { Root() }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Lien partagé depuis YouTube, Apple Music, un navigateur… → recherche. */
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) openPlayer.value = true
+        if (intent?.action == Intent.ACTION_SEND) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            val link = YouTubeRepo.extractLink(text) ?: text.takeIf { it.isNotBlank() } ?: return
+            vm.submitSearch(link)
+            jumpToSearch.value = true
+        }
+    }
+
+    @Composable
+    private fun Root() {
+        val c = Melo.colors
+        var tab by rememberSaveable { mutableStateOf(Tab.LIBRARY) }
+        var settings by rememberSaveable { mutableStateOf(false) }
+        val playerOpen by openPlayer.collectAsStateWithLifecycle()
+        val jump by jumpToSearch.collectAsStateWithLifecycle()
+        val now by vm.player.now.collectAsStateWithLifecycle()
+        val playError by vm.player.error.collectAsStateWithLifecycle()
+        val dl by vm.downloads.items.collectAsStateWithLifecycle()
+        val index by vm.downloaded.collectAsStateWithLifecycle()
+
+        LaunchedEffect(jump) { if (jump) { tab = Tab.SEARCH; settings = false; jumpToSearch.value = false } }
+
+        // Permissions, une seule fois : notifications + lecture des morceaux existants
+        val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            vm.library.refresh()
+        }
+        LaunchedEffect(Unit) {
+            if (!vm.prefs.askedPermissions) {
+                vm.prefs.askedPermissions = true
+                val perms = buildList {
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        add(Manifest.permission.POST_NOTIFICATIONS); add(Manifest.permission.READ_MEDIA_AUDIO)
+                    } else {
+                        add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                        if (Build.VERSION.SDK_INT <= 28) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    }
+                }.filter { ContextCompat.checkSelfPermission(this@MainActivity, it) != PermissionChecker.PERMISSION_GRANTED }
+                if (perms.isNotEmpty()) permLauncher.launch(perms.toTypedArray())
+            }
+        }
+
+        val loginLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (it.resultCode == RESULT_OK) vm.onLoggedIn()
+        }
+        val login = { loginLauncher.launch(Intent(this, LoginActivity::class.java)) }
+
+        val miniHeight = if (now != null) 72.dp else 0.dp
+        val contentBottom = 64.dp + miniHeight + 40.dp
+
+        Box(Modifier.fillMaxSize().background(c.background)) {
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                if (settings) {
+                    SettingsScreen(vm, contentBottom, onBack = { settings = false }, onLogin = login)
+                } else {
+                    when (tab) {
+                        Tab.LIBRARY -> LibraryScreen(vm, contentBottom, onOpenSettings = { settings = true }, onGoSearch = { tab = Tab.SEARCH })
+                        Tab.SEARCH -> SearchScreen(vm, contentBottom)
+                        Tab.PLAYLISTS -> PlaylistsScreen(vm, contentBottom, onLogin = login)
+                        Tab.DOWNLOADS -> DownloadsScreen(vm, contentBottom)
+                    }
+                }
+            }
+
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                playError?.let { err ->
+                    Snackbar(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), containerColor = c.elevated, contentColor = c.text,
+                        action = { Text(stringResource(R.string.ok), color = c.accent, modifier = Modifier.clickable { vm.player.clearError() }.padding(8.dp)) }) {
+                        Text(stringResource(R.string.err_playback, err))
+                    }
+                }
+                now?.let {
+                    MiniPlayer(vm.player, it, onOpen = { openPlayer.value = true })
+                    Spacer(Modifier.height(8.dp))
+                }
+                BottomBar(tab, activeDownloads = dl.count { it.isActive }) { t -> tab = t; settings = false }
+            }
+
+            AnimatedVisibility(
+                visible = playerOpen && now != null,
+                enter = slideInVertically { it }, exit = slideOutVertically { it },
+            ) {
+                val n = now ?: return@AnimatedVisibility
+                BackHandler { openPlayer.value = false }
+                val online = n.onlineTrack
+                val item: Downloads.Item? = online?.let { o -> dl.firstOrNull { it.track.id == o.id } }
+                FullPlayer(
+                    player = vm.player,
+                    now = n,
+                    downloadState = rowStateOf(item, online != null && index.contains(online)),
+                    downloadProgress = item?.progress ?: 0f,
+                    onDownload = { online?.let(vm::download) },
+                    onClose = { openPlayer.value = false },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun BottomBar(tab: Tab, activeDownloads: Int, onSelect: (Tab) -> Unit) {
+        val c = Melo.colors
+        Column(Modifier.fillMaxWidth().background(c.background)) {
+            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+            Row(Modifier.fillMaxWidth().height(58.dp)) {
+                TabItem(Tab.LIBRARY, tab, Icons.Rounded.LibraryMusic, stringResource(R.string.tab_library), 0, onSelect)
+                TabItem(Tab.SEARCH, tab, Icons.Rounded.Search, stringResource(R.string.tab_search), 0, onSelect)
+                TabItem(Tab.PLAYLISTS, tab, Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.tab_playlists), 0, onSelect)
+                TabItem(Tab.DOWNLOADS, tab, Icons.Rounded.Download, stringResource(R.string.tab_downloads), activeDownloads, onSelect)
+            }
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        }
+    }
+
+    @Composable
+    private fun androidx.compose.foundation.layout.RowScope.TabItem(
+        t: Tab, current: Tab, icon: ImageVector, label: String, badge: Int, onSelect: (Tab) -> Unit,
+    ) {
+        val c = Melo.colors
+        val color = if (t == current) c.accent else c.iconMuted
+        Column(
+            Modifier.weight(1f).fillMaxSize().clickable { onSelect(t) }.padding(top = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BadgedBox(badge = { if (badge > 0) Badge(containerColor = c.accent, contentColor = c.onAccent) { Text("$badge") } }) {
+                Icon(icon, null, tint = color, modifier = Modifier.size(26.dp))
+            }
+            Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_PLAYER = "open_player"
+    }
+}

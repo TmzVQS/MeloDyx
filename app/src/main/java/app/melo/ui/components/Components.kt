@@ -1,0 +1,338 @@
+package app.melo.ui.components
+
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.util.LruCache
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.outlined.ArrowCircleDown
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.melo.R
+import app.melo.download.Downloads
+import app.melo.ui.theme.Melo
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// ---------------------------------------------------------------- Titres
+
+@Composable
+fun LargeTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(text, style = MaterialTheme.typography.displaySmall, color = Melo.colors.text, modifier = Modifier.weight(1f))
+        trailing()
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+        Text(text, style = MaterialTheme.typography.headlineSmall, color = Melo.colors.text, modifier = Modifier.weight(1f))
+        if (action != null) {
+            Text(action, color = Melo.colors.accent, fontSize = 15.sp, modifier = Modifier.clickable(onClick = onAction).padding(4.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Pochettes
+
+@Composable
+fun RemoteArtwork(url: String?, size: Dp, corner: Dp = 8.dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.MusicNote, null, tint = Melo.colors.iconMuted, modifier = Modifier.size(size * 0.4f))
+        if (url != null) {
+            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+private val artCache = object : LruCache<String, ImageBitmap>(120) {}
+private val noArt = HashSet<String>()
+
+/** Pochette intégrée au fichier (lue une fois, puis gardée en mémoire). */
+@Composable
+fun LocalArtwork(uri: Uri, size: Dp, corner: Dp = 8.dp, modifier: Modifier = Modifier, maxPx: Int = 320) {
+    val context = LocalContext.current
+    val key = "$uri@$maxPx"
+    val bitmap by produceState(artCache.get(key), key) {
+        if (value != null || key in noArt) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val r = MediaMetadataRetriever()
+                try {
+                    r.setDataSource(context, uri)
+                    r.embeddedPicture?.let { bytes ->
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        var sample = 1
+                        while (bounds.outWidth / (sample * 2) >= maxPx) sample *= 2
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                            ?.asImageBitmap()
+                    }
+                } finally { r.release() }
+            }.getOrNull()
+        }?.also { artCache.put(key, it) } ?: run { noArt += key; null }
+    }
+    Box(modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.surface), contentAlignment = Alignment.Center) {
+        val b = bitmap
+        if (b != null) {
+            androidx.compose.foundation.Image(b, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            Icon(Icons.Rounded.MusicNote, null, tint = Melo.colors.iconMuted, modifier = Modifier.size(size * 0.4f))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Lignes
+
+enum class RowState { NEW, QUEUED, LOADING, DONE, FAILED }
+
+fun rowStateOf(item: Downloads.Item?, alreadyOnPhone: Boolean): RowState = when {
+    alreadyOnPhone -> RowState.DONE
+    item == null -> RowState.NEW
+    item.status == Downloads.Status.QUEUED -> RowState.QUEUED
+    item.status == Downloads.Status.DOWNLOADING || item.status == Downloads.Status.CONVERTING -> RowState.LOADING
+    item.status == Downloads.Status.DONE -> RowState.DONE
+    item.status == Downloads.Status.FAILED -> RowState.FAILED
+    else -> RowState.NEW
+}
+
+@Composable
+fun TrackRow(
+    title: String,
+    subtitle: String,
+    artwork: @Composable () -> Unit,
+    playing: Boolean,
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit = {},
+) {
+    val c = Melo.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .background(if (playing) c.surface.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Transparent)
+            .padding(start = 20.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            artwork()
+            if (playing) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.GraphicEq, stringResource(R.string.cd_now_playing), tint = androidx.compose.ui.graphics.Color.White)
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                        color = if (playing) c.accent else c.text)
+                    if (subtitle.isNotBlank()) {
+                        Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    }
+                }
+                trailing()
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+        }
+    }
+}
+
+/** Bouton de téléchargement à états : ↓, anneau de progression, ✓, erreur. */
+@Composable
+fun DownloadButton(state: RowState, progress: Float, onDownload: () -> Unit, onCancel: () -> Unit) {
+    val c = Melo.colors
+    when (state) {
+        RowState.NEW -> IconButton(onClick = onDownload) {
+            Icon(Icons.Outlined.ArrowCircleDown, stringResource(R.string.cd_download), tint = c.accent, modifier = Modifier.size(26.dp))
+        }
+        RowState.QUEUED, RowState.LOADING -> IconButton(onClick = onCancel) {
+            Box(contentAlignment = Alignment.Center) {
+                if (state == RowState.QUEUED || progress <= 0f) {
+                    CircularProgressIndicator(Modifier.size(24.dp), color = c.accent, strokeWidth = 2.5.dp, trackColor = c.surface)
+                } else {
+                    CircularProgressIndicator({ progress }, Modifier.size(24.dp), color = c.accent, strokeWidth = 2.5.dp, trackColor = c.surface)
+                }
+                Icon(Icons.Rounded.Stop, stringResource(R.string.cd_cancel), tint = c.accent, modifier = Modifier.size(12.dp))
+            }
+        }
+        RowState.DONE -> Box(Modifier.size(48.dp).semantics { }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.CheckCircleOutline, stringResource(R.string.cd_on_phone), tint = c.iconMuted, modifier = Modifier.size(24.dp))
+        }
+        RowState.FAILED -> IconButton(onClick = onDownload) {
+            Icon(Icons.Rounded.ErrorOutline, stringResource(R.string.cd_retry), tint = c.accent, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Contrôles
+
+@Composable
+fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClear: () -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val c = Melo.colors
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 20.dp).height(42.dp).clip(RoundedCornerShape(12.dp))
+            .background(c.surface).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(placeholder, color = c.textSecondary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = c.text, fontSize = 17.sp),
+                cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.Cancel, stringResource(R.string.cd_clear), tint = c.iconMuted, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val c = Melo.colors
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 20.dp).height(36.dp).clip(RoundedCornerShape(10.dp))
+            .background(c.surface).padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            Box(
+                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(8.dp))
+                    .background(if (on) (if (c.isDark) androidx.compose.ui.graphics.Color(0xFF3A3A44) else androidx.compose.ui.graphics.Color.White) else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable { onSelect(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (on) c.text else c.textSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+fun PillButton(
+    text: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val c = Melo.colors
+    Row(
+        modifier.height(46.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (filled) c.accent.copy(alpha = if (enabled) 1f else 0.4f) else c.surface)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = if (filled) c.onAccent else c.accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, fontSize = 15.sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (filled) c.onAccent else c.accent, maxLines = 1)
+    }
+}
+
+@Composable
+fun AvatarButton(onClick: () -> Unit, description: String) {
+    IconButton(onClick = onClick) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(Melo.colors.surface), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Person, description, tint = Melo.colors.text, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** Message d'état vide ou d'erreur, centré. */
+@Composable
+fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = Melo.colors.iconMuted, modifier = Modifier.size(52.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = Melo.colors.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = Melo.colors.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(18.dp))
+        action()
+    }
+}

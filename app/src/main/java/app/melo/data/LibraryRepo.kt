@@ -1,0 +1,159 @@
+package app.melo.data
+
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.database.ContentObserver
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.coroutines.resume
+
+/**
+ * Les morceaux vivent dans le dossier public « Musique/Mélo » : ils restent sur le
+ * téléphone même si l'appli est désinstallée, et tout autre lecteur les voit.
+ */
+class LibraryRepo(private val context: Context, private val scope: CoroutineScope) {
+
+    private val _tracks = MutableStateFlow<List<LocalTrack>>(emptyList())
+    val tracks: StateFlow<List<LocalTrack>> = _tracks.asStateFlow()
+
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
+    init {
+        context.contentResolver.registerContentObserver(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            true,
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = refresh()
+            },
+        )
+        refresh()
+    }
+
+    fun refresh() {
+        scope.launch(Dispatchers.IO) {
+            _tracks.value = runCatching { query() }.getOrDefault(_tracks.value)
+            _loaded.value = true
+        }
+    }
+
+    private fun query(): List<LocalTrack> {
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.SIZE,
+        )
+        val (selection, args) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?" to arrayOf("$RELATIVE_DIR/%")
+        } else {
+            @Suppress("DEPRECATION")
+            "${MediaStore.Audio.Media.DATA} LIKE ?" to arrayOf("%/$RELATIVE_DIR/%")
+        }
+        val out = mutableListOf<LocalTrack>()
+        context.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection, selection, args,
+            "${MediaStore.Audio.Media.DATE_ADDED} DESC",
+        )?.use { c ->
+            val iId = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val iTitle = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val iArtist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val iDate = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val iSize = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+            while (c.moveToNext()) {
+                val id = c.getLong(iId)
+                val artist = c.getString(iArtist)
+                out += LocalTrack(
+                    id = id,
+                    uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                    title = c.getString(iTitle) ?: "",
+                    artist = if (artist == null || artist == MediaStore.UNKNOWN_STRING) "" else artist,
+                    durationMs = c.getLong(iDur),
+                    dateAdded = c.getLong(iDate),
+                    sizeBytes = c.getLong(iSize),
+                )
+            }
+        }
+        return out
+    }
+
+    /** Copie un fichier audio terminé dans « Musique/Mélo » et renvoie son URI. */
+    suspend fun importAudio(source: File, displayName: String, mimeType: String): Uri = withContext(Dispatchers.IO) {
+        val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            importScoped(source, displayName, mimeType)
+        } else {
+            importLegacy(source, displayName, mimeType)
+        }
+        refresh()
+        uri
+    }
+
+    private fun importScoped(source: File, displayName: String, mimeType: String): Uri {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
+            put(MediaStore.Audio.Media.RELATIVE_PATH, "$RELATIVE_DIR/")
+            put(MediaStore.Audio.Media.IS_MUSIC, 1)
+            put(MediaStore.Audio.Media.IS_PENDING, 1)
+        }
+        val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = resolver.insert(collection, values) ?: error("Insertion MediaStore impossible")
+        try {
+            resolver.openOutputStream(uri)!!.use { out -> source.inputStream().use { it.copyTo(out) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+        } catch (t: Throwable) {
+            resolver.delete(uri, null, null)
+            throw t
+        }
+        return uri
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun importLegacy(source: File, displayName: String, mimeType: String): Uri {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), APP_DIR)
+        dir.mkdirs()
+        var target = File(dir, displayName)
+        var n = 1
+        while (target.exists()) {
+            target = File(dir, "${displayName.substringBeforeLast('.')} ($n).${displayName.substringAfterLast('.')}")
+            n++
+        }
+        source.copyTo(target)
+        return suspendCancellableCoroutine { cont ->
+            MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mimeType)) { _, uri ->
+                cont.resume(uri ?: Uri.fromFile(target))
+            }
+        }
+    }
+
+    /** Supprime un fichier ; lève une SecurityException si Android exige une confirmation. */
+    suspend fun delete(track: LocalTrack) = withContext(Dispatchers.IO) {
+        context.contentResolver.delete(track.uri, null, null)
+        refresh()
+    }
+
+    companion object {
+        const val APP_DIR = "Mélo"
+        val RELATIVE_DIR = "${Environment.DIRECTORY_MUSIC}/$APP_DIR"
+    }
+}

@@ -1,0 +1,70 @@
+package app.melo.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Format des fichiers enregistrés.
+ *
+ * OPUS et M4A reprennent le flux d'origine de YouTube sans réencodage
+ * (aucune perte). MP3 implique une conversion : utile seulement pour les
+ * appareils qui ne lisent rien d'autre.
+ */
+enum class AudioFormat(
+    val ytdlpSelector: String,
+    val ytdlpAudioFormat: String,
+    val extension: String,
+    val mimeType: String,
+) {
+    OPUS("bestaudio[acodec=opus]/bestaudio", "opus", "opus", "audio/ogg"),
+    M4A("bestaudio[ext=m4a]/bestaudio", "m4a", "m4a", "audio/mp4"),
+    MP3("bestaudio/best", "mp3", "mp3", "audio/mpeg"),
+}
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Réglages, tous stockés localement sur l'appareil. */
+class Prefs(context: Context) {
+    private val sp: SharedPreferences = context.getSharedPreferences("melo", Context.MODE_PRIVATE)
+
+    private inline fun <reified E : Enum<E>> readEnum(key: String, default: E): E =
+        runCatching { enumValueOf<E>(sp.getString(key, null)!!) }.getOrDefault(default)
+
+    private val _format = MutableStateFlow(readEnum(KEY_FORMAT, AudioFormat.OPUS))
+    val format: StateFlow<AudioFormat> = _format.asStateFlow()
+
+    private val _theme = MutableStateFlow(readEnum(KEY_THEME, ThemeMode.SYSTEM))
+    val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
+
+    private val _autoUpdate = MutableStateFlow(sp.getBoolean(KEY_AUTO_UPDATE, true))
+    val autoUpdateEngine: StateFlow<Boolean> = _autoUpdate.asStateFlow()
+
+    private val _mode = MutableStateFlow(readEnum(KEY_MODE, SearchMode.MUSIC))
+    val searchMode: StateFlow<SearchMode> = _mode.asStateFlow()
+
+    var lastEngineUpdateCheck: Long
+        get() = sp.getLong(KEY_LAST_UPDATE, 0L)
+        set(value) = sp.edit { putLong(KEY_LAST_UPDATE, value) }
+
+    var askedPermissions: Boolean
+        get() = sp.getBoolean(KEY_ASKED_PERM, false)
+        set(value) = sp.edit { putBoolean(KEY_ASKED_PERM, value) }
+
+    fun setFormat(f: AudioFormat) { sp.edit { putString(KEY_FORMAT, f.name) }; _format.value = f }
+    fun setTheme(t: ThemeMode) { sp.edit { putString(KEY_THEME, t.name) }; _theme.value = t }
+    fun setAutoUpdateEngine(on: Boolean) { sp.edit { putBoolean(KEY_AUTO_UPDATE, on) }; _autoUpdate.value = on }
+    fun setSearchMode(m: SearchMode) { sp.edit { putString(KEY_MODE, m.name) }; _mode.value = m }
+
+    private companion object {
+        const val KEY_FORMAT = "audio_format"
+        const val KEY_THEME = "theme"
+        const val KEY_AUTO_UPDATE = "auto_update_engine"
+        const val KEY_MODE = "search_mode"
+        const val KEY_LAST_UPDATE = "last_engine_update_check"
+        const val KEY_ASKED_PERM = "asked_permissions"
+    }
+}

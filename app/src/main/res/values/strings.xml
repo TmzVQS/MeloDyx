@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mélo</string>
+
+    <!-- Onglets -->
+    <string name="tab_library">Bibliothèque</string>
+    <string name="tab_search">Recherche</string>
+    <string name="tab_playlists">Playlists</string>
+    <string name="tab_downloads">Téléchargements</string>
+    <string name="settings">Réglages</string>
+
+    <!-- Communs -->
+    <string name="ok">OK</string>
+    <string name="cancel">Annuler</string>
+    <string name="retry">Réessayer</string>
+    <string name="play">Lecture</string>
+    <string name="shuffle">Aléatoire</string>
+    <string name="n_tracks">%1$d titres</string>
+
+    <!-- Bibliothèque -->
+    <string name="library_empty_title">Rien ici pour l\'instant</string>
+    <string name="library_empty_body">Cherche un titre, écoute-le, puis télécharge-le : il apparaîtra ici et se lira sans Internet.</string>
+    <string name="library_empty_action">Rechercher de la musique</string>
+    <string name="library_filter">Filtrer la bibliothèque</string>
+    <string name="lib_songs">Morceaux · %1$d</string>
+    <string name="lib_artists">Artistes · %1$d</string>
+    <string name="recently_added">Ajoutés récemment</string>
+    <string name="all_songs">Tous les morceaux</string>
+    <string name="delete_from_phone">Supprimer du téléphone</string>
+
+    <!-- Recherche -->
+    <string name="search_placeholder">Titre, artiste ou lien</string>
+    <string name="mode_music">Musique</string>
+    <string name="mode_videos">Vidéos YouTube</string>
+    <string name="search_hint_links">Tu peux aussi coller un lien YouTube, YouTube Music ou Apple Music, ou partager depuis ces applis.</string>
+    <string name="search_error_title">Recherche impossible</string>
+    <string name="search_empty_title">Aucun résultat</string>
+    <string name="search_empty_body">Essaie d\'autres mots, ou change entre Musique et Vidéos YouTube.</string>
+    <string name="collection_summary">%1$d titres · %2$d déjà sur le téléphone</string>
+    <string name="listen_no_ads">Écouter sans pub</string>
+    <string name="download_missing">%1$d manquants</string>
+    <string name="all_on_phone">Tout est là</string>
+
+    <!-- Playlists -->
+    <string name="section_youtube_account">Mon compte YouTube</string>
+    <string name="login_card_title">Facultatif : retrouve tes playlists</string>
+    <string name="login_card_body">Connecte-toi pour voir tes playlists YouTube et télécharger seulement les titres manquants. Sans compte, tout le reste fonctionne, et tu peux coller le lien d\'une playlist publique dans Recherche.</string>
+    <string name="login_action">Se connecter à YouTube</string>
+    <string name="login_title">Connexion à YouTube</string>
+    <string name="playlists_error_title">Impossible de charger</string>
+    <string name="playlist_liked">Titres aimés</string>
+    <string name="playlist_empty">Cette playlist est vide</string>
+    <string name="section_import">Importer d\'Apple Music</string>
+    <string name="import_apple_body">Dans Apple Music : playlist › Partager › Copier le lien, puis colle-le ici. Mélo retrouve chaque titre sur YouTube Music.</string>
+    <string name="import_apple_placeholder">Lien de playlist Apple Music</string>
+    <string name="import_action">Importer</string>
+    <string name="import_text_action">Liste de titres</string>
+    <string name="import_text_title">Importer une liste</string>
+    <string name="import_text_body">Un titre par ligne, au format « Artiste - Titre ».</string>
+    <string name="import_text_placeholder">Daft Punk - One More Time</string>
+    <string name="import_apple_title">Playlist importée</string>
+    <string name="import_matching">Recherche des titres… %1$d / %2$d</string>
+    <string name="import_not_found">%1$d titres introuvables sur YouTube Music</string>
+
+    <!-- Téléchargements -->
+    <string name="clear_finished">Effacer</string>
+    <string name="downloads_empty_title">Aucun téléchargement</string>
+    <string name="downloads_empty_body">Touche la flèche à côté d\'un titre pour l\'enregistrer sur le téléphone.</string>
+    <string name="status_queued">En attente</string>
+    <string name="status_downloading">Téléchargement… %1$d %%</string>
+    <string name="status_converting">Finalisation (pochette, tags)…</string>
+    <string name="status_done">Sur le téléphone</string>
+    <string name="status_canceled">Annulé</string>
+    <string name="channel_downloads">Téléchargements</string>
+    <string name="dl_notif_title">Téléchargement</string>
+    <string name="dl_notif_title_many">%1$d téléchargements</string>
+    <string name="dl_notif_preparing">Préparation…</string>
+    <string name="dl_notif_downloading">Téléchargement : %1$s</string>
+    <string name="dl_notif_converting">Finalisation : %1$s</string>
+
+    <!-- Lecteur -->
+    <string name="player_online">%1$s · en ligne</string>
+    <string name="player_no_ads">En ligne · sans pub</string>
+    <string name="player_save">Enregistrer</string>
+    <string name="player_saved">Enregistré</string>
+
+    <!-- Réglages -->
+    <string name="set_format">Format des fichiers</string>
+    <string name="set_format_footer">Opus et M4A gardent le son d\'origine de YouTube, sans aucune perte. Le MP3 est une conversion : plus lourd, un peu moins bon, mais lisible partout.</string>
+    <string name="format_opus">Opus (recommandé)</string>
+    <string name="format_opus_sub">Meilleure qualité, fichiers les plus légers · ~1 Mo/min</string>
+    <string name="format_m4a">M4A (AAC)</string>
+    <string name="format_m4a_sub">Qualité d\'origine, compatible autoradios et Apple · ~1 Mo/min</string>
+    <string name="format_mp3">MP3</string>
+    <string name="format_mp3_sub">Pour les vieux appareils · ~1,8 Mo/min</string>
+    <string name="set_theme">Apparence</string>
+    <string name="theme_system">Automatique (comme le téléphone)</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="set_account">Compte YouTube</string>
+    <string name="set_account_footer">Facultatif. La session reste uniquement sur ce téléphone et ne sert qu\'à lister tes playlists. Recherche, écoute et téléchargements restent anonymes.</string>
+    <string name="account_connected">Connecté</string>
+    <string name="logout">Se déconnecter</string>
+    <string name="set_engine">Moteur de téléchargement</string>
+    <string name="set_engine_footer">YouTube change souvent ses règles : si un téléchargement échoue, mets le moteur à jour.</string>
+    <string name="engine_update">Mettre à jour le moteur</string>
+    <string name="engine_version">yt-dlp %1$s</string>
+    <string name="engine_auto">Mise à jour auto (hebdo)</string>
+    <string name="engine_up_to_date">Le moteur est déjà à jour.</string>
+    <string name="engine_updated">Moteur mis à jour (%1$s).</string>
+    <string name="engine_update_failed">Mise à jour impossible. Vérifie ta connexion.</string>
+    <string name="engine_preparing">Préparation du moteur (premier lancement)…</string>
+    <string name="engine_failed">Le moteur n\'a pas pu démarrer : %1$s</string>
+    <string name="clear_cache">Vider le cache</string>
+    <string name="set_about">À propos</string>
+    <string name="about_version">Mélo %1$s · logiciel libre (GPL-3.0)</string>
+    <string name="about_privacy">Aucune pub, aucun pistage, aucun compte obligatoire. L\'appli ne s\'identifie jamais et ne collecte rien.</string>
+    <string name="about_credits">Basé sur NewPipe Extractor, yt-dlp, FFmpeg, QuickJS et Media3. Le module poToken est adapté de NewPipe.</string>
+
+    <!-- Erreurs -->
+    <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>
+    <string name="err_network">Pas de connexion Internet.</string>
+    <string name="err_unavailable">Ce contenu n\'est pas disponible.</string>
+    <string name="err_age">Contenu soumis à une limite d\'âge.</string>
+    <string name="err_unknown">Erreur inconnue.</string>
+    <string name="err_no_output">Aucun fichier produit.</string>
+    <string name="err_unsupported_link">Ce lien n\'est pas pris en charge (vidéo ou playlist uniquement).</string>
+    <string name="err_import_apple">Impossible de lire cette playlist. Vérifie qu\'elle est bien partagée publiquement.</string>
+    <string name="err_playback">Lecture impossible (%1$s)</string>
+
+    <!-- Accessibilité -->
+    <string name="cd_download">Télécharger</string>
+    <string name="cd_cancel">Annuler le téléchargement</string>
+    <string name="cd_on_phone">Déjà sur le téléphone</string>
+    <string name="cd_retry">Réessayer</string>
+    <string name="cd_clear">Effacer</string>
+    <string name="cd_now_playing">En lecture</string>
+    <string name="cd_fill_query">Compléter la recherche</string>
+    <string name="cd_settings">Réglages et compte</string>
+    <string name="cd_more">Plus d\'options</string>
+    <string name="cd_back">Retour</string>
+    <string name="cd_play">Lecture</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_next">Morceau suivant</string>
+    <string name="cd_previous">Morceau précédent</string>
+    <string name="cd_shuffle">Lecture aléatoire</string>
+    <string name="cd_repeat">Répéter</string>
+    <string name="cd_seek">Position de lecture</string>
+</resources>

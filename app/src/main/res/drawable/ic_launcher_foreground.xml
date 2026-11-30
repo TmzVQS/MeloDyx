@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Note de musique stylisée -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M46,34 L72,28 L72,64 A8,8 0 1,1 66,56.3 L66,40.2 L52,43.5 L52,70 A8,8 0 1,1 46,62.3 Z" />
+</vector>

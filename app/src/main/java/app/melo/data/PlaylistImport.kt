@@ -1,0 +1,180 @@
+package app.melo.data
+
+import app.melo.net.Endpoints
+import app.melo.net.Http
+import app.melo.net.UserAgents
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+
+/** Un titre décrit seulement par son nom et son artiste (playlist importée). */
+data class SongRef(val title: String, val artist: String)
+
+/** Résultat de la correspondance d'un titre importé avec YouTube Music. */
+data class Match(val ref: SongRef, val track: Track?)
+
+class ImportedPlaylist(val name: String, val songs: List<SongRef>)
+
+/**
+ * Import de playlists depuis un autre service (Apple Music) ou depuis une
+ * liste de texte. Seuls les noms des titres sont lus ; l'audio vient ensuite
+ * de YouTube Music. Aucun contenu protégé n'est jamais touché.
+ */
+object PlaylistImport {
+
+    /** Vrai pour un lien de playlist ou d'album Apple Music partagé. */
+    fun isAppleMusicLink(text: String): Boolean {
+        val host = runCatching { java.net.URI(text.trim()).host }.getOrNull() ?: return false
+        return host == Endpoints.APPLE_MUSIC_HOST || host.endsWith("." + Endpoints.APPLE_MUSIC_HOST)
+    }
+
+    /** Lit la page publique d'une playlist partagée (aucun compte Apple requis). */
+    suspend fun fromAppleMusic(url: String): ImportedPlaylist = withContext(Dispatchers.IO) {
+        val html = Http.client.newCall(
+            Request.Builder().url(url.trim()).header("User-Agent", UserAgents.DESKTOP_FIREFOX).build()
+        ).execute().use { r ->
+            if (!r.isSuccessful) throw ImportException("HTTP ${r.code}")
+            r.body.string()
+        }
+
+        val name = Regex("""<meta property="og:title" content="([^"]*)"""").find(html)
+            ?.groupValues?.get(1)?.let(::unescape)
+            ?.replace(Regex("""\s+(sur|on|en|auf|su)\s+Apple Music$""", RegexOption.IGNORE_CASE), "")
+            ?.substringBefore(" - ")?.trim().orEmpty()
+
+        // 1) Données complètes de la page (liste des titres avec artiste)
+        val fromServerData = scriptJson(html, """id="serialized-server-data"""")
+            ?.let { collectSongs(it) }.orEmpty()
+        // 2) Repli : balisage schema.org
+        val fromLd = Regex("""<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+            .findAll(html).flatMap { m -> parseJson(m.groupValues[1])?.let { collectLdTracks(it) }.orEmpty() }
+            .toList()
+
+        val songs = (fromServerData.ifEmpty { fromLd }).distinct()
+        if (songs.isEmpty()) throw ImportException("empty")
+        ImportedPlaylist(name, songs)
+    }
+
+    /** Une ligne par titre : « Artiste - Titre » (ou juste « Titre »). */
+    fun fromText(text: String): ImportedPlaylist = ImportedPlaylist(
+        "",
+        text.lines().map { it.trim().trimStart('-', '•', '*').trim() }.filter { it.isNotEmpty() }.map { line ->
+            val parts = line.split(" - ", " – ", " — ", limit = 2)
+            if (parts.size == 2) SongRef(title = parts[1].trim(), artist = parts[0].trim()) else SongRef(line, "")
+        }.distinct(),
+    )
+
+    /** Cherche chaque titre sur YouTube Music (4 recherches en parallèle). */
+    suspend fun match(songs: List<SongRef>, onProgress: (Int) -> Unit = {}): List<Match> = coroutineScope {
+        val gate = Semaphore(4)
+        var done = 0
+        songs.map { ref ->
+            async(Dispatchers.IO) {
+                gate.withPermit {
+                    val track = runCatching { bestMatch(ref) }.getOrNull()
+                    synchronized(this@PlaylistImport) { done++; onProgress(done) }
+                    Match(ref, track)
+                }
+            }
+        }.awaitAll()
+    }
+
+    private fun bestMatch(ref: SongRef): Track? {
+        val yt = ServiceList.YouTube
+        val query = listOf(ref.artist, ref.title).filter { it.isNotBlank() }.joinToString(" ")
+        val handler = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
+        val items = SearchInfo.getInfo(yt, handler).relatedItems.filterIsInstance<StreamInfoItem>().take(5)
+        if (items.isEmpty()) return null
+        // On préfère un résultat dont le titre ET l'artiste correspondent.
+        val nt = norm(ref.title)
+        val na = norm(ref.artist)
+        val best = items.maxByOrNull { s ->
+            var score = 0
+            val st = norm(s.name)
+            val sa = norm(s.uploaderName ?: "")
+            if (st == nt) score += 4 else if (st.contains(nt) || nt.contains(st)) score += 2
+            if (na.isNotEmpty() && (sa.contains(na) || na.contains(sa))) score += 3
+            score
+        } ?: return null
+        val id = runCatching { yt.streamLHFactory.getId(best.url) }.getOrNull() ?: return null
+        return Track(
+            id = id, url = best.url, title = best.name,
+            artist = YouTubeRepo.cleanArtist(best.uploaderName),
+            durationSec = best.duration,
+            thumbnailUrl = best.thumbnails.maxByOrNull { it.height }?.url,
+        )
+    }
+
+    // ---- Analyse de la page ----
+
+    private fun scriptJson(html: String, marker: String): Any? {
+        val start = html.indexOf(marker).takeIf { it >= 0 } ?: return null
+        val open = html.indexOf('>', start) + 1
+        val close = html.indexOf("</script>", open)
+        if (open <= 0 || close < 0) return null
+        return parseJson(html.substring(open, close))
+    }
+
+    private fun parseJson(s: String): Any? = runCatching {
+        val t = s.trim()
+        if (t.startsWith("[")) JSONArray(t) else JSONObject(t)
+    }.getOrNull()
+
+    /** Parcourt tout le JSON et garde les objets « titre + nom d'artiste ». */
+    private fun collectSongs(node: Any?, out: MutableList<SongRef> = mutableListOf()): List<SongRef> {
+        when (node) {
+            is JSONObject -> {
+                val title = node.optString("title")
+                val artist = node.optString("artistName")
+                if (title.isNotBlank() && artist.isNotBlank() && node.has("duration")) {
+                    out += SongRef(title, artist)
+                }
+                node.keys().forEach { collectSongs(node.opt(it), out) }
+            }
+            is JSONArray -> for (i in 0 until node.length()) collectSongs(node.opt(i), out)
+        }
+        return out
+    }
+
+    private fun collectLdTracks(node: Any?, out: MutableList<SongRef> = mutableListOf()): List<SongRef> {
+        when (node) {
+            is JSONObject -> {
+                if (node.optString("@type") == "MusicRecording") {
+                    val artist = when (val a = node.opt("byArtist")) {
+                        is JSONObject -> a.optString("name")
+                        is JSONArray -> (0 until a.length()).joinToString(", ") { a.optJSONObject(it)?.optString("name").orEmpty() }
+                        else -> ""
+                    }
+                    val title = node.optString("name")
+                    if (title.isNotBlank()) out += SongRef(title, artist)
+                }
+                node.keys().forEach { collectLdTracks(node.opt(it), out) }
+            }
+            is JSONArray -> for (i in 0 until node.length()) collectLdTracks(node.opt(i), out)
+        }
+        return out
+    }
+
+    private fun unescape(s: String) = s.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"")
+        .replace("&lt;", "<").replace("&gt;", ">")
+
+    /** Normalisation pour comparer des titres : minuscules, sans accents ni ponctuation. */
+    fun norm(s: String): String = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .replace(Regex("""\s*[(\[].*?[)\]]"""), "") // « (Remastered) », « [Official Video] »
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .trim()
+}
+
+class ImportException(message: String) : Exception(message)
