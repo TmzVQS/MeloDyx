@@ -281,6 +281,8 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
+        item { ScrobbleGroup(vm) }
+
         item {
             Group(stringResource(R.string.set_backup), stringResource(R.string.backup_footer)) {
                 Action(stringResource(R.string.backup_export), c.accent, last = false) {
@@ -418,7 +420,7 @@ private fun ReplaceDialog(count: Int, format: AudioFormat, onConfirm: () -> Unit
 }
 
 @Composable
-private fun Group(title: String, footer: String?, content: @Composable () -> Unit) {
+internal fun Group(title: String, footer: String?, content: @Composable () -> Unit) {
     val c = Melo.colors
     Column(Modifier.padding(top = 24.dp)) {
         Text(title.uppercase(), color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 36.dp, bottom = 6.dp))
@@ -430,7 +432,7 @@ private fun Group(title: String, footer: String?, content: @Composable () -> Uni
 }
 
 @Composable
-private fun Choice(title: String, subtitle: String?, selected: Boolean, last: Boolean, onClick: () -> Unit) {
+internal fun Choice(title: String, subtitle: String?, selected: Boolean, last: Boolean, onClick: () -> Unit) {
     val c = Melo.colors
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -444,7 +446,7 @@ private fun Choice(title: String, subtitle: String?, selected: Boolean, last: Bo
 }
 
 @Composable
-private fun Action(title: String, color: androidx.compose.ui.graphics.Color?, last: Boolean, onClick: () -> Unit) {
+internal fun Action(title: String, color: androidx.compose.ui.graphics.Color?, last: Boolean, onClick: () -> Unit) {
     val c = Melo.colors
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = color ?: c.textSecondary, fontSize = 17.sp)

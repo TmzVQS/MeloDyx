@@ -55,6 +55,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var queueStore: app.melo.player.QueueStore; private set
     lateinit var notFound: app.melo.data.NotFoundStore; private set
     lateinit var newReleases: app.melo.data.NewReleases; private set
+    lateinit var scrobbler: app.melo.data.Scrobbler; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -84,6 +85,9 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         lyrics = LyricsRepo(this)
         covers = PlaylistCovers(this)
         newReleases = app.melo.data.NewReleases(this)
+        scrobbler = app.melo.data.Scrobbler(this, prefs, scope)
+        // Écoutes restées en attente (pas de réseau la dernière fois) : envoyées maintenant
+        scrobbler.flush()
 
         // Pochettes de playlists qui n'existent plus (corbeille expirée) : effacées
         scope.launch(Dispatchers.IO) {
@@ -93,11 +97,14 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
 
         // Historique : une écoute réelle (30 s) est comptée, en ligne comme hors ligne
         player.onListened = { n ->
+            val local = n.mediaId.removePrefix("local:").toLongOrNull()?.let { id -> library.tracks.value.firstOrNull { it.id == id } }
             val entry = n.onlineTrack?.let { PlaylistEntry.of(it) }
-                ?: n.mediaId.removePrefix("local:").toLongOrNull()?.let { id ->
-                    library.tracks.value.firstOrNull { it.id == id }?.let { t -> PlaylistEntry.of(t, downloads.idOf(t.uri)) }
-                }
-            entry?.let { history.record(it) }
+                ?: local?.let { t -> PlaylistEntry.of(t, downloads.idOf(t.uri)) }
+            entry?.let {
+                history.record(it)
+                // Last.fm / ListenBrainz, seulement si un compte est connecté
+                scrobbler.onListen(it.title, it.artist, local?.album.orEmpty(), it.durationSec)
+            }
         }
 
         // Égaliseur de volume : chaque nouveau morceau du téléphone est mesuré une fois
