@@ -342,7 +342,12 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                         ThemeMode.LIGHT -> R.string.theme_light
                         ThemeMode.DARK -> R.string.theme_dark
                     }
-                    Choice(stringResource(label), null, t == theme, last = i == ThemeMode.entries.lastIndex) { vm.prefs.setTheme(t) }
+                    Choice(stringResource(label), null, t == theme,
+                        last = i == ThemeMode.entries.lastIndex && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) { vm.prefs.setTheme(t) }
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    val dynamic by vm.prefs.dynamicColor.collectAsStateWithLifecycle()
+                    SwitchRow(stringResource(R.string.dynamic_color), stringResource(R.string.dynamic_color_sub), dynamic, vm.prefs::setDynamicColor)
                 }
             }
         }

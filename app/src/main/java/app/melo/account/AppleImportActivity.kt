@@ -165,7 +165,8 @@ class AppleImportActivity : ComponentActivity() {
         val app = application as MeloApp
         setContent {
             val theme by app.prefs.theme.collectAsStateWithLifecycle()
-            MeloTheme(theme) { Screen() }
+            val dynamic by app.prefs.dynamicColor.collectAsStateWithLifecycle()
+            MeloTheme(theme, dynamic) { Screen() }
         }
     }
 

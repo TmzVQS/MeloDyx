@@ -84,13 +84,19 @@ private val MeloType = Typography(
 )
 
 @Composable
-fun MeloTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun MeloTheme(mode: ThemeMode, dynamic: Boolean = false, content: @Composable () -> Unit) {
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colors = if (dark) Dark else Light
+    val base = if (dark) Dark else Light
+    // Couleurs du fond d'écran (Android 12+) : seule la couleur d'accent change, les fonds restent neutres
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val colors = if (dynamic && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        val scheme = if (dark) androidx.compose.material3.dynamicDarkColorScheme(context) else androidx.compose.material3.dynamicLightColorScheme(context)
+        base.copy(accent = scheme.primary, onAccent = scheme.onPrimary)
+    } else base
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {

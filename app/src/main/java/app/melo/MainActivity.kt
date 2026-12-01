@@ -90,7 +90,8 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         setContent {
             val theme by vm.prefs.theme.collectAsStateWithLifecycle()
-            MeloTheme(theme) { Root() }
+            val dynamic by vm.prefs.dynamicColor.collectAsStateWithLifecycle()
+            MeloTheme(theme, dynamic) { Root() }
         }
     }
 
