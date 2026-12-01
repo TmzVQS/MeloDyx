@@ -100,6 +100,36 @@
     <string name="player_saved">Enregistré</string>
 
     <!-- Réglages -->
+    <string name="recap_title">Ton récap</string>
+    <string name="recap_card_sub">Tes artistes, titres et albums les plus écoutés</string>
+    <string name="recap_open">Voir mon récap d\'écoute</string>
+    <string name="recap_month">Ce mois-ci</string>
+    <string name="recap_year">Cette année</string>
+    <string name="recap_all">Depuis toujours</string>
+    <string name="recap_empty">Pas encore d\'écoute sur cette période. Les écoutes sont datées depuis la version 1.2.4.</string>
+    <string name="recap_empty_all">Pas encore d\'écoute. Une écoute compte après 30 secondes.</string>
+    <string name="recap_dated_since">Jours et heures d\'écoute connus depuis le %1$s.</string>
+    <string name="recap_top_artists">Artistes</string>
+    <string name="recap_top_tracks">Titres</string>
+    <string name="recap_top_albums">Albums</string>
+    <string name="recap_hours">Heures d\'écoute</string>
+    <string name="recap_hour_value">%1$d h : %2$s</string>
+    <plurals name="recap_listens">
+        <item quantity="one">%1$d écoute</item>
+        <item quantity="other">%1$d écoutes</item>
+    </plurals>
+    <plurals name="recap_minutes_unit">
+        <item quantity="one">minute d\'écoute</item>
+        <item quantity="other">minutes d\'écoute</item>
+    </plurals>
+    <plurals name="recap_hours_unit">
+        <item quantity="one">heure d\'écoute</item>
+        <item quantity="other">heures d\'écoute</item>
+    </plurals>
+    <plurals name="recap_days">
+        <item quantity="one">jour d\'écoute</item>
+        <item quantity="other">jours d\'écoute</item>
+    </plurals>
     <string name="queue_save">Enregistrer</string>
     <string name="queue_save_title">Enregistrer la file comme playlist</string>
     <string name="dl_paused">Téléchargements en pause</string>

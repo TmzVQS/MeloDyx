@@ -53,6 +53,9 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import app.melo.ui.screens.Album
 import app.melo.data.LinkSource
+import app.melo.data.Recap
+import app.melo.data.RecapCalculator
+import app.melo.data.RecapPeriod
 import app.melo.ui.screens.albumsOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
@@ -104,6 +107,8 @@ sealed interface Route {
     data class Playlist(val id: String) : Route
     /** Album de la bibliothèque. */
     data class LocalAlbum(val key: String) : Route
+    /** Récap d'écoute. */
+    data object Recap : Route
 }
 
 /** État d'un chargement en ligne. */
@@ -409,6 +414,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun playCount(t: LocalTrack): Int = statOf(t, app.history.stats.value)?.count ?: 0
 
     val historyStats = app.history.stats
+
+    private val _recap = MutableStateFlow<Recap?>(null)
+    /** Dernier récap calculé (pour la période demandée). */
+    val recap: StateFlow<Recap?> = _recap.asStateFlow()
+    private var recapJob: Job? = null
+
+    /** Calcule le récap d'une période, hors du fil d'affichage (lecture du journal sur le disque). */
+    fun loadRecap(period: RecapPeriod) {
+        recapJob?.cancel()
+        recapJob = viewModelScope.launch {
+            val r = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                val log = app.history.listens(RecapCalculator.startOf(period))
+                RecapCalculator.compute(period, log, app.history.stats.value.values, library.tracks.value) { downloads.idOf(it.uri) }
+            }
+            _recap.value = r
+        }
+    }
     fun clearHistory() = app.history.clear()
 
     /** Albums de la bibliothèque, calculés une fois par changement (hors du fil d'affichage). */

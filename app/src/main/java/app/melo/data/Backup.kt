@@ -34,6 +34,7 @@ object Backup {
             put("prefs", app.prefs.exportJson())
             put("playlists", app.playlists.exportJson())
             put("history", app.history.exportJson())
+            put("listens", app.history.exportListens())
             put("edits", app.edits.exportJson())
             put("downloads", JSONArray().apply {
                 library.forEach { t ->
@@ -59,6 +60,7 @@ object Backup {
         val playlists = o.optJSONArray("playlists")
         playlists?.let(app.playlists::importJson)
         o.optJSONArray("history")?.let(app.history::importJson)
+        o.optJSONArray("listens")?.let(app.history::importListens)
         o.optJSONObject("edits")?.let(app.edits::importJson)
 
         // Liens YouTube : chaque fichier est retrouvé par son nom sur ce téléphone

@@ -220,6 +220,23 @@ fun HomeScreen(
             }
         }
 
+        // Récap d'écoute (dès qu'il y a un historique)
+        if (!noHistory) item {
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(c.surface).clickable { vm.open(Route.Recap) }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = c.accent)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.recap_title), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.recap_card_sub), color = c.textSecondary, fontSize = 13.sp)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
+            }
+        }
+
         // Découvrir de la musique : genres, décennies, classements
         item { SectionTitle(stringResource(R.string.home_explore)) }
         browseGrid(tiles.take(8)) { t ->

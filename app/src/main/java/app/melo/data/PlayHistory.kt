@@ -32,6 +32,16 @@ class PlayHistory(context: Context, private val scope: CoroutineScope) {
 
     private val file = File(context.filesDir, "history.json")
 
+    /**
+     * Journal des écoutes (une ligne par écoute, avec sa date) : sert au récap par
+     * mois ou par année. Les fiches ci-dessous, elles, ne gardent que des totaux.
+     */
+    private val logFile = File(context.filesDir, "listens.tsv")
+    private val logLock = Any()
+
+    /** Une écoute datée. */
+    data class Listen(val at: Long, val id: String, val title: String, val artist: String, val durationSec: Long)
+
     private val _stats = MutableStateFlow(load())
     /** Fiches par identifiant (YouTube ou « local:… »). */
     val stats: StateFlow<Map<String, PlayStat>> = _stats.asStateFlow()
@@ -46,6 +56,48 @@ class PlayHistory(context: Context, private val scope: CoroutineScope) {
         else old.copy(entry = entry.copy(thumbnailUrl = entry.thumbnailUrl ?: old.entry.thumbnailUrl), count = old.count + 1, lastPlayed = at)
         _stats.value = _stats.value + (entry.id to stat)
         scheduleSave()
+        scope.launch(Dispatchers.IO) { appendLog(listOf(Listen(at, entry.id, entry.title, entry.artist, entry.durationSec))) }
+    }
+
+    private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
+
+    private fun appendLog(list: List<Listen>) = synchronized(logLock) {
+        runCatching {
+            logFile.appendText(list.joinToString("") { l ->
+                "${l.at}\t${clean(l.id)}\t${l.durationSec}\t${clean(l.artist)}\t${clean(l.title)}\n"
+            })
+        }
+    }
+
+    /** Écoutes datées entre [from] et [to] (millisecondes), lues sur le disque : à appeler hors du fil d'affichage. */
+    fun listens(from: Long = 0L, to: Long = Long.MAX_VALUE): List<Listen> = synchronized(logLock) {
+        if (!logFile.exists()) return emptyList()
+        val out = ArrayList<Listen>()
+        runCatching {
+            logFile.forEachLine { line ->
+                val p = line.split('\t', limit = 5)
+                if (p.size < 5) return@forEachLine
+                val at = p[0].toLongOrNull() ?: return@forEachLine
+                if (at in from..to) out += Listen(at, p[1], p[4], p[3], p[2].toLongOrNull() ?: 0L)
+            }
+        }
+        out
+    }
+
+    /** Journal pour la sauvegarde. */
+    fun exportListens(): JSONArray = JSONArray().apply {
+        listens().forEach { l -> put(JSONArray().put(l.at).put(l.id).put(l.title).put(l.artist).put(l.durationSec)) }
+    }
+
+    /** Fusion avec une sauvegarde : les écoutes déjà présentes (même date, même titre) ne sont pas doublées. */
+    fun importListens(arr: JSONArray) {
+        val known = listens().mapTo(HashSet()) { it.at to it.id }
+        val fresh = (0 until arr.length()).mapNotNull { i ->
+            val a = arr.optJSONArray(i) ?: return@mapNotNull null
+            val l = Listen(a.optLong(0), a.optString(1), a.optString(2), a.optString(3), a.optLong(4))
+            if (l.at <= 0 || l.id.isBlank() || (l.at to l.id) in known) null else l
+        }.sortedBy { it.at }
+        if (fresh.isNotEmpty()) appendLog(fresh)
     }
 
     /** Le même titre change d'identifiant (fichier retrouvé, format changé) : on fusionne. */
@@ -65,6 +117,7 @@ class PlayHistory(context: Context, private val scope: CoroutineScope) {
     fun clear() {
         _stats.value = emptyMap()
         scheduleSave()
+        scope.launch(Dispatchers.IO) { synchronized(logLock) { logFile.delete() } }
     }
 
     fun recent(limit: Int): List<PlayStat> = _stats.value.values.sortedByDescending { it.lastPlayed }.take(limit)

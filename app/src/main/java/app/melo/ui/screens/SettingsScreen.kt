@@ -274,6 +274,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                         modifier = Modifier.weight(1f))
                 }
                 HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                Action(stringResource(R.string.recap_open), c.accent, last = false) { vm.open(app.melo.ui.Route.Recap) }
                 Action(stringResource(R.string.history_clear), if (history.isEmpty()) c.iconMuted else c.accent, last = true) {
                     if (history.isNotEmpty()) confirmClearHistory = true
                 }
