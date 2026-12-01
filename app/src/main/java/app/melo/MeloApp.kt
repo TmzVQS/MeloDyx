@@ -54,6 +54,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var loudness: LoudnessStore; private set
     lateinit var queueStore: app.melo.player.QueueStore; private set
     lateinit var notFound: app.melo.data.NotFoundStore; private set
+    lateinit var newReleases: app.melo.data.NewReleases; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -82,6 +83,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         playlists = LocalPlaylists(this, getString(R.string.favorites))
         lyrics = LyricsRepo(this)
         covers = PlaylistCovers(this)
+        newReleases = app.melo.data.NewReleases(this)
 
         // Pochettes de playlists qui n'existent plus (corbeille expirée) : effacées
         scope.launch(Dispatchers.IO) {

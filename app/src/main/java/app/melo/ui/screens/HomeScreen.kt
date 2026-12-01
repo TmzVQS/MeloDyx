@@ -85,6 +85,7 @@ fun HomeScreen(
     val importState by app.melo.download.ImportQueue.state.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
     val artwork by vm.artistArtwork.collectAsStateWithLifecycle()
+    val releases by vm.newReleases.collectAsStateWithLifecycle()
     val recent = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_RECENT }
     val top = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_TOP }
     val added = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_ADDED }
@@ -194,6 +195,21 @@ fun HomeScreen(
                         artwork = vm.artworkOf(artist, artwork),
                         onPlay = { vm.playArtistRadio(artist) },
                         onOpen = { vm.open(Route.Artist(artist)) })
+                }
+            }
+        }
+
+        // Sorties récentes des artistes écoutés (dates : Deezer ; écoute : YouTube Music)
+        if (releases.isNotEmpty()) item {
+            SectionTitle(stringResource(R.string.home_new_releases))
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(releases, key = { it.artist + "|" + it.title + "|" + it.date }) { r ->
+                    Column(Modifier.width(150.dp).clickable { vm.open(Route.Album(null, r.artist, r.title)) }) {
+                        RemoteArtwork(r.coverUrl, 150.dp, corner = 10.dp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(r.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(r.artist + " · " + releaseDate(r.date), fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -309,3 +325,10 @@ private val MIX_COLORS = listOf(
     Color(0xFFE8455F), Color(0xFF5B5BD6), Color(0xFF1F9D74), Color(0xFFE17B1F),
     Color(0xFF9B4DCA), Color(0xFF2C7FD8), Color(0xFFB5179E), Color(0xFF4AA3A2),
 )
+
+/** « 12 nov. » (année ajoutée si ce n'est pas l'année en cours). */
+private fun releaseDate(iso: String): String = runCatching {
+    val d = java.time.LocalDate.parse(iso)
+    val pattern = if (d.year == java.time.LocalDate.now().year) "d MMM" else "d MMM yyyy"
+    d.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault()))
+}.getOrDefault(iso)

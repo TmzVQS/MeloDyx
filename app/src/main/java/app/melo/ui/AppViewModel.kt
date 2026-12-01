@@ -454,6 +454,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun artworkOf(artist: String, index: Map<String, android.net.Uri>): android.net.Uri? =
         index[PlaylistImport.norm(LyricsRepo.mainArtist(artist))]
 
+    /** Sorties récentes des artistes écoutés ou présents sur le téléphone. */
+    val newReleases = app.newReleases.items
+
     /** Artistes les plus écoutés (pour les mix de l'accueil). */
     val topArtists: StateFlow<List<String>> = app.history.stats.map { stats ->
         stats.values.filter { it.entry.artist.isNotBlank() }
@@ -480,6 +483,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 .values.sortedByDescending { it.size }
                 .take(8).map { LyricsRepo.mainArtist(it.first()) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        // Recalcul seulement quand les artistes ou les albums changent (regroupé), et au plus
+        // une requête complète toutes les 12 h : rien ne tourne en boucle pendant les téléchargements
+        @OptIn(FlowPreview::class)
+        combine(topArtists, libraryArtists, albums) { top, lib, al -> Triple(top, lib, al) }
+            .debounce(3_000)
+            .onEach { (top, lib, al) ->
+                val artists = (top + lib).distinctBy { PlaylistImport.norm(it) }
+                val owned = al.mapTo(HashSet()) { a -> PlaylistImport.norm(LyricsRepo.mainArtist(a.artist)) + "|" + PlaylistImport.norm(a.name) }
+                app.newReleases.refreshIfNeeded(artists, owned)
+            }
+            .flowOn(Dispatchers.Default)
+            .launchIn(viewModelScope)
+    }
 
     // ---- Épinglés et dossiers
 
