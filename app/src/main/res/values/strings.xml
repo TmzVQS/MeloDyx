@@ -122,6 +122,7 @@
     <string name="scrobble_lb_token">Jeton</string>
     <string name="scrobble_connect_action">Connecter</string>
     <string name="scrobble_connected_ok">Compte connecté</string>
+    <string name="share">Partager</string>
     <string name="dynamic_color">Couleurs du fond d\'écran</string>
     <string name="dynamic_color_sub">La couleur de MéloDyx suit celle de ton fond d\'écran.</string>
     <string name="autobackup_enable">Sauvegarde automatique chaque semaine…</string>

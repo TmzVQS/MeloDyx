@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -119,6 +120,7 @@ fun LocalTrackRow(
     extraAction: Pair<String, () -> Unit>? = null,
 ) {
     val c = Melo.colors
+    val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var addTo by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
     var editing by remember { mutableStateOf(false) }
@@ -155,6 +157,9 @@ fun LocalTrackRow(
                         menu = false; vm.toggleFavorite(vm.entryOf(t))
                     }
                     MenuItem(stringResource(R.string.edit_info), Icons.Rounded.Edit) { menu = false; editing = true }
+                    MenuItem(stringResource(R.string.share), Icons.Rounded.Share) {
+                        menu = false; app.melo.data.ShareCard.shareTrack(context, t.title, t.artist, vm.youtubeIdOf(t))
+                    }
                     if (canReplace) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.replace_with_format, target.label)) },
                             onClick = { menu = false; vm.replaceWithCurrentFormat(t) })

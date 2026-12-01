@@ -1,5 +1,6 @@
 package app.melo.ui.screens
 
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Box
@@ -85,6 +86,10 @@ private fun OnlineTrackRow(
             DropdownMenuItem(text = { Text(stringResource(R.string.add_to_playlist)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                 onClick = { menu = false; addTo = true })
+            val shareContext = androidx.compose.ui.platform.LocalContext.current
+            DropdownMenuItem(text = { Text(stringResource(R.string.share)) },
+                leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                onClick = { menu = false; app.melo.data.ShareCard.shareTrack(shareContext, t.title, t.artist, t.id) })
         }
     }
 }

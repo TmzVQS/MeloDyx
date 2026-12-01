@@ -1,5 +1,8 @@
 package app.melo.ui.components
 
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.foundation.combinedClickable
 import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.compose.foundation.Image
@@ -198,10 +201,19 @@ fun FullPlayer(
         }
     }
 
+    // Partage d'une ligne de paroles en image (pochette, titre, ligne)
+    val shareContext = androidx.compose.ui.platform.LocalContext.current
+    val shareScope = androidx.compose.runtime.rememberCoroutineScope()
+    val shareLine: (String) -> Unit = { line ->
+        shareScope.launch {
+            runCatching { app.melo.data.ShareCard.shareLyric(shareContext, line, now.title, now.artist, now.artworkData, now.artworkUri?.toString()) }
+        }
+    }
+
     if (lyricsFullscreen) {
         androidx.activity.compose.BackHandler { lyricsFullscreen = false }
         FullscreenLyrics(now, player, lyrics, lyricsLoading, position, onSeek = { player.seekTo(it); position = it },
-            onClose = { lyricsFullscreen = false })
+            onClose = { lyricsFullscreen = false }, onShareLine = shareLine)
         return
     }
     LaunchedEffect(now.mediaId, showLyrics || lyricsFullscreen, duration > 0) {
@@ -244,6 +256,7 @@ fun FullPlayer(
                         lyrics = lyrics, loading = lyricsLoading, positionMs = position,
                         onSeek = { player.seekTo(it); position = it },
                         modifier = Modifier.fillMaxSize().padding(vertical = 12.dp),
+                        onShareLine = shareLine,
                     )
                     IconButton(onClick = { lyricsFullscreen = true }, modifier = Modifier.align(Alignment.TopEnd)) {
                         Icon(Icons.Rounded.OpenInFull, stringResource(R.string.cd_lyrics_fullscreen), tint = white.copy(alpha = 0.8f))
@@ -457,7 +470,7 @@ private fun formatSpeed(s: Float): String =
 @Composable
 private fun FullscreenLyrics(
     now: NowPlaying, player: PlayerConnection, lyrics: Lyrics?, loading: Boolean, position: Long,
-    onSeek: (Long) -> Unit, onClose: () -> Unit,
+    onSeek: (Long) -> Unit, onClose: () -> Unit, onShareLine: ((String) -> Unit)? = null,
 ) {
     val white = Color.White
     val playing by player.isPlaying.collectAsStateCompat()
@@ -484,11 +497,20 @@ private fun FullscreenLyrics(
                     Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         stringResource(if (playing) R.string.cd_pause else R.string.cd_play), tint = white, modifier = Modifier.size(32.dp))
                 }
+                // Partage de la ligne en cours (appui long sur une autre ligne pour la choisir)
+                val currentLine = lyrics?.synced?.let { lines -> lines.getOrNull(lines.indexOfLast { it.timeMs <= position + 250 })?.text }
+                    ?.takeIf { it.isNotBlank() }
+                if (onShareLine != null && currentLine != null) {
+                    IconButton(onClick = { onShareLine(currentLine) }) {
+                        Icon(Icons.Rounded.Share, stringResource(R.string.share), tint = white)
+                    }
+                }
                 IconButton(onClick = onClose) {
                     Icon(Icons.Rounded.CloseFullscreen, stringResource(R.string.cd_close), tint = white)
                 }
             }
-            LyricsPane(lyrics, loading, position, onSeek, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), big = true)
+            LyricsPane(lyrics, loading, position, onSeek, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), big = true,
+                onShareLine = onShareLine)
         }
     }
 }
@@ -650,7 +672,12 @@ private fun stableKeys(list: List<QueueItem>): List<String> {
 
 /** Paroles synchronisées : la ligne en cours est mise en avant et reste au centre. */
 @Composable
-private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, positionMs: Long, onSeek: (Long) -> Unit, modifier: Modifier, big: Boolean = false) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun LyricsPane(
+    lyrics: Lyrics?, loading: Boolean, positionMs: Long, onSeek: (Long) -> Unit, modifier: Modifier, big: Boolean = false,
+    /** Appui long sur une ligne : la partager en image. */
+    onShareLine: ((String) -> Unit)? = null,
+) {
     val white = Color.White
     Box(modifier, contentAlignment = Alignment.Center) {
         when {
@@ -670,7 +697,12 @@ private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, positionMs: Long, onSe
                             line.text.ifBlank { "♪" },
                             color = white.copy(alpha = if (active) 1f else if (i < current) 0.4f else 0.6f),
                             fontSize = if (big) 34.sp else 27.sp, lineHeight = if (big) 42.sp else 34.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.fillMaxWidth().clickable { onSeek(line.timeMs) }.padding(vertical = 9.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = { onSeek(line.timeMs) },
+                                    onLongClick = if (onShareLine != null && line.text.isNotBlank()) ({ onShareLine(line.text) }) else null,
+                                )
+                                .padding(vertical = 9.dp),
                         )
                     }
                 }
