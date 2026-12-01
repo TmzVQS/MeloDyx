@@ -166,6 +166,8 @@ fun FullPlayer(
     albumName: String? = null,
     onOpenAlbum: (() -> Unit)? = null,
     recos: RecoUi? = null,
+    /** Enregistre la file d'attente actuelle comme nouvelle playlist (nom choisi). */
+    onSaveQueue: ((String) -> Unit)? = null,
 ) {
     val playing by player.isPlaying.collectAsStateCompat()
     val shuffle by player.shuffle.collectAsStateCompat()
@@ -248,7 +250,7 @@ fun FullPlayer(
                     }
                 }
             } else if (panel == 2) {
-                QueuePane(player, recos, Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp))
+                QueuePane(player, recos, Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), onSaveQueue)
             } else {
                 Spacer(Modifier.weight(0.6f))
                 NowArtwork(
@@ -505,7 +507,7 @@ class RecoUi(
  * En dessous : des titres dans le même esprit, et la lecture automatique (∞).
  */
 @Composable
-private fun QueuePane(player: PlayerConnection, recos: RecoUi?, modifier: Modifier) {
+private fun QueuePane(player: PlayerConnection, recos: RecoUi?, modifier: Modifier, onSaveQueue: ((String) -> Unit)? = null) {
     val white = Color.White
     val queue by player.queue.collectAsStateCompat()
     val current by player.currentIndex.collectAsStateCompat()
@@ -523,9 +525,22 @@ private fun QueuePane(player: PlayerConnection, recos: RecoUi?, modifier: Modifi
             player.moveInQueue(f, t)
         }
     }
+    var naming by remember { mutableStateOf(false) }
+    if (naming && onSaveQueue != null) {
+        PlaylistNameDialog(stringResource(R.string.queue_save_title), "", onDismiss = { naming = false }) { name ->
+            naming = false; onSaveQueue(name)
+        }
+    }
     Column(modifier) {
-        Text(stringResource(R.string.queue_title), color = white, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.queue_title), color = white, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            if (onSaveQueue != null && order.isNotEmpty()) {
+                androidx.compose.material3.TextButton(onClick = { naming = true }) {
+                    Text(stringResource(R.string.queue_save), color = white, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         if (order.isEmpty()) {
             Text(stringResource(R.string.queue_empty), color = white.copy(alpha = 0.6f), fontSize = 15.sp)
         }

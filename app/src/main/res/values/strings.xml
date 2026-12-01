@@ -100,6 +100,8 @@
     <string name="player_saved">Enregistré</string>
 
     <!-- Réglages -->
+    <string name="queue_save">Enregistrer</string>
+    <string name="queue_save_title">Enregistrer la file comme playlist</string>
     <string name="dl_paused">Téléchargements en pause</string>
     <string name="dl_waiting_wifi">En attente du Wi-Fi</string>
     <string name="dl_pause_all">Tout mettre en pause</string>

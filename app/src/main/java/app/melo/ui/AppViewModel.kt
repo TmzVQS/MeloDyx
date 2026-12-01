@@ -662,6 +662,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         playlistsStore.create(name, entries).id
 
     fun addToPlaylist(playlistId: String, entries: List<PlaylistEntry>): Int = playlistsStore.add(playlistId, entries)
+
+    /** La file d'attente actuelle devient une playlist (fichiers du téléphone et titres en ligne). */
+    fun saveQueueAsPlaylist(name: String) {
+        val byId = library.tracks.value.associateBy { it.id }
+        val entries = player.queue.value.mapNotNull { q ->
+            when {
+                q.mediaId.startsWith("local:") -> q.mediaId.removePrefix("local:").toLongOrNull()?.let(byId::get)?.let(::entryOf)
+                q.mediaId.startsWith("yt:") -> PlaylistEntry(q.mediaId.removePrefix("yt:"), q.title, q.artist, 0, q.artworkUri?.toString())
+                else -> null
+            }
+        }.distinctBy { it.id }
+        if (entries.isEmpty()) return
+        val clean = name.ifBlank { str(R.string.queue_title) }
+        createPlaylist(clean, entries)
+        android.widget.Toast.makeText(app, app.resources.getQuantityString(R.plurals.added_to_playlist, entries.size, entries.size, clean),
+            android.widget.Toast.LENGTH_SHORT).show()
+    }
     fun removeFromPlaylist(playlistId: String, entryIds: Set<String>) = playlistsStore.remove(playlistId, entryIds)
     fun reorderPlaylist(playlistId: String, orderedIds: List<String>) = playlistsStore.reorder(playlistId, orderedIds)
 

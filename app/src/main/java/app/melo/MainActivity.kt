@@ -273,6 +273,7 @@ class MainActivity : ComponentActivity() {
                         onPlay = vm::playNowPreferLocal,
                         onQueue = vm::queuePreferLocal,
                     ),
+                    onSaveQueue = vm::saveQueueAsPlaylist,
                 )
             }
         }
