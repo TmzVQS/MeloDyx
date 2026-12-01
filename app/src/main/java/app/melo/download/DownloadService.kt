@@ -19,7 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Garde les téléchargements en vie quand l'appli passe en arrière-plan. */
@@ -43,7 +43,7 @@ class DownloadService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
         if (notifier?.isActive != true) notifier = scope.launch {
-            launch { showProgress() }
+            launch(Dispatchers.Default) { showProgress() }
             // Réglage augmenté en cours de route : on ajoute aussitôt des téléchargements
             prefs.parallelDownloads.collect { if (workers.isNotEmpty()) fillWorkers() }
         }
@@ -80,9 +80,10 @@ class DownloadService : Service() {
     }
 
     private suspend fun showProgress() {
-        downloads.items.collectLatest { items ->
+        // Au plus une mise à jour de la notification par seconde (StateFlow ne garde que le dernier état pendant l'attente)
+        downloads.items.collect { items ->
             val running = items.filter { it.status == Downloads.Status.DOWNLOADING || it.status == Downloads.Status.CONVERTING }
-            val current = running.firstOrNull() ?: return@collectLatest
+            val current = running.firstOrNull() ?: return@collect
             val remaining = items.count { it.isActive }
             val title = if (running.size > 1) getString(R.string.dl_notif_and_more, current.track.title, running.size - 1)
                 else current.track.title
@@ -92,6 +93,7 @@ class DownloadService : Service() {
                 getString(R.string.dl_notif_downloading, title)
             }
             notify(buildNotification(text, current.progress, remaining))
+            delay(1_000)
         }
     }
 

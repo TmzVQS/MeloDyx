@@ -57,12 +57,32 @@ class Downloads(
     private val pendingFile = File(context.filesDir, "downloads_pending.json")
     private val _items = MutableStateFlow(loadPending())
     val items: StateFlow<List<Item>> = _items.asStateFlow()
+
+    private val _activeCount = MutableStateFlow(_items.value.count { it.isActive })
+    /**
+     * Nombre de téléchargements en attente ou en cours. Ne change pas à chaque % de
+     * progression : les écrans qui n'ont besoin que de ce nombre ne sont pas redessinés sans arrêt.
+     */
+    val activeCount: StateFlow<Int> = _activeCount.asStateFlow()
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var lastSaved: List<Pair<String, Status>>? = null
 
     /** Identifiants YouTube déjà téléchargés (pour l'icône ✓ dans la recherche). */
     private val indexPrefs = context.getSharedPreferences("melo_downloaded", Context.MODE_PRIVATE)
     private val _downloaded = MutableStateFlow(indexPrefs.all.keys.toSet())
+
+    /**
+     * Index inverse fichier → identifiant YouTube, gardé en mémoire : retrouver l'identifiant
+     * d'un fichier (favoris, écoutes, playlists) ne parcourt plus tout l'index à chaque ligne.
+     * Même règle qu'avant : en cas de doublon, la première entrée de l'index l'emporte.
+     */
+    @Volatile private var idByUri: Map<String, String> = emptyMap()
+
+    @Synchronized private fun reindex() {
+        idByUri = HashMap<String, String>().apply {
+            indexPrefs.all.entries.forEach { (k, v) -> (v as? String)?.let { putIfAbsent(it, k) } }
+        }
+    }
     val downloadedIds: StateFlow<Set<String>> = _downloaded.asStateFlow()
 
     fun enqueue(track: Track, replace: Uri? = null, format: AudioFormat = prefs.format.value) {
@@ -142,6 +162,7 @@ class Downloads(
 
     /** Enregistre la file quand la liste des titres ou leur état change (pas à chaque % de progression). */
     private fun savePendingIfChanged(list: List<Item>) {
+        _activeCount.value = list.count { it.isActive }
         val pending = list.filter { it.isActive || it.status == Status.FAILED }
         val signature = pending.map { it.track.id to (if (it.status == Status.FAILED) Status.FAILED else Status.QUEUED) }
         if (signature == lastSaved) return
@@ -170,14 +191,16 @@ class Downloads(
             (v as? String)?.let { val n = LibraryRepo.normalize(it); if (n != it) k to n else null }
         }
         if (fix.isNotEmpty()) indexPrefs.edit { fix.forEach { (k, v) -> putString(k, v) } }
+        reindex()
     }
 
     /** Oublie qu'un morceau a été téléchargé (après suppression du fichier). */
     fun forget(uri: Uri) {
         val target = LibraryRepo.normalize(uri).toString()
-        val key = indexPrefs.all.entries.firstOrNull { it.value == target }?.key ?: return
+        val key = idByUri[target] ?: return
         indexPrefs.edit { remove(key) }
-        _downloaded.value = _downloaded.value - key
+        reindex()
+        _downloaded.update { it - key }
     }
 
     /** Restauration d'une sauvegarde : liens YouTube des fichiers retrouvés sur ce téléphone. */
@@ -185,7 +208,8 @@ class Downloads(
         val fresh = pairs.filterKeys { indexPrefs.getString(it, null) == null }
         if (fresh.isEmpty()) return
         indexPrefs.edit { fresh.forEach { (id, uri) -> putString(id, LibraryRepo.normalize(uri).toString()) } }
-        _downloaded.value = _downloaded.value + fresh.keys
+        reindex()
+        _downloaded.update { it + fresh.keys }
     }
 
     /** Supprime de l'index les morceaux dont le fichier n'existe vraiment plus. */
@@ -197,7 +221,8 @@ class Downloads(
         }.keys
         if (stale.isEmpty()) return
         indexPrefs.edit { stale.forEach { remove(it) } }
-        _downloaded.value = _downloaded.value - stale
+        reindex()
+        _downloaded.update { it - stale }
     }
 
     private fun exists(uri: Uri): Boolean = runCatching {
@@ -211,7 +236,7 @@ class Downloads(
     /** Identifiant YouTube d'un fichier téléchargé par Mélo (null si inconnu). */
     fun idOf(uri: Uri): String? {
         val target = LibraryRepo.normalize(uri).toString()
-        return indexPrefs.all.entries.firstOrNull { it.value == target }?.key
+        return idByUri[target]
     }
 
     /** Index inversé fichier → identifiant YouTube, pour les traitements en lot. */
@@ -235,6 +260,7 @@ class Downloads(
                 list.toMutableList().also { it[i] = item }
             }
         }
+        if (claimed != null) savePendingIfChanged(_items.value)
         return claimed
     }
 
@@ -287,12 +313,28 @@ class Downloads(
             }
 
             withContext(Dispatchers.IO) {
+                // yt-dlp écrit de nombreuses lignes par seconde : on ne publie que les vrais changements
+                // (nouveau % entier, entrée ou sortie d'une étape de finalisation), sinon tous les écrans
+                // se redessinent sans arrêt. Les étapes restent celles d'avant (la pochette est convertie
+                // avant le téléchargement du son : l'état peut repasser de « finalisation » à « téléchargement »).
+                var lastPercent = -1
+                var lastConverting = false
+                var lastAt = 0L
                 YoutubeDL.execute(request, track.id) { progress, _, line ->
                     val converting = CONVERT_MARKERS.any { line.contains(it) }
-                    update(track.id) {
+                    val percent = if (converting) 100 else progress.toInt().coerceIn(0, 100)
+                    val statusChanged = converting != lastConverting
+                    if (!statusChanged && percent == lastPercent) return@execute
+                    // Au plus 2 mises à jour par seconde et par titre (6 en parallèle restent légers)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (!statusChanged && percent < 100 && now - lastAt < PROGRESS_INTERVAL_MS) return@execute
+                    lastAt = now
+                    lastConverting = converting
+                    lastPercent = percent
+                    update(track.id, persist = statusChanged) {
                         it.copy(
                             status = if (converting) Status.CONVERTING else Status.DOWNLOADING,
-                            progress = if (converting) 1f else (progress / 100f).coerceIn(0f, 1f),
+                            progress = percent / 100f,
                         )
                     }
                 }
@@ -303,7 +345,9 @@ class Downloads(
             update(track.id) { it.copy(status = Status.CONVERTING, progress = 1f) }
             val uri = library.importAudio(output, track.fileName(format.storedExtension), format.mimeType)
             indexPrefs.edit { putString(track.id, uri.toString()) }
-            _downloaded.value = _downloaded.value + track.id
+            reindex()
+            // update {} : plusieurs téléchargements parallèles peuvent finir en même temps
+            _downloaded.update { it + track.id }
             // Remplacement : on ne supprime l'ancien fichier qu'une fois le nouveau bien enregistré
             var note: String? = null
             item.replaceUri?.takeIf { it != uri }?.let { old ->
@@ -372,12 +416,14 @@ class Downloads(
 
     private fun setStatus(id: String, status: Status) = update(id) { it.copy(status = status) }
 
-    private fun update(id: String, f: (Item) -> Item) {
+    private fun update(id: String, persist: Boolean = true, f: (Item) -> Item) {
         _items.update { list -> list.map { if (it.track.id == id) f(it) else it } }
-        savePendingIfChanged(_items.value)
+        // Simple progression : rien à enregistrer ni à recompter
+        if (persist) savePendingIfChanged(_items.value)
     }
 
     private companion object {
+        const val PROGRESS_INTERVAL_MS = 500L
         val CONVERT_MARKERS = listOf("[ExtractAudio]", "[Metadata]", "[EmbedThumbnail]", "[ThumbnailsConvertor]")
     }
 }

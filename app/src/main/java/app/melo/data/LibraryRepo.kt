@@ -44,7 +44,24 @@ class LibraryRepo(
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
+    /**
+     * Demandes de relecture regroupées : pendant des téléchargements en parallèle, Android
+     * signale plusieurs changements par fichier ; une seule relecture suffit pour tous.
+     */
+    private val refreshRequests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
     init {
+        scope.launch(Dispatchers.IO) {
+            for (unit in refreshRequests) {
+                // Une erreur ponctuelle ne doit pas arrêter les relectures suivantes
+                runCatching {
+                    runCatching { query() }.getOrNull()?.let { raw = it }
+                    publish(applyEdits(raw, edits.edits.value))
+                }
+                _loaded.value = true
+                kotlinx.coroutines.delay(REFRESH_GAP_MS)
+            }
+        }
         scope.launch(Dispatchers.IO) { migrateLegacyFolder() }
         // Infos modifiées dans l'appli : appliquées tout de suite, sans relire les fichiers
         scope.launch { edits.edits.collect { e -> publish(applyEdits(raw, e)) } }
@@ -59,11 +76,7 @@ class LibraryRepo(
     }
 
     fun refresh() {
-        scope.launch(Dispatchers.IO) {
-            runCatching { query() }.getOrNull()?.let { raw = it }
-            publish(applyEdits(raw, edits.edits.value))
-            _loaded.value = true
-        }
+        refreshRequests.trySend(Unit)
     }
 
     /**
@@ -249,6 +262,8 @@ class LibraryRepo(
     }
 
     companion object {
+        /** Délai minimal entre deux relectures complètes de la bibliothèque. */
+        private const val REFRESH_GAP_MS = 400L
         const val APP_DIR = "MéloDyx"
         /** Dossier de la version précédente (avant le changement de nom) : toujours lu. */
         const val LEGACY_DIR = "Mélo"

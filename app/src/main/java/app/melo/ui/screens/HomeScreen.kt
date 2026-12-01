@@ -79,9 +79,11 @@ fun HomeScreen(
     val topArtists by vm.topArtists.collectAsStateWithLifecycle()
     val libraryArtists by vm.libraryArtists.collectAsStateWithLifecycle()
     val now by vm.player.now.collectAsStateWithLifecycle()
-    val dl by vm.downloads.items.collectAsStateWithLifecycle()
+    // Seulement le nombre (pas chaque % de progression) : l'accueil ne se redessine pas sans arrêt
+    val active by vm.downloads.activeCount.collectAsStateWithLifecycle()
     val importState by app.melo.download.ImportQueue.state.collectAsStateWithLifecycle()
-    val albums = remember(all) { albumsOf(all) }
+    val albums by vm.albums.collectAsStateWithLifecycle()
+    val artwork by vm.artistArtwork.collectAsStateWithLifecycle()
     val recent = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_RECENT }
     val top = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_TOP }
     val added = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_ADDED }
@@ -114,7 +116,6 @@ fun HomeScreen(
         }
 
         // Ce qui se passe en ce moment (téléchargements, import en arrière-plan)
-        val active = dl.count { it.isActive }
         val running = importState as? app.melo.download.ImportQueue.State.Running
         if (active > 0 || running != null) item {
             Row(
@@ -184,7 +185,7 @@ fun HomeScreen(
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 itemsIndexed(mixArtists, key = { _, a -> a }) { i, artist ->
                     MixCard(artist, MIX_COLORS[i % MIX_COLORS.size],
-                        artwork = vm.localTracksOf(artist).firstOrNull()?.uri,
+                        artwork = vm.artworkOf(artist, artwork),
                         onPlay = { vm.playArtistRadio(artist) },
                         onOpen = { vm.open(Route.Artist(artist)) })
                 }

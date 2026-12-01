@@ -175,7 +175,8 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
         PlaylistPage(vm, p, bottomPadding, onBack = { openPlaylist = null })
         return
     }
-    val albums = remember(all, albumSort) { sortAlbums(albumsOf(all), albumSort) }
+    val albumsAll by vm.albums.collectAsStateWithLifecycle()
+    val albums = remember(albumsAll, albumSort) { sortAlbums(albumsAll, albumSort) }
     albums.firstOrNull { it.key == openAlbum }?.let { a ->
         BackHandler { openAlbum = null }
         AlbumPage(vm, a, bottomPadding, onBack = { openAlbum = null })
@@ -495,6 +496,7 @@ fun PinnedRow(
     onAlbum: (String) -> Unit,
 ) {
     val c = Melo.colors
+    val artwork by vm.artistArtwork.collectAsStateWithLifecycle()
     val shown = pins.mapNotNull { key ->
         when {
             key.startsWith("pl:") -> playlists.firstOrNull { it.playlist.id == key.removePrefix("pl:") }?.let { key to it }
@@ -518,8 +520,8 @@ fun PinnedRow(
                     is ResolvedPlaylist -> PlaylistCover(value, 130.dp, corner = 10.dp)
                     is Album -> LocalArtwork(value.tracks.first().uri, 130.dp, corner = 10.dp, maxPx = 400)
                     is String -> {
-                        val first = vm.localTracksOf(value).firstOrNull()
-                        if (first != null) LocalArtwork(first.uri, 130.dp, corner = 65.dp, maxPx = 400)
+                        val first = vm.artworkOf(value, artwork)
+                        if (first != null) LocalArtwork(first, 130.dp, corner = 65.dp, maxPx = 400)
                         else app.melo.ui.components.IconTile(Icons.Rounded.Person, 130.dp, corner = 65.dp, background = c.surface, tint = c.iconMuted)
                     }
                 }

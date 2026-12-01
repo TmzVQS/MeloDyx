@@ -210,11 +210,16 @@ object PlaylistImport {
 
     /** Normalisation pour comparer des titres : minuscules, sans accents ni ponctuation. */
     fun norm(s: String): String = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "")
-        .replace(Regex("""\s*[(\[].*?[)\]]"""), "") // « (Remastered) », « [Official Video] »
+        .replace(MARKS, "")
+        .replace(BRACKETS, "") // « (Remastered) », « [Official Video] »
         // Lettres de toutes les écritures (japonais, cyrillique, arabe…), pas seulement latines
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .replace(NON_WORD, " ")
         .trim()
+
+    // Compilées une seule fois : norm() est appelée des milliers de fois sur une grosse bibliothèque
+    private val MARKS = Regex("\\p{M}+")
+    private val BRACKETS = Regex("""\s*[(\[].*?[)\]]""")
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 }
 
 class ImportException(message: String) : Exception(message) {

@@ -51,6 +51,10 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import app.melo.ui.screens.Album
+import app.melo.ui.screens.albumsOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
@@ -137,13 +141,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val downloaded: StateFlow<DownloadedIndex> =
         combine(downloads.downloadedIds, library.tracks) { ids, local ->
             DownloadedIndex(ids, DownloadedIndex.keysOf(local))
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, DownloadedIndex(emptySet(), emptySet()))
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, DownloadedIndex(emptySet(), emptySet()))
 
     init {
         // L'index des téléchargements suit les suppressions faites hors de l'appli.
         library.tracks.onEach { list ->
             if (library.loaded.value) downloads.pruneIndex(list.mapTo(HashSet()) { it.uri })
-        }.launchIn(viewModelScope)
+        }.flowOn(Dispatchers.IO).launchIn(viewModelScope)
     }
 
     // ---------------------------------------------------------------- Recherche
@@ -330,7 +334,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val savedSources: StateFlow<Set<String>> = app.playlists.all
         .map { list -> list.mapNotNullTo(HashSet()) { it.sourceKey } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Correspondance titre de playlist → fichier du téléphone. */
     private class Resolver(local: List<LocalTrack>, private val downloads: Downloads) {
@@ -370,7 +374,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     ResolvedPlaylist(p, p.entries.map { e -> ResolvedEntry(e, r.resolve(e)) })
                 }
             }
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Playlists automatiques : écoutés récemment, les plus écoutés, ajoutés récemment. */
     val autoPlaylists: StateFlow<List<ResolvedPlaylist>> =
@@ -389,7 +393,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 ResolvedPlaylist(LocalPlaylist(SmartPlaylists.AUTO_ADDED, str(R.string.auto_added), null, emptyList(), 0),
                     local.sortedByDescending { it.dateAdded }.map { ResolvedEntry(entryOf(it), it) }.distinctBy { it.entry.id }.take(size)),
             )
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Nombre d'écoutes de chaque fichier du téléphone (pour l'affichage). */
     fun playCount(t: LocalTrack): Int = statOf(t, app.history.stats.value)?.count ?: 0
@@ -397,13 +401,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val historyStats = app.history.stats
     fun clearHistory() = app.history.clear()
 
+    /** Albums de la bibliothèque, calculés une fois par changement (hors du fil d'affichage). */
+    val albums: StateFlow<List<Album>> = library.tracks
+        .map { albumsOf(it) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * Pochette d'un artiste (premier de ses morceaux sur le téléphone), indexée d'avance :
+     * les mix de l'accueil et les listes d'artistes n'ont plus à parcourir toute la bibliothèque.
+     */
+    val artistArtwork: StateFlow<Map<String, android.net.Uri>> = library.tracks.map { list ->
+        HashMap<String, android.net.Uri>().apply {
+            list.forEach { t ->
+                putIfAbsent(PlaylistImport.norm(LyricsRepo.mainArtist(t.artist)), t.uri)
+                t.artist.split(",", "&", " x ", " feat. ", " ft. ").forEach { putIfAbsent(PlaylistImport.norm(it), t.uri) }
+            }
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    fun artworkOf(artist: String, index: Map<String, android.net.Uri>): android.net.Uri? =
+        index[PlaylistImport.norm(LyricsRepo.mainArtist(artist))]
+
     /** Artistes les plus écoutés (pour les mix de l'accueil). */
     val topArtists: StateFlow<List<String>> = app.history.stats.map { stats ->
         stats.values.filter { it.entry.artist.isNotBlank() }
             .groupBy { PlaylistImport.norm(LyricsRepo.mainArtist(it.entry.artist)) }
             .values.map { g -> LyricsRepo.mainArtist(g.first().entry.artist) to g.sumOf { it.count } }
             .sortedByDescending { it.second }.take(8).map { it.first }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _libraryPlaylistsRequest = MutableStateFlow(0)
     /** Demande d'afficher Bibliothèque › Playlists (après un import). */
@@ -422,7 +447,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 .filterKeys { it.isNotBlank() }
                 .values.sortedByDescending { it.size }
                 .take(8).map { LyricsRepo.mainArtist(it.first()) }
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // ---- Épinglés et dossiers
 
@@ -638,7 +663,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Identifiants des titres favoris (YouTube ou « local:… »). */
     val favoriteIds: StateFlow<Set<String>> = app.playlists.all
         .map { list -> list.first { it.isFavorites }.entries.mapTo(HashSet()) { it.id } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     fun isFavorite(t: LocalTrack, favs: Set<String>): Boolean {
         val e = entryOf(t)
@@ -691,7 +716,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .map { (f, l) -> FormatStat(f, l.size, l.sumOf { it.sizeBytes }) }
             .sortedByDescending { it.count }
         Storage(list.size, list.sumOf { it.sizeBytes }, free, byFormat)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, Storage(0, 0, 0))
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, Storage(0, 0, 0))
 
     // ------------------------------------------------------------ Changement de format
 
@@ -712,7 +737,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val withId = others.mapNotNull { t -> ids[t.uri.toString()]?.let { t to it } }
             val known = withId.mapTo(HashSet()) { it.first.id }
             FormatMismatch(withId, others.filter { it.id !in known })
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, FormatMismatch(emptyList(), emptyList()))
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, FormatMismatch(emptyList(), emptyList()))
 
     private val _rematch = MutableStateFlow<ListState.Loading?>(null)
     /** Progression de la recherche des morceaux sans lien YouTube connu. */

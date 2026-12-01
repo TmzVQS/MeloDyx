@@ -109,7 +109,19 @@ fun RemoteArtwork(url: String?, size: Dp, corner: Dp = 8.dp, modifier: Modifier 
     }
 }
 
-private val artCache = object : LruCache<String, ImageBitmap>(120) {}
+/**
+ * Pochettes gardées en mémoire, limitées par leur poids réel (et non par un nombre fixe) :
+ * les petites vignettes des listes ne chassent plus les grandes pochettes de l'accueil.
+ */
+private val artCache = object : LruCache<String, ImageBitmap>(
+    (Runtime.getRuntime().maxMemory() / 6).coerceIn(24L shl 20, 96L shl 20).toInt()
+) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+}
+
+/** Lectures de pochettes simultanées limitées : le défilement rapide ne sature pas le téléphone. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private val artDispatcher = Dispatchers.IO.limitedParallelism(4)
 private val noArt = HashSet<String>()
 
 /** Pochette intégrée au fichier (lue une fois, puis gardée en mémoire). */
@@ -132,10 +144,13 @@ fun LocalArtwork(uri: Uri, size: Dp, corner: Dp = 8.dp, modifier: Modifier = Mod
         )
         return
     }
-    val key = "$uri@$maxPx"
+    // Inutile de décoder plus grand que ce qui est affiché (vignettes de liste)
+    val shownPx = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    val targetPx = minOf(maxPx, shownPx.coerceAtLeast(64))
+    val key = "$uri@$targetPx"
     val bitmap by produceState(artCache.get(key), key) {
         if (value != null || key in noArt) return@produceState
-        value = withContext(Dispatchers.IO) {
+        value = withContext(artDispatcher) {
             runCatching {
                 val r = MediaMetadataRetriever()
                 try {
@@ -144,7 +159,7 @@ fun LocalArtwork(uri: Uri, size: Dp, corner: Dp = 8.dp, modifier: Modifier = Mod
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                         var sample = 1
-                        while (bounds.outWidth / (sample * 2) >= maxPx) sample *= 2
+                        while (bounds.outWidth / (sample * 2) >= targetPx) sample *= 2
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                             ?.asImageBitmap()
                     }

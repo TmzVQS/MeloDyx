@@ -129,7 +129,9 @@ class MainActivity : ComponentActivity() {
         val jump by jumpToSearch.collectAsStateWithLifecycle()
         val now by vm.player.now.collectAsStateWithLifecycle()
         val playError by vm.player.error.collectAsStateWithLifecycle()
-        val dl by vm.downloads.items.collectAsStateWithLifecycle()
+        // Seulement le nombre ici : la liste complète (avec la progression) n'est lue que par le lecteur ouvert
+        val activeDownloads by vm.downloads.activeCount.collectAsStateWithLifecycle()
+        val albums by vm.albums.collectAsStateWithLifecycle()
         val index by vm.downloaded.collectAsStateWithLifecycle()
         val favs by vm.favoriteIds.collectAsStateWithLifecycle()
         val routes by vm.routes.collectAsStateWithLifecycle()
@@ -190,12 +192,12 @@ class MainActivity : ComponentActivity() {
                         is app.melo.ui.Route.Playlist -> {
                             val p = (localLists + autoLists).firstOrNull { it.playlist.id == top.id }
                             // Playlist supprimée pendant qu'elle était ouverte : on revient en arrière
-                            if (p == null) LaunchedEffect(top) { vm.back() }
+                            if (p == null) LaunchedEffect(top) { kotlinx.coroutines.delay(BACK_GRACE_MS); vm.back() }
                             else app.melo.ui.screens.PlaylistPage(vm, p, contentBottom, onBack = vm::back)
                         }
                         is app.melo.ui.Route.LocalAlbum -> {
-                            val a = app.melo.ui.screens.albumsOf(libraryTracks).firstOrNull { it.key == top.key }
-                            if (a == null) LaunchedEffect(top) { vm.back() }
+                            val a = albums.firstOrNull { it.key == top.key }
+                            if (a == null) LaunchedEffect(top) { kotlinx.coroutines.delay(BACK_GRACE_MS); vm.back() }
                             else app.melo.ui.screens.AlbumPage(vm, a, contentBottom, onBack = vm::back)
                         }
                     }
@@ -227,7 +229,7 @@ class MainActivity : ComponentActivity() {
                     MiniPlayer(vm.player, it, onOpen = { openPlayer.value = true })
                     Spacer(Modifier.height(8.dp))
                 }
-                BottomBar(tab, activeDownloads = dl.count { it.isActive }) { t -> tab = t; settings = false; vm.closeRoutes() }
+                BottomBar(tab, activeDownloads = activeDownloads) { t -> tab = t; settings = false; vm.closeRoutes() }
             }
 
             AnimatedVisibility(
@@ -237,6 +239,7 @@ class MainActivity : ComponentActivity() {
                 val n = now ?: return@AnimatedVisibility
                 BackHandler { openPlayer.value = false }
                 val online = n.onlineTrack
+                val dl by vm.downloads.items.collectAsStateWithLifecycle()
                 val item: Downloads.Item? = online?.let { o -> dl.firstOrNull { it.track.id == o.id } }
                 FullPlayer(
                     player = vm.player,
@@ -307,3 +310,9 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_PLAYLISTS = "open_playlists"
     }
 }
+
+/**
+ * Les playlists et albums sont calculés hors du fil d'affichage : une page tout juste créée
+ * peut manquer quelques millisecondes. On n'abandonne la page que si elle manque vraiment.
+ */
+private const val BACK_GRACE_MS = 1_500L
