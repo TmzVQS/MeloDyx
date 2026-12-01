@@ -53,13 +53,17 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
     val failed = list.count { it.status == Status.FAILED }
     // En haut ce qui se passe maintenant : le titre en cours, puis la file dans l'ordre où elle sera traitée,
     // puis les échecs (à réessayer), puis les terminés (les plus récents d'abord)
-    val ordered = androidx.compose.runtime.remember(list) {
-        val running = list.filter { it.status == Status.DOWNLOADING || it.status == Status.CONVERTING }
-        val queued = list.filter { it.status == Status.QUEUED }
-        val failedItems = list.filter { it.status == Status.FAILED }
-        val rest = list.filter { it.status == Status.DONE || it.status == Status.CANCELED }.asReversed()
-        running + queued + failedItems + rest
+    // Sections, comme dans la bibliothèque : en cours, à venir, terminés (les plus récents d'abord), échecs
+    val sections = androidx.compose.runtime.remember(list) {
+        mapOf(
+            DlSection.RUNNING to list.filter { it.status == Status.DOWNLOADING || it.status == Status.CONVERTING },
+            DlSection.QUEUED to list.filter { it.status == Status.QUEUED },
+            DlSection.DONE to list.filter { it.status == Status.DONE || it.status == Status.CANCELED }.asReversed(),
+            DlSection.FAILED to list.filter { it.status == Status.FAILED },
+        )
     }
+    var section by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(DlSection.RUNNING) }
+    val ytUntil by vm.downloads.youtubeBlockedUntil.collectAsStateWithLifecycle()
     // Terminés ou annulés : ce que « Effacer » retire sans risque
     val finished = list.count { it.status == Status.DONE || it.status == Status.CANCELED }
     var askClear by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -115,6 +119,7 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                         when (blocked) {
                             app.melo.download.Downloads.Blocked.PAUSED -> stringResource(R.string.dl_paused)
                             app.melo.download.Downloads.Blocked.WAITING_WIFI -> stringResource(R.string.dl_waiting_wifi)
+                            app.melo.download.Downloads.Blocked.YOUTUBE -> stringResource(R.string.dl_youtube_paused_short)
                             null -> context.resources.getQuantityString(R.plurals.home_activity_left, pending, pending)
                         },
                         color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f),
@@ -160,10 +165,51 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                 }
             }
         }
+        // YouTube demande une vérification : la file attend toute seule avant de réessayer
+        if (blocked == app.melo.download.Downloads.Blocked.YOUTUBE && ytUntil > 0) {
+            item {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
+                        .then(Modifier.background(c.accent.copy(alpha = 0.10f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ytUntil))
+                    Text(stringResource(R.string.dl_youtube_wait, time), color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = vm.downloads::retryYoutubeNow) {
+                        Text(stringResource(R.string.dl_youtube_retry_now), color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
         if (list.isEmpty()) {
             item { EmptyState(Icons.Rounded.DownloadDone, stringResource(R.string.downloads_empty_title), stringResource(R.string.downloads_empty_body)) }
+        } else {
+            item {
+                Spacer(Modifier.height(6.dp))
+                app.melo.ui.components.Segmented(
+                    options = listOf(
+                        DlSection.RUNNING to stringResource(R.string.dl_tab_running, sections.getValue(DlSection.RUNNING).size),
+                        DlSection.QUEUED to stringResource(R.string.dl_tab_queued, sections.getValue(DlSection.QUEUED).size),
+                        DlSection.DONE to stringResource(R.string.dl_tab_done, sections.getValue(DlSection.DONE).size),
+                        DlSection.FAILED to stringResource(R.string.dl_tab_failed, sections.getValue(DlSection.FAILED).size),
+                    ),
+                    selected = section, onSelect = { section = it },
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            if (sections.getValue(section).isEmpty()) {
+                item {
+                    Text(stringResource(when (section) {
+                        DlSection.RUNNING -> R.string.dl_none_running
+                        DlSection.QUEUED -> R.string.dl_none_queued
+                        DlSection.DONE -> R.string.dl_none_done
+                        DlSection.FAILED -> R.string.dl_none_failed
+                    }), color = c.textSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+                }
+            }
         }
-        items(ordered, key = { it.track.id }) { item ->
+        items(sections.getValue(section), key = { it.track.id }) { item ->
             val status = when (item.status) {
                 Status.QUEUED -> stringResource(R.string.status_queued)
                 Status.DOWNLOADING -> stringResource(R.string.status_downloading, (item.progress * 100).toInt())
@@ -204,3 +250,6 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
         }
     }
 }
+
+/** Sections de l'écran Téléchargements. */
+private enum class DlSection { RUNNING, QUEUED, DONE, FAILED }

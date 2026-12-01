@@ -98,6 +98,14 @@ class Prefs(context: Context) {
     val downloadsPaused: StateFlow<Boolean> = _downloadsPaused.asStateFlow()
     fun setDownloadsPaused(on: Boolean) { sp.edit { putBoolean(KEY_DL_PAUSED, on) }; _downloadsPaused.value = on }
 
+    /** Blocage « robot » de YouTube : heure de reprise automatique (0 = aucun) et niveau d'attente atteint. */
+    var botBlockUntil: Long
+        get() = sp.getLong(KEY_BOT_UNTIL, 0L)
+        set(value) = sp.edit { putLong(KEY_BOT_UNTIL, value) }
+    var botBackoffLevel: Int
+        get() = sp.getInt(KEY_BOT_LEVEL, 0)
+        set(value) = sp.edit { putInt(KEY_BOT_LEVEL, value) }
+
     /** Couleurs tirées du fond d'écran (Android 12 et plus). */
     private val _dynamicColor = MutableStateFlow(sp.getBoolean(KEY_DYNAMIC_COLOR, false))
     val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
@@ -267,6 +275,8 @@ class Prefs(context: Context) {
         const val KEY_NORMALIZE = "normalize_volume"
         const val KEY_PINS = "pins"
         const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_BOT_UNTIL = "bot_block_until"
+        const val KEY_BOT_LEVEL = "bot_backoff_level"
         const val KEY_LIB_START = "library_start_tab"
         const val KEY_LIB_LAST = "library_last_tab"
         const val KEY_DL_PAUSED = "downloads_paused"

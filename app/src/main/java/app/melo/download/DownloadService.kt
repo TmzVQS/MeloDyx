@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Garde les téléchargements en vie quand l'appli passe en arrière-plan. */
@@ -70,6 +71,15 @@ class DownloadService : Service() {
         // Plus rien à prendre pour ce téléchargement parallèle
         workers.remove(currentCoroutineContext()[Job])
         if (workers.any { it.isActive }) return
+        // YouTube demande une pause : le service reste là (notification « reprise vers… ») et repart tout seul,
+        // même appli fermée. On attend un changement d'état, sans rien faire tourner en boucle.
+        if (downloads.currentBlock() == Downloads.Blocked.YOUTUBE && downloads.hasQueuedItems()) {
+            val until = downloads.youtubeBlockedUntil.value
+            val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(until))
+            notify(buildNotification(getString(R.string.dl_notif_youtube_wait, time), null, downloads.activeCount.value))
+            // Fin de la pause YouTube (minuterie ou « Réessayer maintenant »), ou pause demandée par l'utilisateur
+            kotlinx.coroutines.flow.combine(downloads.youtubeBlockedUntil, prefs.downloadsPaused) { u, p -> u == 0L || p }.first { it }
+        }
         // Si une nouvelle demande est arrivée entre-temps, on continue.
         // (pas en pause ni en attente du Wi-Fi : sinon on relancerait sans fin des téléchargements qui ne peuvent rien prendre)
         if (downloads.hasClaimable() || !stopSelfResult(lastStartId)) {

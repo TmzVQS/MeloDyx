@@ -381,7 +381,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.engine_update), color = c.accent, fontSize = 17.sp)
-                        Text(stringResource(R.string.engine_version, version), color = c.textSecondary, fontSize = 12.sp)
+                        Text(stringResource(R.string.engine_version, version.removePrefix("yt-dlp").trim()), color = c.textSecondary, fontSize = 12.sp)
                     }
                     if (updating) CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
                 }

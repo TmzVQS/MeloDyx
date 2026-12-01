@@ -69,10 +69,18 @@ class Downloads(
     // ---------------------------------------------------------------- Pause et Wi-Fi
 
     /** Pourquoi la file n'avance pas (null = elle avance). */
-    enum class Blocked { PAUSED, WAITING_WIFI }
+    enum class Blocked { PAUSED, YOUTUBE, WAITING_WIFI }
 
     /** Réseau actuel non facturé (Wi-Fi, Ethernet). */
     private val _unmetered = MutableStateFlow(currentlyUnmetered())
+
+    /**
+     * YouTube demande une vérification (« confirme que tu n'es pas un robot ») : la file s'arrête
+     * jusqu'à cette heure, puis reprend toute seule (0 = pas de blocage). Insister prolongerait le blocage.
+     */
+    private val _youtubeBlockedUntil = MutableStateFlow(prefs.botBlockUntil.takeIf { it > System.currentTimeMillis() } ?: 0L)
+    val youtubeBlockedUntil: StateFlow<Long> = _youtubeBlockedUntil.asStateFlow()
+    private var botTimer: kotlinx.coroutines.Job? = null
     private val _blocked = MutableStateFlow(blockedNow())
     val blocked: StateFlow<Blocked?> = _blocked.asStateFlow()
 
@@ -86,8 +94,49 @@ class Downloads(
 
     private fun blockedNow(): Blocked? = when {
         prefs.downloadsPaused.value -> Blocked.PAUSED
+        _youtubeBlockedUntil.value > System.currentTimeMillis() -> Blocked.YOUTUBE
         prefs.wifiOnly.value && !_unmetered.value -> Blocked.WAITING_WIFI
         else -> null
+    }
+
+    /** Attentes successives après un blocage YouTube : 30 min, 1 h, puis 2 h. */
+    private val botDelaysMs = listOf(30L, 60L, 120L).map { it * 60_000 }
+
+    /** Premier titre refusé par YouTube : toute la file attend (les titres restent en attente, pas en échec). */
+    @Synchronized
+    private fun onYoutubeBlocked() {
+        val now = System.currentTimeMillis()
+        if (_youtubeBlockedUntil.value > now) return // déjà en attente (autres titres refusés en même temps)
+        val level = prefs.botBackoffLevel
+        val until = now + botDelaysMs[level.coerceAtMost(botDelaysMs.lastIndex)]
+        prefs.botBackoffLevel = level + 1
+        prefs.botBlockUntil = until
+        _youtubeBlockedUntil.value = until
+        armBotTimer(until)
+    }
+
+    private fun armBotTimer(until: Long) {
+        botTimer?.cancel()
+        botTimer = scope.launch {
+            kotlinx.coroutines.delay((until - System.currentTimeMillis()).coerceAtLeast(0))
+            endYoutubeWait()
+        }
+    }
+
+    @Synchronized
+    private fun endYoutubeWait() {
+        botTimer?.cancel()
+        botTimer = null
+        prefs.botBlockUntil = 0L
+        _youtubeBlockedUntil.value = 0L
+    }
+
+    /** « Réessayer maintenant » : on n'attend pas la fin de la pause YouTube. */
+    fun retryYoutubeNow() = endYoutubeWait()
+
+    private fun isYoutubeBotCheck(t: Throwable): Boolean {
+        val raw = t.message.orEmpty()
+        return raw.contains("Sign in to confirm", true) || raw.contains("not a bot", true)
     }
 
     /** Met en pause toute la file (les titres en cours repartent en attente) ou la reprend. */
@@ -102,7 +151,7 @@ class Downloads(
     }
 
     private fun startService() {
-        if (_blocked.value != null) return
+        if (blockedNow() != null) return
         // Refusé si l'appli est en arrière-plan sans service actif : la file est gardée et reprendra à l'ouverture
         runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
     }
@@ -117,8 +166,10 @@ class Downloads(
                 override fun onLost(network: android.net.Network) { _unmetered.value = currentlyUnmetered() }
             })
         }
+        // Pause YouTube encore en cours au lancement (appli fermée entre-temps) : reprise programmée
+        _youtubeBlockedUntil.value.takeIf { it > 0 }?.let(::armBotTimer)
         scope.launch {
-            kotlinx.coroutines.flow.combine(prefs.downloadsPaused, prefs.wifiOnly, _unmetered) { _, _, _ -> blockedNow() }
+            kotlinx.coroutines.flow.combine(prefs.downloadsPaused, prefs.wifiOnly, _unmetered, _youtubeBlockedUntil) { _, _, _, _ -> blockedNow() }
                 .collect { b ->
                     val was = _blocked.value
                     _blocked.value = b
@@ -310,8 +361,9 @@ class Downloads(
      * pour que deux téléchargements parallèles ne prennent jamais le même titre.
      */
     internal fun claimNext(): Item? {
-        // En pause, ou en attente du Wi-Fi : on ne prend rien (la file reprendra toute seule)
-        if (_blocked.value != null) return null
+        // En pause, pause YouTube ou en attente du Wi-Fi : on ne prend rien (la file reprendra toute seule).
+        // État recalculé ici (et non lu dans « blocked », mis à jour un instant plus tard)
+        if (blockedNow() != null) return null
         var claimed: Item? = null
         _items.update { list ->
             val i = list.indexOfFirst { it.status == Status.QUEUED }
@@ -328,8 +380,13 @@ class Downloads(
         return claimed
     }
 
+    internal fun hasQueuedItems(): Boolean = _items.value.any { it.status == Status.QUEUED }
+
     /** Reste-t-il un titre que la file peut prendre maintenant (rien en pause ni en attente du Wi-Fi) ? */
-    internal fun hasClaimable(): Boolean = _blocked.value == null && _items.value.any { it.status == Status.QUEUED }
+    internal fun hasClaimable(): Boolean = blockedNow() == null && _items.value.any { it.status == Status.QUEUED }
+
+    /** Blocage actuel, recalculé à l'instant. */
+    internal fun currentBlock(): Blocked? = blockedNow()
 
     internal fun activeCount(): Int = _items.value.count { it.isActive }
 
@@ -341,7 +398,7 @@ class Downloads(
         try {
             Engine.awaitReady()
             // Pause ou Wi-Fi perdu pendant la préparation : on n'entame pas le téléchargement
-            if (_blocked.value != null) requeue += track.id
+            if (blockedNow() != null) requeue += track.id
             if (track.id in requeue) throw YoutubeDL.CanceledException()
             work.deleteRecursively()
             work.mkdirs()
@@ -440,6 +497,8 @@ class Downloads(
                 library.refresh()
             }
             update(track.id) { it.copy(status = Status.DONE, progress = 1f, note = note) }
+            // Un téléchargement réussi : la prochaine pause YouTube éventuelle repartira de 30 min
+            if (prefs.botBackoffLevel != 0) prefs.botBackoffLevel = 0
             // Paroles récupérées dès maintenant pour qu'elles marchent hors ligne
             app.melo.MeloApp.instance.let { app ->
                 if (app.prefs.lyricsEnabled.value) app.scope.launch {
@@ -452,6 +511,12 @@ class Downloads(
             else setStatus(track.id, Status.CANCELED)
         } catch (t: Throwable) {
             requeue.remove(track.id)
+            if (isYoutubeBotCheck(t)) {
+                // Vérification « robot » : pas un échec du titre ; toute la file attend avant de réessayer
+                update(track.id) { it.copy(status = Status.QUEUED, progress = 0f, error = null) }
+                onYoutubeBlocked()
+                return
+            }
             // Coupé par la perte du Wi-Fi (option « Seulement en Wi-Fi ») ou par la pause : pas un échec, il attendra
             val wifiLost = prefs.wifiOnly.value && !currentlyUnmetered()
             if (_blocked.value != null || wifiLost) {

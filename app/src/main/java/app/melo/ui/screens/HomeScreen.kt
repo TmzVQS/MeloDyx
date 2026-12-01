@@ -133,6 +133,7 @@ fun HomeScreen(
                             running != null -> stringResource(R.string.home_activity_import, running.name)
                             dlBlocked == app.melo.download.Downloads.Blocked.PAUSED -> stringResource(R.string.dl_paused)
                             dlBlocked == app.melo.download.Downloads.Blocked.WAITING_WIFI -> stringResource(R.string.dl_waiting_wifi)
+                            dlBlocked == app.melo.download.Downloads.Blocked.YOUTUBE -> stringResource(R.string.dl_youtube_paused_short)
                             else -> stringResource(R.string.home_activity_downloads)
                         },
                         color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,

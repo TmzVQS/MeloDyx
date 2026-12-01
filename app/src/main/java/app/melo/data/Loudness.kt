@@ -58,30 +58,56 @@ class LoudnessStore(context: Context, private val scope: CoroutineScope) {
         return 10.0.pow(gainDb / 20.0).toFloat()
     }
 
-    /** Analyse en tâche de fond les morceaux qui ne l'ont pas encore été, un par un. */
+    /** Morceaux à analyser (remplacée à chaque changement de bibliothèque) ; analyse en cours ou non. */
+    private val queueLock = Any()
+    private var queue = LinkedHashMap<String, LocalTrack>()
+    private var running = false
+
+    /**
+     * Analyse en tâche de fond les morceaux qui ne l'ont pas encore été, un par un.
+     * La bibliothèque change souvent pendant les téléchargements : la liste à faire est mise à jour
+     * sans interrompre le morceau en cours d'analyse (sinon le travail repartirait de zéro sans fin).
+     */
     fun scan(tracks: List<LocalTrack>) {
-        job?.cancel()
         val todo = tracks.filter { key(it) !in _values.value && key(it) !in failed }
-        _pending.value = todo.size
-        if (todo.isEmpty()) return
+        synchronized(queueLock) {
+            queue = LinkedHashMap(todo.associateBy { key(it) })
+            _pending.value = queue.size
+            if (todo.isEmpty() || running) return
+            running = true
+        }
         job = scope.launch(Dispatchers.Default) {
-            delay(3000) // on laisse l'appli démarrer tranquillement
-            var dirty = 0
-            for (t in todo) {
-                ensureActive()
-                // Batterie faible et pas en charge : on s'arrête, on reprendra plus tard
-                if (batteryLow()) break
-                val info = runCatching { analyze(t.uri) }.getOrNull()
-                if (info != null) {
-                    _values.value = _values.value + (key(t) to info)
-                    dirty++
-                } else {
-                    failed += key(t)
+            try {
+                delay(3000) // on laisse l'appli démarrer tranquillement
+                var dirty = 0
+                while (true) {
+                    ensureActive()
+                    // Batterie faible et pas en charge : on s'arrête, on reprendra plus tard
+                    if (batteryLow()) { synchronized(queueLock) { running = false }; break }
+                    val t = synchronized(queueLock) {
+                        queue.entries.firstOrNull()?.also { queue.remove(it.key) }?.value
+                            ?: run { running = false; null }
+                    } ?: break
+                    if (key(t) !in _values.value && key(t) !in failed) {
+                        val info = runCatching { analyze(t.uri) }.getOrNull()
+                        if (info != null) {
+                            _values.value = _values.value + (key(t) to info)
+                            dirty++
+                        } else {
+                            failed += key(t)
+                        }
+                    }
+                    _pending.value = synchronized(queueLock) { queue.size }
+                    if (dirty >= 10) { persist(); dirty = 0 }
                 }
-                _pending.value = (_pending.value - 1).coerceAtLeast(0)
-                if (dirty >= 10) { persist(); dirty = 0 }
+                if (dirty > 0) persist()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Seule cette boucle tournait : la prochaine demande pourra en relancer une
+                synchronized(queueLock) { running = false }
+                throw e
+            } catch (t: Throwable) {
+                synchronized(queueLock) { running = false }
             }
-            if (dirty > 0) persist()
         }
     }
 
