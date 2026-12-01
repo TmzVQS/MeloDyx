@@ -109,6 +109,10 @@ sealed interface Route {
     data class LocalAlbum(val key: String) : Route
     /** Récap d'écoute. */
     data object Recap : Route
+    /** Doublons de la bibliothèque. */
+    data object Duplicates : Route
+    /** Libérer de la place. */
+    data object Cleanup : Route
 }
 
 /** État d'un chargement en ligne. */
@@ -744,6 +748,61 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         now.onlineTrack?.let { return entryOf(it) }
         val mediaId = now.mediaId.removePrefix("local:").toLongOrNull() ?: return null
         return library.tracks.value.firstOrNull { it.id == mediaId }?.let(::entryOf)
+    }
+
+    // ---- Doublons et nettoyage
+
+    /** Plusieurs fichiers du même titre ; [keep] est celui qu'on propose de garder. */
+    data class DuplicateGroup(val tracks: List<LocalTrack>, val keep: LocalTrack)
+
+    /**
+     * Même titre et même artiste (sans « (Remastered) » ni « feat. »), et durées à moins
+     * de 4 s d'écart. On propose de garder le meilleur fichier : sans perte, puis au format
+     * choisi, puis le meilleur débit.
+     */
+    suspend fun findDuplicates(): List<DuplicateGroup> = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        val target = prefs.format.value
+        fun score(t: LocalTrack): Double = (if (t.isLossless) 1000.0 else 0.0) + (if (t.format == target) 500.0 else 0.0) +
+            t.bitrateKbps + (if (downloads.idOf(t.uri) != null) 0.5 else 0.0)
+        library.tracks.value
+            .groupBy { PlaylistImport.norm(LyricsRepo.cleanTitle(it.title)) + "|" + PlaylistImport.norm(LyricsRepo.mainArtist(it.artist)) }
+            .filterKeys { !it.startsWith("|") }
+            .values.filter { it.size > 1 }
+            .flatMap { same ->
+                // Durées proches regroupées (une version live de 7 min n'est pas un doublon de l'originale)
+                val sorted = same.sortedBy { it.durationMs }
+                val clusters = mutableListOf(mutableListOf(sorted.first()))
+                sorted.drop(1).forEach { t ->
+                    if (t.durationMs - clusters.last().last().durationMs <= 4_000) clusters.last() += t else clusters += mutableListOf(t)
+                }
+                clusters.filter { it.size > 1 }
+            }
+            .map { g -> DuplicateGroup(g.sortedByDescending(::score), g.maxBy(::score)) }
+            .sortedBy { it.keep.title.lowercase() }
+    }
+
+    /** Avant d'effacer des doublons : playlists, favoris et historique passent sur le fichier gardé. */
+    fun relinkTo(keep: LocalTrack, removed: List<LocalTrack>) {
+        val keepId = entryOf(keep).id
+        removed.forEach { r ->
+            val oldIds = listOf("${PlaylistEntry.LOCAL_PREFIX}${r.id}", entryOf(r).id).distinct()
+            oldIds.forEach { old ->
+                if (old != keepId) { playlistsStore.relink(old, keepId); app.history.relink(old, keepId) }
+            }
+        }
+    }
+
+    /**
+     * Morceaux qu'on peut effacer pour faire de la place : pas écoutés depuis [months] mois
+     * (ou jamais, et ajoutés avant), dans aucune playlist (favoris compris). Les plus lourds d'abord.
+     */
+    suspend fun cleanupCandidates(months: Int): List<LocalTrack> = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        val cutoffMs = System.currentTimeMillis() - months * 30L * 24 * 3600 * 1000
+        val stats = app.history.stats.value
+        val kept = localPlaylists.value.filter { !it.playlist.isSmart }.flatMapTo(HashSet()) { p -> p.localTracks.map { it.id } }
+        library.tracks.value.filter { t ->
+            t.id !in kept && t.dateAdded * 1000 < cutoffMs && (statOf(t, stats)?.lastPlayed ?: 0L) < cutoffMs
+        }.sortedByDescending { it.sizeBytes }
     }
 
     // ---- Suppression groupée

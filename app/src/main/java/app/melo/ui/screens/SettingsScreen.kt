@@ -281,6 +281,13 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
+        item {
+            Group(stringResource(R.string.set_tidy), stringResource(R.string.tidy_footer)) {
+                Action(stringResource(R.string.dupes_title), c.accent, last = false) { vm.open(app.melo.ui.Route.Duplicates) }
+                Action(stringResource(R.string.cleanup_title), c.accent, last = true) { vm.open(app.melo.ui.Route.Cleanup) }
+            }
+        }
+
         item { EqualizerGroup(vm) }
 
         item { ScrobbleGroup(vm) }

@@ -122,6 +122,26 @@
     <string name="scrobble_lb_token">Jeton</string>
     <string name="scrobble_connect_action">Connecter</string>
     <string name="scrobble_connected_ok">Compte connecté</string>
+    <string name="set_tidy">Ranger la bibliothèque</string>
+    <string name="tidy_footer">Repère les titres en double et ceux que tu n\'écoutes plus, pour libérer de la place. Rien n\'est effacé sans ta confirmation.</string>
+    <string name="dupes_title">Doublons</string>
+    <string name="dupes_none">Aucun doublon : chaque titre n\'est présent qu\'une fois.</string>
+    <plurals name="dupes_summary">
+        <item quantity="one">%1$d titre en plusieurs exemplaires. Le meilleur fichier est gardé ; les autres sont cochés.</item>
+        <item quantity="other">%1$d titres en plusieurs exemplaires. Le meilleur fichier est gardé ; les autres sont cochés.</item>
+    </plurals>
+    <string name="dupes_best">À garder</string>
+    <string name="cleanup_title">Libérer de la place</string>
+    <string name="cleanup_sub">Morceaux pas écoutés depuis longtemps et présents dans aucune playlist (ni en favori).</string>
+    <string name="cleanup_none">Rien à proposer : tout est écouté ou rangé dans une playlist.</string>
+    <plurals name="cleanup_months">
+        <item quantity="one">%1$d mois</item>
+        <item quantity="other">%1$d mois</item>
+    </plurals>
+    <plurals name="delete_n_files">
+        <item quantity="one">Effacer %1$d fichier (%2$s)</item>
+        <item quantity="other">Effacer %1$d fichiers (%2$s)</item>
+    </plurals>
     <string name="smart_shuffle">Aléatoire + découvertes</string>
     <string name="home_new_releases">Nouveautés de tes artistes</string>
     <string name="recap_title">Ton récap</string>

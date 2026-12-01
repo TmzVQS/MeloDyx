@@ -203,6 +203,8 @@ class MainActivity : ComponentActivity() {
                             else app.melo.ui.screens.PlaylistPage(vm, p, contentBottom, onBack = vm::back)
                         }
                         app.melo.ui.Route.Recap -> app.melo.ui.screens.RecapPage(vm, contentBottom, onBack = vm::back)
+                        app.melo.ui.Route.Duplicates -> app.melo.ui.screens.DuplicatesPage(vm, contentBottom, onBack = vm::back)
+                        app.melo.ui.Route.Cleanup -> app.melo.ui.screens.CleanupPage(vm, contentBottom, onBack = vm::back)
                         is app.melo.ui.Route.LocalAlbum -> {
                             val a = albums.firstOrNull { it.key == top.key }
                             if (a == null) LaunchedEffect(top) { kotlinx.coroutines.delay(BACK_GRACE_MS); vm.back() }
