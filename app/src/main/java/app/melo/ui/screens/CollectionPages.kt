@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -238,6 +239,13 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                     if (isAuto) { if (p.items.isNotEmpty()) vm.playResolved(p.items, p.items.indices.random(), shuffle = true) }
                     else if (local.isNotEmpty()) vm.playLocal(local, local.indices.random(), shuffle = true)
                 }, Modifier.weight(1f), enabled = playable)
+            }
+            // Aléatoire intelligent : la playlist mélangée, avec des découvertes dans le même esprit
+            if (p.items.size >= 3) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.padding(horizontal = 20.dp)) {
+                    PillButton(stringResource(R.string.smart_shuffle), Icons.Rounded.AutoAwesome, { vm.smartShuffle(p.items) }, Modifier.weight(1f))
+                }
             }
             if (p.playlist.canSync) {
                 Spacer(Modifier.height(12.dp))

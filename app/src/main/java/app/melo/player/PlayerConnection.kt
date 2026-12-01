@@ -255,6 +255,24 @@ class PlayerConnection(private val context: Context) {
     fun addToQueueLocal(tracks: List<LocalTrack>) = append(tracks.map(::localItem))
     fun addToQueueOnline(tracks: List<Track>) = append(tracks.map(::onlineItem))
 
+    /**
+     * Aléatoire intelligent : glisse des titres aux positions données (index finaux),
+     * seulement si la file est toujours celle qu'on a lancée ([firstId], [count]) ;
+     * les positions déjà passées sont ignorées. Renvoie le nombre de titres ajoutés.
+     */
+    fun insertSourcesIfUnchanged(firstId: String, count: Int, inserts: List<Pair<Int, Source>>): Int {
+        val c = controller ?: return 0
+        if (c.mediaItemCount != count || c.getMediaItemAt(0).mediaId != firstId) return 0
+        var added = 0
+        inserts.sortedBy { it.first }.forEach { (at, s) ->
+            // Les ajouts précédents ont déjà décalé la suite : « at » est l'index final voulu
+            if (at > c.currentMediaItemIndex && at <= c.mediaItemCount) {
+                c.addMediaItem(at, itemOf(s)); added++
+            }
+        }
+        return added
+    }
+
     private fun insertNext(items: List<MediaItem>) {
         val c = controller ?: return
         if (items.isEmpty()) return

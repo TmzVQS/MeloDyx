@@ -100,6 +100,7 @@
     <string name="player_saved">Enregistré</string>
 
     <!-- Réglages -->
+    <string name="smart_shuffle">Aléatoire + découvertes</string>
     <string name="home_new_releases">Nouveautés de tes artistes</string>
     <string name="recap_title">Ton récap</string>
     <string name="recap_card_sub">Tes artistes, titres et albums les plus écoutés</string>

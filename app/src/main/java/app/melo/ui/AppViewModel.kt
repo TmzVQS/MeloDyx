@@ -1062,6 +1062,50 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         player.playSources(sources, start.coerceAtMost(sources.lastIndex), shuffle)
     }
 
+    /**
+     * Aléatoire intelligent : la playlist en ordre aléatoire, avec de temps en temps
+     * (un titre sur quatre) un titre recommandé dans le même esprit, écouté en ligne.
+     * La lecture démarre tout de suite ; les recommandations arrivent dès qu'elles sont prêtes.
+     */
+    fun smartShuffle(items: List<ResolvedEntry>) {
+        val base = items.mapNotNull { e ->
+            e.local?.let { PlayerConnection.Source.Local(it) } ?: e.entry.toTrack()?.let { PlayerConnection.Source.Online(it) }
+        }.shuffled()
+        if (base.isEmpty()) return
+        player.playSources(base, 0, shuffle = false)
+        val firstId = when (val f = base.first()) {
+            is PlayerConnection.Source.Local -> "local:${f.track.id}"
+            is PlayerConnection.Source.Online -> "yt:${f.track.id}"
+        }
+        val count = base.size
+        val wanted = count / 3
+        if (wanted == 0) return
+        viewModelScope.launch {
+            val recos = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val knownIds = items.mapTo(HashSet()) { it.entry.id }
+                val knownKeys = items.mapTo(HashSet()) { DownloadedIndex.key(it.entry.title, LyricsRepo.mainArtist(it.entry.artist)) }
+                // Quelques titres de la playlist servent de point de départ (lien YouTube connu, sinon recherché)
+                // (8 essais au plus : jamais une recherche par titre d'une grosse playlist)
+                val seeds = ArrayList<String>()
+                for (e in items.shuffled().take(8)) {
+                    if (seeds.size >= 3) break
+                    val id = if (!e.entry.isLocalOnly) e.entry.id
+                        else runCatching { Discover.songIdFor(e.entry.title, e.entry.artist) }.getOrNull()
+                    if (id != null) seeds += id
+                }
+                seeds.flatMap { s -> runCatching { Discover.radio(s) }.getOrDefault(emptyList()) }
+                    .filter { t -> t.id !in knownIds && DownloadedIndex.key(t.title, LyricsRepo.mainArtist(t.artist)) !in knownKeys }
+                    .distinctBy { it.id }
+                    .shuffled()
+                    .take(wanted)
+            }
+            if (recos.isEmpty()) return@launch
+            // Après chaque groupe de 3 titres de la playlist : index final 3, 7, 11…
+            val inserts = recos.mapIndexed { k, t -> (3 * (k + 1) + k) to (PlayerConnection.Source.Online(t) as PlayerConnection.Source) }
+            player.insertSourcesIfUnchanged(firstId, count, inserts)
+        }
+    }
+
     // ------------------------------------------------------------ Mises à jour de Mélo
 
     fun checkAppUpdate() { viewModelScope.launch { app.updater.check() } }
