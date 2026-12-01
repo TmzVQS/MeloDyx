@@ -71,6 +71,8 @@ import app.melo.data.Lyrics
 import app.melo.player.QueueItem
 import app.melo.player.SleepTimer
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
@@ -152,6 +154,10 @@ fun FullPlayer(
     loadLyrics: suspend (title: String, artist: String, durationSec: Long) -> Lyrics?,
     favorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    onOpenArtist: ((String) -> Unit)? = null,
+    albumName: String? = null,
+    onOpenAlbum: (() -> Unit)? = null,
+    recos: RecoUi? = null,
 ) {
     val playing by player.isPlaying.collectAsStateCompat()
     val shuffle by player.shuffle.collectAsStateCompat()
@@ -215,7 +221,7 @@ fun FullPlayer(
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
                 )
             } else if (panel == 2) {
-                QueuePane(player, Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp))
+                QueuePane(player, recos, Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp))
             } else {
                 Spacer(Modifier.weight(0.6f))
                 NowArtwork(
@@ -228,7 +234,22 @@ fun FullPlayer(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(now.title, color = white, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(now.artist, color = dim, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Toucher l'artiste : aller à sa page, ou à l'album du morceau
+                    var linkMenu by remember { mutableStateOf(false) }
+                    Box {
+                        Text(now.artist, color = dim, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(enabled = onOpenArtist != null && now.artist.isNotBlank()) { linkMenu = true })
+                        DropdownMenu(expanded = linkMenu, onDismissRequest = { linkMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.see_artist, app.melo.data.LyricsRepo.mainArtist(now.artist))) },
+                                onClick = { linkMenu = false; onOpenArtist?.invoke(app.melo.data.LyricsRepo.mainArtist(now.artist)) },
+                            )
+                            if (albumName != null && onOpenAlbum != null) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.see_album, albumName)) },
+                                    onClick = { linkMenu = false; onOpenAlbum() })
+                            }
+                        }
+                    }
                 }
                 if (onToggleFavorite != null) {
                     IconButton(onClick = onToggleFavorite) {
@@ -372,9 +393,21 @@ private fun SleepTimerButton(player: PlayerConnection, white: Color, dim: Color)
     }
 }
 
-/** File d'attente : toucher pour y aller, glisser pour réordonner, ✕ pour retirer. */
+/** Recommandations affichées sous la file d'attente. */
+class RecoUi(
+    val state: app.melo.ui.Remote<List<app.melo.data.Track>>?,
+    val autoplay: Boolean,
+    val onToggleAutoplay: () -> Unit,
+    val onPlay: (app.melo.data.Track) -> Unit,
+    val onQueue: (app.melo.data.Track) -> Unit,
+)
+
+/**
+ * File d'attente : toucher pour y aller, glisser pour réordonner, ✕ pour retirer.
+ * En dessous : des titres dans le même esprit, et la lecture automatique (∞).
+ */
 @Composable
-private fun QueuePane(player: PlayerConnection, modifier: Modifier) {
+private fun QueuePane(player: PlayerConnection, recos: RecoUi?, modifier: Modifier) {
     val white = Color.White
     val queue by player.queue.collectAsStateCompat()
     val current by player.currentIndex.collectAsStateCompat()
@@ -383,7 +416,6 @@ private fun QueuePane(player: PlayerConnection, modifier: Modifier) {
     var order by remember { mutableStateOf(queue) }
     LaunchedEffect(queue) { order = queue }
     LaunchedEffect(Unit) { if (current > 0) listState.scrollToItem((current - 1).coerceAtLeast(0)) }
-    val keys = remember(order) { stableKeys(order) }
     val reorder = rememberReorderableLazyListState(listState) { from, to ->
         val currentKeys = stableKeys(order)
         val f = currentKeys.indexOf(from.key)
@@ -400,7 +432,11 @@ private fun QueuePane(player: PlayerConnection, modifier: Modifier) {
             Text(stringResource(R.string.queue_empty), color = white.copy(alpha = 0.6f), fontSize = 15.sp)
         }
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            itemsIndexed(order, key = { i, _ -> keys[i] }) { i, q ->
+            // Clés calculées ici, avec la liste du même instant : la liste peut changer
+            // (lecture automatique) sans que tout l'écran soit recomposé.
+            val snapshot = order
+            val keys = stableKeys(snapshot)
+            itemsIndexed(snapshot, key = { i, _ -> keys[i] }) { i, q ->
                 ReorderableItem(reorder, key = keys[i]) { dragging ->
                     val isCurrent = i == current
                     Row(
@@ -423,6 +459,66 @@ private fun QueuePane(player: PlayerConnection, modifier: Modifier) {
                         }
                         Icon(Icons.Rounded.DragHandle, stringResource(R.string.cd_reorder), tint = white.copy(alpha = 0.6f),
                             modifier = Modifier.draggableHandle().padding(10.dp).size(22.dp))
+                    }
+                }
+            }
+            if (recos != null) recommendations(recos, inQueue = snapshot.mapTo(HashSet()) { it.mediaId.removePrefix("yt:") })
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.recommendations(r: RecoUi, inQueue: Set<String>) {
+    val white = Color.White
+    item(key = "reco-header") {
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.reco_title), color = white, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(if (r.autoplay) R.string.reco_autoplay_on else R.string.reco_autoplay_off),
+                    color = white.copy(alpha = 0.6f), fontSize = 13.sp)
+            }
+            // ∞ : enchaîner ces titres quand la file se termine
+            Row(
+                Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(if (r.autoplay) white.copy(alpha = 0.9f) else white.copy(alpha = 0.15f))
+                    .clickable(onClick = r.onToggleAutoplay).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.AllInclusive, stringResource(R.string.cd_autoplay),
+                    tint = if (r.autoplay) Color.Black else white, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+    when (val s = r.state) {
+        null, app.melo.ui.Remote.Loading -> item(key = "reco-loading") {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = white, strokeWidth = 2.dp)
+            }
+        }
+        is app.melo.ui.Remote.Failed -> item(key = "reco-failed") {
+            Text(stringResource(R.string.reco_unavailable), color = white.copy(alpha = 0.6f), fontSize = 14.sp,
+                modifier = Modifier.padding(vertical = 8.dp))
+        }
+        is app.melo.ui.Remote.Ready -> {
+            val list = s.value.filter { it.id !in inQueue }
+            if (list.isEmpty()) item(key = "reco-empty") {
+                Text(stringResource(R.string.reco_none), color = white.copy(alpha = 0.6f), fontSize = 14.sp)
+            }
+            items(list.size, key = { "reco-" + list[it].id }) { i ->
+                val t = list[i]
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { r.onPlay(t) }
+                        .padding(start = 4.dp).height(60.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsyncImage(t.thumbnailUrl, null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(white.copy(alpha = 0.1f)))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, color = white, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t.artist, color = white.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { r.onQueue(t) }) {
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.add_to_queue), tint = white.copy(alpha = 0.8f))
                     }
                 }
             }

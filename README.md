@@ -34,6 +34,11 @@
 | 🍎 **Import Apple Music** | Colle le lien d'une playlist partagée : MéloDyx retrouve chaque titre sur YouTube Music. |
 | ✅ **Pas de doublons** | Les titres déjà présents sont marqués ✓. « Télécharger les manquants » ne prend que ce qui manque. |
 | 🎤 **Paroles synchronisées** | La ligne en cours suit la musique, aussi hors ligne. |
+| 🧭 **Recommandations** | « Dans le même esprit » sous la file d'attente (radio YouTube Music du titre en cours) et lecture automatique ∞ quand la file se termine : du metal appelle du metal, du rock 80s appelle du rock 80s. |
+| 👤 **Pages Artiste** | Touche l'artiste dans le lecteur (ou Bibliothèque › Artistes) : ses titres sur le téléphone, sa radio, et tous ses albums en ligne, avec ce que tu as déjà. |
+| 💿 **Albums complets** | Ouvre un album en ligne : écoute-le (fichiers du téléphone en priorité) et télécharge seulement les titres manquants pour le compléter hors ligne. |
+| 🔀 **Fondu enchaîné** | 3 à 12 s entre deux morceaux (Réglages › Lecture). |
+| 🖼️ **Pochette de playlist** | Choisis une image de ta galerie (menu ⋮ de la playlist). |
 | 🌙 **Minuterie de sommeil** | 15, 30, 45, 60 min ou fin du morceau. |
 | 🎚️ **Égaliseur** | Celui du téléphone, attaché à MéloDyx. |
 | 🔄 **Changement de format** | Format affiché pour chaque morceau ; passage d'un format à l'autre sans doublon. |
@@ -46,6 +51,12 @@
 <img src="docs/screenshots/8-file.png" width="200" alt="File d'attente" />
 <img src="docs/screenshots/9-modifier.png" width="200" alt="Modifier une playlist" />
 <img src="docs/screenshots/10-albums-sombre.png" width="200" alt="Albums, thème sombre" />
+</div>
+
+<div align="center">
+<img src="docs/screenshots/11-artiste.png" width="200" alt="Page artiste" />
+<img src="docs/screenshots/12-album-en-ligne.png" width="200" alt="Album en ligne à compléter" />
+<img src="docs/screenshots/13-recommandations.png" width="200" alt="Recommandations et lecture automatique" />
 </div>
 
 <div align="center">
@@ -110,7 +121,7 @@ keyPassword=…
 ### Publier une version
 
 ```sh
-scripts/release.sh 1.1.2 "Ce qui change"
+scripts/release.sh 1.1.3 "Ce qui change"
 ```
 
 Le script compile et signe localement (la clé ne quitte jamais la machine), met à jour la version,

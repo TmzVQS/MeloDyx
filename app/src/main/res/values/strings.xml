@@ -271,6 +271,36 @@
         <item quantity="other">%1$d manquants</item>
     </plurals>
 
+    <!-- Découverte : artistes, albums, recommandations -->
+    <string name="see_artist">Voir l\'artiste : %1$s</string>
+    <string name="see_album">Voir l\'album : %1$s</string>
+    <string name="artist_nothing_local">Rien de cet artiste sur le téléphone pour l\'instant</string>
+    <string name="artist_radio">Radio</string>
+    <string name="on_phone_section">Sur le téléphone</string>
+    <string name="albums_section">Albums</string>
+    <string name="albums_online_error_title">Albums indisponibles</string>
+    <string name="albums_online_none">Aucun album trouvé sur YouTube Music.</string>
+    <string name="not_downloaded_yet">Pas encore téléchargé</string>
+    <string name="album_error_title">Album indisponible</string>
+    <string name="album_not_found">Cet album est introuvable sur YouTube Music.</string>
+    <string name="album_complete">Album complet sur le téléphone</string>
+    <string name="full_album">Album complet</string>
+    <string name="listen">Écouter</string>
+    <string name="reco_title">Dans le même esprit</string>
+    <string name="reco_autoplay_on">Lecture automatique : s\'enchaînent après la file</string>
+    <string name="reco_autoplay_off">Lecture automatique désactivée</string>
+    <string name="reco_unavailable">Recommandations disponibles avec Internet.</string>
+    <string name="reco_none">Pas d\'autres suggestions pour ce titre.</string>
+    <string name="cd_autoplay">Lecture automatique</string>
+    <string name="change_cover">Changer la pochette</string>
+    <string name="remove_cover">Retirer la pochette</string>
+    <string name="cover_error">Image illisible.</string>
+    <string name="crossfade">Fondu enchaîné</string>
+    <string name="crossfade_off">Non</string>
+    <string name="autoplay">Lecture automatique</string>
+    <string name="autoplay_sub">Enchaîner des titres similaires à la fin de la file (avec Internet)</string>
+    <string name="playback_footer">Le fondu enchaîné mélange la fin d\'un morceau et le début du suivant. Il ne s\'applique pas en répétition d\'un titre ni avec la minuterie « fin du morceau ».</string>
+
     <!-- Erreurs -->
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>
     <string name="err_network">Pas de connexion Internet.</string>

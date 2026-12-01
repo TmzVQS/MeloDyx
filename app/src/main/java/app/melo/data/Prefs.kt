@@ -65,6 +65,16 @@ class Prefs(context: Context) {
     val librarySort: StateFlow<LibrarySort> = _sort.asStateFlow()
     fun setLibrarySort(s: LibrarySort) { sp.edit { putString(KEY_SORT, s.name) }; _sort.value = s }
 
+    /** Durée du fondu enchaîné en secondes (0 = désactivé). */
+    private val _crossfade = MutableStateFlow(sp.getInt(KEY_CROSSFADE, 0))
+    val crossfadeSec: StateFlow<Int> = _crossfade.asStateFlow()
+    fun setCrossfadeSec(s: Int) { sp.edit { putInt(KEY_CROSSFADE, s) }; _crossfade.value = s }
+
+    /** Enchaîner des recommandations quand la file d'attente se termine. */
+    private val _autoplay = MutableStateFlow(sp.getBoolean(KEY_AUTOPLAY, true))
+    val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
+    fun setAutoplay(on: Boolean) { sp.edit { putBoolean(KEY_AUTOPLAY, on) }; _autoplay.value = on }
+
     private val _lyrics = MutableStateFlow(sp.getBoolean(KEY_LYRICS, true))
     val lyricsEnabled: StateFlow<Boolean> = _lyrics.asStateFlow()
     fun setLyricsEnabled(on: Boolean) { sp.edit { putBoolean(KEY_LYRICS, on) }; _lyrics.value = on }
@@ -96,5 +106,7 @@ class Prefs(context: Context) {
         const val KEY_AUTO_APP = "auto_check_app_updates"
         const val KEY_LYRICS = "lyrics_enabled"
         const val KEY_SORT = "library_sort"
+        const val KEY_CROSSFADE = "crossfade_sec"
+        const val KEY_AUTOPLAY = "autoplay"
     }
 }

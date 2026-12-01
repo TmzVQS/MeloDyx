@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.MoreVert
@@ -93,6 +95,11 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
     var selection by remember { mutableStateOf<Set<String>?>(null) }
     var addTo by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
     val deleter = rememberTrackDeleter(vm) { selection = null }
+    val coverVersions by vm.coverVersions.collectAsStateWithLifecycle()
+    val hasCover = coverVersions.containsKey(pid)
+    val pickCover = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) vm.setCover(pid, uri) }
 
     if (renaming) {
         PlaylistNameDialog(stringResource(R.string.rename_playlist), p.playlist.name, onDismiss = { renaming = false }) {
@@ -138,11 +145,21 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { editing = true }) { Text(stringResource(R.string.edit), color = c.accent, fontWeight = FontWeight.SemiBold) }
-                if (!p.playlist.isFavorites) Box {
+                Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.accent) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.rename_playlist)) }, onClick = { menu = false; renaming = true })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.delete_playlist)) }, onClick = { menu = false; vm.deletePlaylist(pid); onBack() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.change_cover)) }, onClick = {
+                            menu = false
+                            pickCover.launch(androidx.activity.result.PickVisualMediaRequest(
+                                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        })
+                        if (hasCover) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.remove_cover)) }, onClick = { menu = false; vm.removeCover(pid) })
+                        }
+                        if (!p.playlist.isFavorites) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.rename_playlist)) }, onClick = { menu = false; renaming = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_playlist)) }, onClick = { menu = false; vm.deletePlaylist(pid); onBack() })
+                        }
                     }
                 }
             }
@@ -312,7 +329,8 @@ fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit)
                 LocalArtwork(a.tracks.first().uri, 220.dp, corner = 14.dp, maxPx = 700)
                 Spacer(Modifier.height(16.dp))
                 Text(a.name, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
-                Text(a.artist, color = c.accent, fontSize = 17.sp, textAlign = TextAlign.Center)
+                Text(a.artist, color = c.accent, fontSize = 17.sp, textAlign = TextAlign.Center,
+                    modifier = androidx.compose.ui.Modifier.clickable { vm.open(app.melo.ui.Route.Artist(app.melo.data.LyricsRepo.mainArtist(a.artist))) }.padding(4.dp))
                 Text(
                     context.resources.getQuantityString(R.plurals.n_titles, a.tracks.size, a.tracks.size) + " · " +
                         Formatter.formatShortFileSize(context, a.tracks.sumOf { it.sizeBytes }),
@@ -325,6 +343,10 @@ fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit)
                 PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,
                     { vm.playLocal(a.tracks, a.tracks.indices.random(), shuffle = true) }, Modifier.weight(1f))
             }
+            Spacer(Modifier.height(12.dp))
+            // L'album en entier sur YouTube Music : écouter ou télécharger les titres manquants
+            PillButton(stringResource(R.string.full_album), Icons.Rounded.Album,
+                { vm.open(app.melo.ui.Route.Album(null, a.artist, a.name)) }, Modifier.padding(horizontal = 20.dp).fillMaxWidth())
             Spacer(Modifier.height(10.dp))
         }
         itemsIndexed(a.tracks, key = { _, t -> t.id }) { i, t ->

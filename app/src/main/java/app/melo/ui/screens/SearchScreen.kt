@@ -153,7 +153,12 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
                     }
                     onlineTracks(
                         s.tracks, index, items, now?.mediaId,
-                        onPlay = { i -> keyboard?.hide(); focus.clearFocus(); vm.play(s.tracks, i) },
+                        onPlay = { i ->
+                            keyboard?.hide(); focus.clearFocus()
+                            // Playlist ou album : on lit la suite. Simple résultat : ce titre seul,
+                            // puis la lecture automatique enchaîne sur des titres du même style.
+                            if (s.isCollection) vm.playPreferLocal(s.tracks, i) else vm.playPreferLocal(listOf(s.tracks[i]), 0)
+                        },
                         onDownload = vm::download,
                         onCancel = { vm.downloads.cancel(it.id) },
                         vm = vm,

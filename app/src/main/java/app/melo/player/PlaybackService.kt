@@ -24,6 +24,7 @@ import app.melo.net.UserAgents
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -32,29 +33,37 @@ import java.util.concurrent.atomic.AtomicInteger
 class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
+    private lateinit var dataSources: DefaultDataSource.Factory
+    private val audioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .build()
+    private val scope = kotlinx.coroutines.MainScope()
+    private var crossfade: Crossfade? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        val dataSources = DefaultDataSource.Factory(this, youtubeAwareHttp())
-        val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
-            .setHandleAudioBecomingNoisy(true) // pause quand on débranche le casque
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
-        audioSessionId = player.audioSessionId
-        // Permet aux égaliseurs du système (et aux applis d'égalisation) de s'attacher
+    /** Un lecteur configuré à l'identique (le fondu enchaîné en utilise deux à la fois). */
+    private fun buildPlayer(handleAudioFocus: Boolean): ExoPlayer = ExoPlayer.Builder(this)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
+        .setAudioAttributes(audioAttributes, handleAudioFocus)
+        .setHandleAudioBecomingNoisy(true) // pause quand on débranche le casque
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .build()
+
+    /** Signale la session audio aux égaliseurs du système. */
+    private fun announceAudioSession(id: Int) {
+        audioSessionId = id
         sendBroadcast(Intent(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
-            putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
+            putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, id)
             putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
             putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE, android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC)
         })
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        dataSources = DefaultDataSource.Factory(this, youtubeAwareHttp())
+        val player = buildPlayer(handleAudioFocus = true)
+        announceAudioSession(player.audioSessionId)
 
         val open = PendingIntent.getActivity(
             this, 0,
@@ -78,6 +87,31 @@ class PlaybackService : MediaSessionService() {
                 )
             })
             .build()
+
+        crossfade = Crossfade(
+            scope = scope,
+            durationMs = { app.melo.MeloApp.instance.prefs.crossfadeSec.value * 1000L },
+            blocked = { PlaybackFlags.stopAtEndOfTrack },
+            current = { session?.player as? ExoPlayer },
+            newPlayer = { buildPlayer(handleAudioFocus = false) },
+            swap = ::swapTo,
+        ).also { it.start() }
+    }
+
+    /**
+     * Fin du fondu : le lecteur entrant devient celui de la session (notification,
+     * écran verrouillé, interface), l'ancien est libéré.
+     */
+    private fun swapTo(incoming: ExoPlayer) {
+        val s = session ?: return
+        val old = s.player as ExoPlayer
+        old.setAudioAttributes(audioAttributes, false)
+        s.player = incoming
+        incoming.setAudioAttributes(audioAttributes, true)
+        incoming.volume = 1f
+        old.stop()
+        old.release()
+        announceAudioSession(incoming.audioSessionId)
     }
 
     /**
@@ -140,6 +174,8 @@ class PlaybackService : MediaSessionService() {
             putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
             putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
         })
+        crossfade?.cancel()
+        scope.cancel()
         session?.run {
             player.release()
             release()

@@ -21,6 +21,11 @@ import app.melo.data.Lyrics
 import app.melo.data.AudioFormat
 import app.melo.player.NowPlaying
 import app.melo.update.Updater
+import app.melo.data.Discover
+import app.melo.data.OnlineAlbum
+import app.melo.data.OnlineAlbumContent
+import app.melo.data.LyricsRepo
+import app.melo.player.PlayerConnection
 import app.melo.download.Engine
 import app.melo.net.Endpoints
 import kotlinx.coroutines.FlowPreview
@@ -67,6 +72,20 @@ data class ResolvedPlaylist(val playlist: LocalPlaylist, val items: List<Resolve
     val sizeBytes: Long get() = items.sumOf { it.local?.sizeBytes ?: 0L }
     /** Titres absents du téléphone mais téléchargeables (lien YouTube connu). */
     val missing: List<Track> get() = items.filter { it.local == null }.mapNotNull { it.entry.toTrack() }
+}
+
+/** Pages de découverte, empilées (Artiste → Album → retour à l'artiste). */
+sealed interface Route {
+    data class Artist(val name: String) : Route
+    /** Album connu en ligne, ou à retrouver d'après un album de la bibliothèque. */
+    data class Album(val album: OnlineAlbum?, val artist: String, val name: String) : Route
+}
+
+/** État d'un chargement en ligne. */
+sealed interface Remote<out T> {
+    data object Loading : Remote<Nothing>
+    data class Ready<T>(val value: T) : Remote<T>
+    data class Failed(val message: String) : Remote<Nothing>
 }
 
 /** Savoir si un morceau est déjà sur le téléphone (par identifiant, ou par titre + artiste). */
@@ -318,7 +337,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         downloadMissing(s.tracks)
     }
 
-    fun deletePlaylist(id: String) = playlistsStore.delete(id)
+    fun deletePlaylist(id: String) { playlistsStore.delete(id); app.covers.remove(id) }
     fun renamePlaylist(id: String, name: String) = playlistsStore.rename(id, name)
 
     /** Crée une playlist (vide ou avec des titres) et renvoie son identifiant. */
@@ -456,6 +475,147 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun localToTrack(t: LocalTrack, id: String) =
         Track(id, Endpoints.watch(id), t.title, t.artist, t.durationMs / 1000, null)
 
+    // ------------------------------------------------------------ Navigation de découverte
+
+    private val _routes = MutableStateFlow<List<Route>>(emptyList())
+    val routes: StateFlow<List<Route>> = _routes.asStateFlow()
+
+    fun open(route: Route) { _routes.value = _routes.value + route }
+    fun back() { _routes.value = _routes.value.dropLast(1) }
+    fun closeRoutes() { _routes.value = emptyList() }
+
+    // ------------------------------------------------------------ Pochettes de playlist
+
+    val coverVersions = app.covers.versions
+    fun coverFile(playlistId: String) = app.covers.file(playlistId)
+    fun setCover(playlistId: String, image: android.net.Uri) {
+        viewModelScope.launch {
+            if (!app.covers.set(playlistId, image)) {
+                android.widget.Toast.makeText(app, str(R.string.cover_error), android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    fun removeCover(playlistId: String) = app.covers.remove(playlistId)
+
+    // ------------------------------------------------------------ Lecture mixte
+
+    /** Fichier du téléphone correspondant à un titre en ligne (par lien, sinon titre + artiste). */
+    fun localFor(t: Track): LocalTrack? {
+        val local = library.tracks.value
+        downloads.uriOf(t.id)?.let { uri -> local.firstOrNull { it.uri == uri }?.let { return it } }
+        val k1 = DownloadedIndex.key(t.title, t.artist)
+        return local.firstOrNull { DownloadedIndex.key(it.title, it.artist) == k1 }
+    }
+
+    private fun sourcesOf(tracks: List<Track>) = tracks.map { t ->
+        localFor(t)?.let { PlayerConnection.Source.Local(it) } ?: PlayerConnection.Source.Online(t)
+    }
+
+    /** Lit des titres en privilégiant les fichiers déjà téléchargés (hors ligne, sans data). */
+    fun playPreferLocal(tracks: List<Track>, start: Int, shuffle: Boolean = false) =
+        player.playSources(sourcesOf(tracks), start, shuffle)
+
+    fun playNowPreferLocal(t: Track) = player.playNowSources(sourcesOf(listOf(t)))
+    fun queuePreferLocal(t: Track) = player.appendSources(sourcesOf(listOf(t)))
+
+    // ------------------------------------------------------------ Recommandations
+
+    private val _recos = MutableStateFlow<Remote<List<Track>>?>(null)
+    /** Titres dans le même esprit que celui en cours (radio YouTube Music). */
+    val recommendations: StateFlow<Remote<List<Track>>?> = _recos.asStateFlow()
+    private var recoJob: Job? = null
+    private var recoSeedFor: String? = null
+    private var autoplayedSeed: String? = null
+
+    private suspend fun seedIdFor(n: NowPlaying): String? {
+        n.onlineTrack?.let { return it.id }
+        val mediaId = n.mediaId.removePrefix("local:").toLongOrNull() ?: return null
+        val local = library.tracks.value.firstOrNull { it.id == mediaId } ?: return null
+        return downloads.idOf(local.uri) ?: Discover.songIdFor(local.title, local.artist)
+    }
+
+    private fun loadRecommendations(n: NowPlaying) {
+        if (recoSeedFor == n.mediaId && _recos.value is Remote.Ready) return
+        recoSeedFor = n.mediaId
+        recoJob?.cancel()
+        recoJob = viewModelScope.launch {
+            delay(600) // on attend que le morceau soit vraiment choisi (sauts rapides)
+            _recos.value = Remote.Loading
+            _recos.value = try {
+                val seed = seedIdFor(n) ?: throw java.io.IOException()
+                Remote.Ready(Discover.radio(seed))
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                Remote.Failed(describe(t))
+            }
+        }
+    }
+
+    init {
+        // Recommandations du morceau en cours + lecture automatique en fin de file
+        player.now.onEach { n -> if (n != null) loadRecommendations(n) }.launchIn(viewModelScope)
+        combine(player.queue, player.currentIndex, _recos, prefs.autoplay) { q, i, r, auto -> listOf(q, i, r, auto) }
+            .onEach {
+                val q = player.queue.value
+                val i = player.currentIndex.value
+                val r = _recos.value as? Remote.Ready ?: return@onEach
+                if (!prefs.autoplay.value || q.isEmpty() || i != q.lastIndex) return@onEach
+                val seed = recoSeedFor ?: return@onEach
+                if (autoplayedSeed == seed) return@onEach
+                autoplayedSeed = seed
+                val inQueue = q.mapTo(HashSet()) { it.mediaId.removePrefix("yt:") }
+                val next = r.value.filter { it.id !in inQueue }.take(AUTOPLAY_BATCH)
+                if (next.isNotEmpty()) player.appendSources(sourcesOf(next))
+            }.launchIn(viewModelScope)
+    }
+
+    // ------------------------------------------------------------ Artiste et album en ligne
+
+    /** Morceaux du téléphone d'un artiste (artiste principal ou invité). */
+    fun localTracksOf(artist: String): List<LocalTrack> {
+        val a = PlaylistImport.norm(LyricsRepo.mainArtist(artist))
+        return library.tracks.value.filter { t ->
+            PlaylistImport.norm(LyricsRepo.mainArtist(t.artist)) == a ||
+                t.artist.split(",", "&", " x ", " feat. ", " ft. ").any { PlaylistImport.norm(it) == a }
+        }
+    }
+
+    suspend fun artistAlbums(artist: String): Remote<List<OnlineAlbum>> = try {
+        Remote.Ready(Discover.artistAlbums(artist))
+    } catch (t: Throwable) {
+        if (t is kotlinx.coroutines.CancellationException) throw t
+        Remote.Failed(describe(t))
+    }
+
+    suspend fun albumContent(route: Route.Album): Remote<OnlineAlbumContent> = try {
+        val album = route.album ?: Discover.findAlbum(route.artist, route.name)
+            ?: throw AlbumNotFoundException()
+        Remote.Ready(Discover.albumContent(album))
+    } catch (t: Throwable) {
+        if (t is kotlinx.coroutines.CancellationException) throw t
+        Remote.Failed(if (t is AlbumNotFoundException) str(R.string.album_not_found) else describe(t))
+    }
+
+    /** Radio d'un artiste : son titre le plus connu puis la sélection qui le prolonge. */
+    fun playArtistRadio(artist: String) {
+        viewModelScope.launch {
+            try {
+                val seed = Discover.songIdFor("", artist) ?: return@launch
+                val radio = Discover.radio(seed)
+                if (radio.isNotEmpty()) playPreferLocal(radio, 0)
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                android.widget.Toast.makeText(app, describe(t), android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** Morceau de la bibliothèque en cours de lecture (pour « Voir l'album »). */
+    fun localNowPlaying(n: NowPlaying): LocalTrack? {
+        val id = n.mediaId.removePrefix("local:").toLongOrNull() ?: return null
+        return library.tracks.value.firstOrNull { it.id == id }
+    }
+
     // ------------------------------------------------------------ Actions
 
     fun play(tracks: List<Track>, index: Int) = player.playOnline(tracks, index)
@@ -505,6 +665,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             app.cacheDir.listFiles()?.filter { it.name != "dl" }?.forEach { it.deleteRecursively() }
         }
+    }
+
+    private class AlbumNotFoundException : Exception()
+
+    private companion object {
+        const val AUTOPLAY_BATCH = 10
     }
 
     private fun describe(t: Throwable): String = when (t) {

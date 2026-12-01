@@ -119,6 +119,9 @@ class MainActivity : ComponentActivity() {
         val dl by vm.downloads.items.collectAsStateWithLifecycle()
         val index by vm.downloaded.collectAsStateWithLifecycle()
         val favs by vm.favoriteIds.collectAsStateWithLifecycle()
+        val routes by vm.routes.collectAsStateWithLifecycle()
+        val recos by vm.recommendations.collectAsStateWithLifecycle()
+        val autoplay by vm.prefs.autoplay.collectAsStateWithLifecycle()
         val libraryTracks by vm.library.tracks.collectAsStateWithLifecycle() // pour retrouver le morceau local en cours
 
         LaunchedEffect(jump) { if (jump) { tab = Tab.SEARCH; settings = false; jumpToSearch.value = false } }
@@ -152,7 +155,14 @@ class MainActivity : ComponentActivity() {
 
         Box(Modifier.fillMaxSize().background(c.background)) {
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                if (settings) {
+                val top = routes.lastOrNull()
+                if (top != null) {
+                    BackHandler { vm.back() }
+                    when (top) {
+                        is app.melo.ui.Route.Artist -> app.melo.ui.screens.ArtistPage(vm, top.name, contentBottom, onBack = vm::back)
+                        is app.melo.ui.Route.Album -> app.melo.ui.screens.OnlineAlbumPage(vm, top, contentBottom, onBack = vm::back)
+                    }
+                } else if (settings) {
                     SettingsScreen(vm, contentBottom, onBack = { settings = false }, onLogin = login)
                 } else {
                     when (tab) {
@@ -175,7 +185,7 @@ class MainActivity : ComponentActivity() {
                     MiniPlayer(vm.player, it, onOpen = { openPlayer.value = true })
                     Spacer(Modifier.height(8.dp))
                 }
-                BottomBar(tab, activeDownloads = dl.count { it.isActive }) { t -> tab = t; settings = false }
+                BottomBar(tab, activeDownloads = dl.count { it.isActive }) { t -> tab = t; settings = false; vm.closeRoutes() }
             }
 
             AnimatedVisibility(
@@ -198,6 +208,18 @@ class MainActivity : ComponentActivity() {
                         e.id in favs || (n.mediaId.startsWith("local:") && "${app.melo.data.PlaylistEntry.LOCAL_PREFIX}${n.mediaId.removePrefix("local:")}" in favs)
                     } == true,
                     onToggleFavorite = vm.entryOfNowPlaying(n)?.let { e -> { vm.toggleFavorite(e) } },
+                    onOpenArtist = { name -> openPlayer.value = false; vm.open(app.melo.ui.Route.Artist(name)) },
+                    albumName = vm.localNowPlaying(n)?.album?.takeIf { it.isNotBlank() },
+                    onOpenAlbum = vm.localNowPlaying(n)?.takeIf { it.album.isNotBlank() }?.let { lt ->
+                        { openPlayer.value = false; vm.open(app.melo.ui.Route.Album(null, lt.artist, lt.album)) }
+                    },
+                    recos = app.melo.ui.components.RecoUi(
+                        state = recos,
+                        autoplay = autoplay,
+                        onToggleAutoplay = { vm.prefs.setAutoplay(!autoplay) },
+                        onPlay = vm::playNowPreferLocal,
+                        onQueue = vm::queuePreferLocal,
+                    ),
                 )
             }
         }

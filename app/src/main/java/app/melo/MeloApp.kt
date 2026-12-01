@@ -8,6 +8,7 @@ import app.melo.account.Account
 import app.melo.data.LibraryRepo
 import app.melo.data.LocalPlaylists
 import app.melo.data.LyricsRepo
+import app.melo.data.PlaylistCovers
 import app.melo.data.Prefs
 import app.melo.download.Downloads
 import app.melo.download.Engine
@@ -43,6 +44,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var updater: Updater; private set
     lateinit var playlists: LocalPlaylists; private set
     lateinit var lyrics: LyricsRepo; private set
+    lateinit var covers: PlaylistCovers; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -65,6 +67,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         updater = Updater(this)
         playlists = LocalPlaylists(this, getString(R.string.favorites))
         lyrics = LyricsRepo(this)
+        covers = PlaylistCovers(this)
 
         createChannels()
 

@@ -308,7 +308,7 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                 }
             }
             LibView.ARTISTS -> items(artists, key = { it.first }) { (name, list) ->
-                Column(Modifier.fillMaxWidth().clickable { filter = name; view = LibView.SONGS }.padding(start = 20.dp)) {
+                Column(Modifier.fillMaxWidth().clickable { vm.open(app.melo.ui.Route.Artist(name)) }.padding(start = 20.dp)) {
                     Row(Modifier.height(56.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         LocalArtwork(list.first().uri, 40.dp, corner = 20.dp)
                         Spacer(Modifier.width(14.dp))
@@ -360,10 +360,30 @@ private fun PlaylistListRow(p: ResolvedPlaylist, onClick: () -> Unit) {
     }
 }
 
-/** Pochette d'une playlist : cœur pour les favoris, sinon le premier titre présent. */
+/**
+ * Pochette d'une playlist : l'image choisie par l'utilisateur, sinon un cœur pour
+ * les favoris, sinon la pochette du premier titre présent.
+ */
 @Composable
 fun PlaylistCover(p: ResolvedPlaylist, size: Dp, corner: Dp = 8.dp) {
     val c = Melo.colors
+    val covers = app.melo.MeloApp.instance.covers
+    val versions by covers.versions.collectAsStateWithLifecycle()
+    val version = versions[p.playlist.id]
+    val file = if (version != null) covers.file(p.playlist.id) else null
+    if (file != null) {
+        val context = LocalContext.current
+        coil3.compose.AsyncImage(
+            model = coil3.request.ImageRequest.Builder(context).data(file)
+                .memoryCacheKey("cover-${p.playlist.id}-$version")
+                .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+                .build(),
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.size(size).clip(RoundedCornerShape(corner)).background(c.surface),
+        )
+        return
+    }
     if (p.playlist.isFavorites) {
         Box(Modifier.size(size).clip(RoundedCornerShape(corner)).background(c.accent), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Favorite, null, tint = c.onAccent, modifier = Modifier.size(size * 0.42f))

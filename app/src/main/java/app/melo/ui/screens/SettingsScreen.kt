@@ -3,6 +3,7 @@ package app.melo.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -60,6 +61,8 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val autoApp by vm.prefs.autoCheckAppUpdates.collectAsStateWithLifecycle()
     val lyricsOn by vm.prefs.lyricsEnabled.collectAsStateWithLifecycle()
+    val crossfade by vm.prefs.crossfadeSec.collectAsStateWithLifecycle()
+    val autoplay by vm.prefs.autoplay.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
     val mismatch by vm.formatMismatch.collectAsStateWithLifecycle()
     val rematch by vm.rematch.collectAsStateWithLifecycle()
@@ -172,7 +175,33 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
         }
 
         item {
-            Group(stringResource(R.string.set_playback), null) {
+            Group(stringResource(R.string.set_playback), stringResource(R.string.playback_footer)) {
+                Text(stringResource(R.string.crossfade), color = c.text, fontSize = 17.sp,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    listOf(0, 3, 6, 9, 12).forEach { sec ->
+                        val on = sec == crossfade
+                        Box(
+                            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp))
+                                .background(if (on) c.accent else c.background)
+                                .clickable { vm.prefs.setCrossfadeSec(sec) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(if (sec == 0) stringResource(R.string.crossfade_off) else "$sec s",
+                                color = if (on) c.onAccent else c.text, fontSize = 14.sp)
+                        }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.autoplay), color = c.text, fontSize = 17.sp)
+                        Text(stringResource(R.string.autoplay_sub), color = c.textSecondary, fontSize = 13.sp)
+                    }
+                    Switch(autoplay, vm.prefs::setAutoplay,
+                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
                 Action(stringResource(R.string.equalizer), c.accent, last = true) {
                     // Égaliseur du téléphone, attaché à la session audio de Mélo
                     val intent = android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {

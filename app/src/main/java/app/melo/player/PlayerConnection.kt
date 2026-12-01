@@ -144,6 +144,34 @@ class PlayerConnection(private val context: Context) {
 
     fun clearError() { _error.value = null }
 
+    // ---- Lecture mixte : fichier du téléphone si présent, sinon en ligne
+
+    /** Un élément à lire : un fichier local ou un titre en ligne. */
+    sealed interface Source {
+        data class Local(val track: LocalTrack) : Source
+        data class Online(val track: Track) : Source
+    }
+
+    private fun itemOf(s: Source): MediaItem = when (s) {
+        is Source.Local -> localItem(s.track)
+        is Source.Online -> onlineItem(s.track)
+    }
+
+    fun playSources(list: List<Source>, start: Int, shuffle: Boolean = false) = setQueue(list.map(::itemOf), start, shuffle)
+    fun appendSources(list: List<Source>) = append(list.map(::itemOf))
+    fun playNextSources(list: List<Source>) = insertNext(list.map(::itemOf))
+
+    /** Joue un titre juste après le morceau en cours et y passe tout de suite. */
+    fun playNowSources(list: List<Source>) {
+        val c = controller ?: return
+        if (list.isEmpty()) return
+        if (c.mediaItemCount == 0) { setQueue(list.map(::itemOf), 0, false); return }
+        val at = c.currentMediaItemIndex + 1
+        c.addMediaItems(at, list.map(::itemOf))
+        c.seekToDefaultPosition(at)
+        c.play()
+    }
+
     // ---- File d'attente
 
     /** Joue juste après le morceau en cours (ou tout de suite si rien ne joue). */
@@ -188,12 +216,14 @@ class PlayerConnection(private val context: Context) {
     fun setSleepAtEndOfTrack() {
         cancelSleepTimer()
         _sleep.value = SleepTimer.EndOfTrack
+        PlaybackFlags.stopAtEndOfTrack = true
     }
 
     fun cancelSleepTimer() {
         sleepJob?.cancel()
         sleepJob = null
         _sleep.value = SleepTimer.Off
+        PlaybackFlags.stopAtEndOfTrack = false
     }
 
     // ---- Commandes ----
