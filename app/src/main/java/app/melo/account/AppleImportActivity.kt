@@ -122,6 +122,41 @@ class AppleImportActivity : ComponentActivity() {
 
     private var web: WebView? = null
     private var importJob: Job? = null
+    private var albumsJob: Job? = null
+    private var albumsLoading by mutableStateOf(false)
+
+    private fun allSongsItem() = ApplePlaylist(AppleLibrary.ALL_SONGS_ID, getString(R.string.apple_all_songs_name), null,
+        ApplePlaylist.Kind.ALL_SONGS)
+
+    /**
+     * Charge la liste des albums de la bibliothèque (page Apple cachée, parcourue
+     * jusqu'en bas) pendant que l'utilisateur choisit ses playlists.
+     */
+    private fun loadAlbums() {
+        if (albumsJob != null) return
+        albumsJob = lifecycleScope.launch {
+            albumsLoading = true
+            web?.loadUrl(Endpoints.APPLE_MUSIC_LIBRARY_ALBUMS)
+            loadAllByScrolling { playlists.value.count { it.kind == ApplePlaylist.Kind.ALBUM } }
+            albumsLoading = false
+        }
+    }
+
+    /** Fait défiler la page jusqu'à ce que plus rien de nouveau n'arrive. */
+    private suspend fun loadAllByScrolling(count: () -> Int) {
+        val start = System.currentTimeMillis()
+        var last = -1
+        var idle = 0
+        while (System.currentTimeMillis() - start < LIST_TIMEOUT_MS) {
+            delay(1500)
+            val n = count()
+            scrollToEnd()
+            if (n == last && n > 0) idle++ else idle = 0
+            last = n
+            if (idle >= 3 && System.currentTimeMillis() - lastCaptureAt > 4000) break
+            if (n == 0 && System.currentTimeMillis() - start > EMPTY_TIMEOUT_MS) break
+        }
+    }
     private var sessionCleared = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -196,8 +231,11 @@ class AppleImportActivity : ComponentActivity() {
     // ---------------------------------------------------------------- Import
 
     private fun startImport() {
-        val chosen = playlists.value.filter { it.id in selected }
+        val chosen = (playlists.value + allSongsItem()).filter { it.id in selected }
+            // Playlists d'abord, puis albums, puis la bibliothèque entière
+            .sortedBy { it.kind.ordinal }
         if (chosen.isEmpty()) return
+        albumsJob?.cancel()
         val app = application as MeloApp
         importJob = lifecycleScope.launch {
             var tracksTotal = 0
@@ -206,7 +244,11 @@ class AppleImportActivity : ComponentActivity() {
             chosen.forEachIndexed { i, p ->
                 // 1) Lecture des titres : la page de la playlist est ouverte et parcourue jusqu'au bout
                 step = Step.Importing(p.name, i + 1, chosen.size, getString(R.string.apple_reading), null)
-                web?.loadUrl(Endpoints.appleLibraryPlaylist(p.id))
+                web?.loadUrl(when (p.kind) {
+                    ApplePlaylist.Kind.PLAYLIST -> Endpoints.appleLibraryPlaylist(p.id)
+                    ApplePlaylist.Kind.ALBUM -> Endpoints.appleLibraryAlbum(p.id)
+                    ApplePlaylist.Kind.ALL_SONGS -> Endpoints.APPLE_MUSIC_LIBRARY_SONGS
+                })
                 val start = System.currentTimeMillis()
                 var lastCount = -1
                 var idleRounds = 0
@@ -239,7 +281,11 @@ class AppleImportActivity : ComponentActivity() {
                 tracksTotal += tracks.size
 
                 // 3) Playlist dans la bibliothèque (réimporter la complète), puis téléchargement
-                app.playlists.saveImported(p.name, AppleLibrary.sourceKey(p.id), tracks, autoDownload = download)
+                val saved = app.playlists.saveImported(p.name, AppleLibrary.sourceKey(p.id), tracks, autoDownload = download)
+                // Les albums sont rangés ensemble, pour ne pas encombrer la liste des playlists
+                if (p.kind == ApplePlaylist.Kind.ALBUM && saved.folder == null) {
+                    app.playlists.setFolder(saved.id, getString(R.string.apple_albums_folder))
+                }
                 if (download) {
                     val index = DownloadedIndex(app.downloads.downloadedIds.value, DownloadedIndex.keysOf(app.library.tracks.value))
                     val missing = tracks.filterNot(index::contains)
@@ -372,7 +418,11 @@ class AppleImportActivity : ComponentActivity() {
             var opened = false
             while (true) {
                 delay(1500)
-                if (playlists.value.isNotEmpty()) break
+                if (playlists.value.isNotEmpty()) {
+                    // Toutes les playlists, pas seulement les premières affichées
+                    loadAllByScrolling { playlists.value.count { it.kind == ApplePlaylist.Kind.PLAYLIST } }
+                    break
+                }
                 if (!opened && signedIn()) {
                     opened = true
                     delay(1500)
@@ -400,13 +450,15 @@ class AppleImportActivity : ComponentActivity() {
                 Row(Modifier.navigationBarsPadding().height(FOUND_BAR_HEIGHT).fillMaxWidth().background(c.background)
                     .padding(horizontal = 16.dp, vertical = 10.dp).clip(RoundedCornerShape(16.dp))
                     .background(c.accent).clickable {
-                        if (selected.isEmpty()) selected = list.mapTo(HashSet()) { it.id }
+                        if (selected.isEmpty()) selected = list.filter { it.kind == ApplePlaylist.Kind.PLAYLIST }.mapTo(HashSet()) { it.id }
                         step = Step.Choose
+                        loadAlbums()
                     }
                     .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CheckCircle, null, tint = c.onAccent)
                     Spacer(Modifier.width(12.dp))
-                    Text(resources.getQuantityString(R.plurals.apple_found, list.size, list.size), color = c.onAccent,
+                    val n = list.count { it.kind == ApplePlaylist.Kind.PLAYLIST }.coerceAtLeast(1)
+                    Text(resources.getQuantityString(R.plurals.apple_found, n, n), color = c.onAccent,
                         fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text(stringResource(R.string.apple_choose), color = c.onAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
@@ -422,27 +474,40 @@ class AppleImportActivity : ComponentActivity() {
     @Composable
     private fun Choose() {
         val c = Melo.colors
-        val list by playlists
+        val all by playlists
+        val lists = all.filter { it.kind == ApplePlaylist.Kind.PLAYLIST }
+        val albums = all.filter { it.kind == ApplePlaylist.Kind.ALBUM }.sortedWith(compareBy({ it.artist.lowercase() }, { it.name.lowercase() }))
+        val everything = all + allSongsItem()
         Column(Modifier.fillMaxSize().background(c.background)) {
             TopBar(stringResource(R.string.apple_choose_title),
-                if (selected.size == list.size) stringResource(R.string.select_none) else stringResource(R.string.select_all)) {
-                selected = if (selected.size == list.size) emptySet() else list.mapTo(HashSet()) { it.id }
+                if (selected.size == everything.size) stringResource(R.string.select_none) else stringResource(R.string.select_all)) {
+                selected = if (selected.size == everything.size) emptySet() else everything.mapTo(HashSet()) { it.id }
             }
             Text(stringResource(R.string.apple_choose_hint), color = c.textSecondary, fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
-                items(list, key = { it.id }) { p ->
-                    val on = p.id in selected
-                    Column(Modifier.fillMaxWidth().clickable { selected = if (on) selected - p.id else selected + p.id }.padding(start = 16.dp)) {
-                        Row(Modifier.height(68.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SelectionMark(on)
-                            Spacer(Modifier.width(12.dp))
-                            RemoteArtwork(p.artworkUrl, 50.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text(p.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                item(key = "h-playlists") { SectionHeader(stringResource(R.string.apple_section_playlists, lists.size), lists) }
+                items(lists, key = { it.id }) { p -> ChoiceRow(p) }
+                item(key = "h-albums") {
+                    SectionHeader(stringResource(R.string.apple_section_albums, albums.size), albums)
+                    if (albums.isEmpty()) {
+                        Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (albumsLoading) {
+                                CircularProgressIndicator(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(stringResource(if (albumsLoading) R.string.apple_albums_loading else R.string.apple_albums_none),
+                                color = c.textSecondary, fontSize = 14.sp)
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+                    } else if (albumsLoading) {
+                        Text(stringResource(R.string.apple_albums_loading), color = c.textSecondary, fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                     }
+                }
+                items(albums, key = { it.id }) { p -> ChoiceRow(p) }
+                item(key = "h-all") {
+                    SectionHeader(stringResource(R.string.apple_section_all), null)
+                    ChoiceRow(allSongsItem())
                 }
             }
             Column(Modifier.background(c.elevated).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
@@ -460,6 +525,50 @@ class AppleImportActivity : ComponentActivity() {
                     Icons.Rounded.Download, ::startImport, Modifier.fillMaxWidth(), filled = true, enabled = selected.isNotEmpty(),
                 )
             }
+        }
+    }
+
+    /** Titre de section, avec « Tout / Aucun » pour cette section. */
+    @Composable
+    private fun SectionHeader(title: String, items: List<ApplePlaylist>?) {
+        val c = Melo.colors
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (!items.isNullOrEmpty()) {
+                val ids = items.mapTo(HashSet()) { it.id }
+                val allOn = selected.containsAll(ids)
+                TextButton(onClick = { selected = if (allOn) selected - ids else selected + ids }) {
+                    Text(stringResource(if (allOn) R.string.select_none else R.string.select_all), color = c.accent)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ChoiceRow(p: ApplePlaylist) {
+        val c = Melo.colors
+        val on = p.id in selected
+        Column(Modifier.fillMaxWidth().clickable { selected = if (on) selected - p.id else selected + p.id }.padding(start = 16.dp)) {
+            Row(Modifier.height(68.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                SelectionMark(on)
+                Spacer(Modifier.width(12.dp))
+                if (p.kind == ApplePlaylist.Kind.ALL_SONGS) {
+                    Box(Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = c.onAccent)
+                    }
+                } else RemoteArtwork(p.artworkUrl, 50.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sub = when (p.kind) {
+                        ApplePlaylist.Kind.ALBUM -> p.artist
+                        ApplePlaylist.Kind.ALL_SONGS -> stringResource(R.string.apple_all_songs_sub)
+                        else -> ""
+                    }
+                    if (sub.isNotBlank()) Text(sub, color = c.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
         }
     }
 
@@ -544,6 +653,7 @@ class AppleImportActivity : ComponentActivity() {
         val HINT_HEIGHT = 64.dp
         val FOUND_BAR_HEIGHT = 76.dp
         const val READ_TIMEOUT_MS = 180_000L
+        const val LIST_TIMEOUT_MS = 90_000L
         const val EMPTY_TIMEOUT_MS = 30_000L
 
         /**

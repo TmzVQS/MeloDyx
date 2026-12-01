@@ -476,7 +476,7 @@
     </plurals>
     <string name="apple_choose">Choisir ›</string>
     <string name="apple_choose_title">Tes playlists</string>
-    <string name="apple_choose_hint">Coche celles à récupérer. Une playlist manque ? Reviens en arrière et ouvre son dossier sur la page d\'Apple.</string>
+    <string name="apple_choose_hint">Coche ce que tu veux récupérer : chaque playlist et chaque album devient une playlist dans MéloDyx (les albums sont rangés dans le dossier « Albums Apple Music »). Une playlist manque ? Reviens en arrière et ouvre son dossier sur la page d\'Apple.</string>
     <string name="apple_download">Télécharger les titres</string>
     <string name="apple_download_sub">Pour les écouter hors ligne (seulement ceux qui manquent)</string>
     <string name="apple_pick_some">Coche au moins une playlist</string>
@@ -492,6 +492,14 @@
     </plurals>
     <string name="apple_keep_open">Garde cet écran ouvert quelques instants.</string>
     <string name="apple_stop">Arrêter (les playlists déjà faites sont gardées)</string>
+    <string name="apple_section_playlists">Playlists (%1$d)</string>
+    <string name="apple_section_albums">Albums (%1$d)</string>
+    <string name="apple_section_all">Toute la bibliothèque</string>
+    <string name="apple_albums_loading">Recherche de tes albums…</string>
+    <string name="apple_albums_none">Aucun album dans ta bibliothèque.</string>
+    <string name="apple_all_songs_name">Ma bibliothèque Apple Music</string>
+    <string name="apple_all_songs_sub">Tous tes titres, dans une seule playlist</string>
+    <string name="apple_albums_folder">Albums Apple Music</string>
     <string name="apple_done_title">C\'est fait !</string>
     <plurals name="apple_done_playlists">
         <item quantity="one">%1$d playlist importée</item>

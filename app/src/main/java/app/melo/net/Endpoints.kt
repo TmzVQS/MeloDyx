@@ -40,7 +40,10 @@ object Endpoints {
     /** Site Apple Music, ouvert dans l'appli pour choisir ses playlists (connexion sur la page d'Apple). */
     const val APPLE_MUSIC_WEB = "https://$APPLE_MUSIC_HOST"
     const val APPLE_MUSIC_LIBRARY_PLAYLISTS = "$APPLE_MUSIC_WEB/library/all-playlists/"
+    const val APPLE_MUSIC_LIBRARY_ALBUMS = "$APPLE_MUSIC_WEB/library/albums"
+    const val APPLE_MUSIC_LIBRARY_SONGS = "$APPLE_MUSIC_WEB/library/songs"
     fun appleLibraryPlaylist(id: String) = "$APPLE_MUSIC_WEB/library/playlist/$id"
+    fun appleLibraryAlbum(id: String) = "$APPLE_MUSIC_WEB/library/albums/$id"
 
     /** Domaine des cookies Apple, effacés à la fin de l'import (déconnexion). */
     const val APPLE_DOMAIN = "apple.com"
