@@ -50,6 +50,15 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
     ) { r -> if (r.resultCode == android.app.Activity.RESULT_OK) vm.downloads.clearOldFiles() }
 
     val failed = list.count { it.status == Status.FAILED }
+    // En haut ce qui se passe maintenant : le titre en cours, puis la file dans l'ordre où elle sera traitée,
+    // puis les échecs (à réessayer), puis les terminés (les plus récents d'abord)
+    val ordered = androidx.compose.runtime.remember(list) {
+        val running = list.filter { it.status == Status.DOWNLOADING || it.status == Status.CONVERTING }
+        val queued = list.filter { it.status == Status.QUEUED }
+        val failedItems = list.filter { it.status == Status.FAILED }
+        val rest = list.filter { it.status == Status.DONE || it.status == Status.CANCELED }.asReversed()
+        running + queued + failedItems + rest
+    }
     // Terminés ou annulés : ce que « Effacer » retire sans risque
     val finished = list.count { it.status == Status.DONE || it.status == Status.CANCELED }
     var askClear by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -127,7 +136,7 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
         if (list.isEmpty()) {
             item { EmptyState(Icons.Rounded.DownloadDone, stringResource(R.string.downloads_empty_title), stringResource(R.string.downloads_empty_body)) }
         }
-        items(list.asReversed(), key = { it.track.id }) { item ->
+        items(ordered, key = { it.track.id }) { item ->
             val status = when (item.status) {
                 Status.QUEUED -> stringResource(R.string.status_queued)
                 Status.DOWNLOADING -> stringResource(R.string.status_downloading, (item.progress * 100).toInt())

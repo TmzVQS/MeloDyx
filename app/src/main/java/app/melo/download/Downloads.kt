@@ -73,7 +73,8 @@ class Downloads(
             when {
                 existing == null -> { added = true; list + fresh }
                 existing.isActive -> list
-                else -> { added = true; list.map { if (it.track.id == track.id) fresh else it } }
+                // Relancé (échec, annulé, supprimé) : il repart au bout de la file
+                else -> { added = true; list.filter { it.track.id != track.id } + fresh }
             }
         }
         if (added) {
