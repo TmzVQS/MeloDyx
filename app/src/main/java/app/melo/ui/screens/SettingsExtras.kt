@@ -1,6 +1,10 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -161,5 +165,91 @@ internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onCha
         }
         androidx.compose.material3.Switch(checked, onChange,
             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+    }
+}
+
+/** Égaliseur intégré : préréglages, réglage personnalisé, renfort des basses. */
+@Composable
+internal fun EqualizerGroup(vm: AppViewModel) {
+    val c = Melo.colors
+    val fx = MeloApp.instance.audioFx
+    val info by fx.info.collectAsStateWithLifecycle()
+    val on by vm.prefs.eqEnabled.collectAsStateWithLifecycle()
+    val preset by vm.prefs.eqPreset.collectAsStateWithLifecycle()
+    val custom by vm.prefs.eqCustom.collectAsStateWithLifecycle()
+    val bass by vm.prefs.bassBoost.collectAsStateWithLifecycle()
+    val eq = info
+    Group(stringResource(R.string.eq_title), stringResource(if (eq == null) R.string.eq_unavailable else R.string.eq_footer)) {
+        if (eq == null) return@Group
+        SwitchRow(stringResource(R.string.eq_toggle), null, on, vm.prefs::setEqEnabled)
+        if (!on) return@Group
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+        // Préréglages en pastilles, sur plusieurs lignes
+        val names = app.melo.player.EqPreset.entries.map { it.name } + app.melo.player.AudioFx.CUSTOM
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+        ) {
+            names.forEach { name ->
+                val selected = name == preset
+                val label = stringResource(when (name) {
+                    "BASS" -> R.string.eq_preset_BASS
+                    "TREBLE" -> R.string.eq_preset_TREBLE
+                    "VOCAL" -> R.string.eq_preset_VOCAL
+                    "ROCK" -> R.string.eq_preset_ROCK
+                    "ELECTRO" -> R.string.eq_preset_ELECTRO
+                    "ACOUSTIC" -> R.string.eq_preset_ACOUSTIC
+                    "LOUDNESS" -> R.string.eq_preset_LOUDNESS
+                    app.melo.player.AudioFx.CUSTOM -> R.string.eq_preset_CUSTOM
+                    else -> R.string.eq_preset_FLAT
+                })
+                androidx.compose.foundation.layout.Box(
+                    Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                        .background(if (selected) c.accent else c.background)
+                        .clickable {
+                            // Passer en personnalisé part du préréglage affiché, pour l'ajuster
+                            if (name == app.melo.player.AudioFx.CUSTOM && preset != name) vm.prefs.setEqCustom(fx.levelsFor(preset, custom))
+                            vm.prefs.setEqPreset(name)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) { Text(label, color = if (selected) c.onAccent else c.text, fontSize = 14.sp) }
+            }
+        }
+        // Courbe du préréglage (personnalisé : modifiable bande par bande)
+        val levels = fx.levelsFor(preset, custom)
+        val editable = preset == app.melo.player.AudioFx.CUSTOM
+        var draft by remember(levels, editable) { mutableStateOf(levels) }
+        eq.centersHz.forEachIndexed { i, hz ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (hz >= 1000) "${hz / 1000} kHz" else "$hz Hz", color = c.textSecondary, fontSize = 13.sp,
+                    modifier = Modifier.width(64.dp))
+                androidx.compose.material3.Slider(
+                    value = draft.getOrElse(i) { 0 }.toFloat(),
+                    onValueChange = { v ->
+                        draft = draft.toMutableList().also { l -> while (l.size <= i) l.add(0); l[i] = v.toInt() }
+                        fx.preview(draft)
+                    },
+                    onValueChangeFinished = { vm.prefs.setEqCustom(draft) },
+                    valueRange = eq.minMb.toFloat()..eq.maxMb.toFloat(),
+                    enabled = editable,
+                    modifier = Modifier.weight(1f),
+                    colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
+                )
+                Text("%+d dB".format(draft.getOrElse(i) { 0 } / 100), color = c.textSecondary, fontSize = 12.sp,
+                    modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+        }
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp, top = 6.dp), thickness = 0.5.dp, color = c.separator)
+        var bassDraft by remember(bass) { mutableStateOf(bass.toFloat()) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.eq_bass), color = c.text, fontSize = 15.sp, modifier = Modifier.width(110.dp))
+            androidx.compose.material3.Slider(
+                value = bassDraft, onValueChange = { bassDraft = it },
+                onValueChangeFinished = { vm.prefs.setBassBoost(bassDraft.toInt()) },
+                valueRange = 0f..1000f, modifier = Modifier.weight(1f),
+                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
+            )
+        }
     }
 }

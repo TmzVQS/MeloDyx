@@ -56,6 +56,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var notFound: app.melo.data.NotFoundStore; private set
     lateinit var newReleases: app.melo.data.NewReleases; private set
     lateinit var scrobbler: app.melo.data.Scrobbler; private set
+    lateinit var audioFx: app.melo.player.AudioFx; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -71,6 +72,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         YoutubeStreamExtractor.setPoTokenProvider(PoTokenProviderImpl)
 
         prefs = Prefs(this)
+        audioFx = app.melo.player.AudioFx(this, prefs, scope)
         edits = TrackEdits(this)
         history = PlayHistory(this, scope)
         loudness = LoudnessStore(this, scope)

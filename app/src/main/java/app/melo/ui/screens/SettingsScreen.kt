@@ -252,7 +252,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                         colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
                 }
                 HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-                Action(stringResource(R.string.equalizer), c.accent, last = true) {
+                Action(stringResource(R.string.equalizer_system), c.accent, last = true) {
                     // Égaliseur du téléphone, attaché à la session audio de Mélo
                     val intent = android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
                         val session = app.melo.player.PlaybackService.audioSessionId
@@ -280,6 +280,8 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                 }
             }
         }
+
+        item { EqualizerGroup(vm) }
 
         item { ScrobbleGroup(vm) }
 

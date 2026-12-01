@@ -344,6 +344,21 @@
     <string name="sleep_off">Désactiver la minuterie</string>
     <string name="set_playback">Lecture</string>
     <string name="equalizer">Égaliseur</string>
+    <string name="equalizer_system">Égaliseur du téléphone</string>
+    <string name="eq_title">Égaliseur MéloDyx</string>
+    <string name="eq_toggle">Activer l\'égaliseur</string>
+    <string name="eq_footer">Agit sur tout ce que joue MéloDyx (fondu enchaîné compris), quel que soit le téléphone.</string>
+    <string name="eq_unavailable">Ce téléphone ne propose pas d\'égaliseur aux applis.</string>
+    <string name="eq_bass">Renfort des basses</string>
+    <string name="eq_preset_FLAT">Neutre</string>
+    <string name="eq_preset_BASS">Basses</string>
+    <string name="eq_preset_TREBLE">Aigus</string>
+    <string name="eq_preset_VOCAL">Voix</string>
+    <string name="eq_preset_ROCK">Rock</string>
+    <string name="eq_preset_ELECTRO">Électro</string>
+    <string name="eq_preset_ACOUSTIC">Acoustique</string>
+    <string name="eq_preset_LOUDNESS">Volume renforcé</string>
+    <string name="eq_preset_CUSTOM">Personnalisé</string>
     <string name="equalizer_none">Aucun égaliseur n\'est disponible sur ce téléphone.</string>
 
     <plurals name="download_missing_long">

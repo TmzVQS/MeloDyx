@@ -66,6 +66,8 @@ class PlaybackService : MediaLibraryService() {
         .setHandleAudioBecomingNoisy(true) // pause quand on débranche le casque
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
+        // Session audio commune : l'égaliseur intégré s'applique à tous les lecteurs, fondu compris
+        .also { p -> app.audioFx.sessionId.takeIf { it > 0 }?.let(p::setAudioSessionId) }
 
     /** Signale la session audio aux égaliseurs du système. */
     private fun announceAudioSession(id: Int) {
