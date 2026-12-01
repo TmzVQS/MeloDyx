@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import app.melo.ui.screens.Album
+import app.melo.data.LinkSource
 import app.melo.ui.screens.albumsOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
@@ -197,7 +198,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             _search.value = ListState.Loading()
             val link = YouTubeRepo.extractLink(q)
-            if (link != null && PlaylistImport.isAppleMusicLink(link)) {
+            if (link != null && PlaylistImport.isExternalLink(link)) {
                 importApple(link, _search)
                 return@launch
             }
@@ -284,16 +285,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Import d'un lien partagé Apple Music, Spotify ou Deezer. */
     private suspend fun importApple(link: String, into: MutableStateFlow<ListState>) {
         into.value = ListState.Loading()
+        val source = PlaylistImport.sourceOf(link)
         try {
-            val p = PlaylistImport.fromAppleMusic(link)
+            val p = PlaylistImport.fromExternal(link)
+            if (p.truncated) {
+                android.widget.Toast.makeText(app, str(R.string.import_spotify_truncated), android.widget.Toast.LENGTH_LONG).show()
+            }
             matchInto(p.name.ifBlank { str(R.string.import_apple_title) }, p.songs, into, link)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             into.value = ListState.Error(
-                if (t is ImportException) str(if (t.message == ImportException.LIBRARY) R.string.err_import_apple_library else R.string.err_import_apple)
-                else describe(t)
+                when {
+                    t !is ImportException -> describe(t)
+                    source != LinkSource.APPLE -> str(R.string.err_import_link)
+                    t.message == ImportException.LIBRARY -> str(R.string.err_import_apple_library)
+                    else -> str(R.string.err_import_apple)
+                }
             )
         }
     }

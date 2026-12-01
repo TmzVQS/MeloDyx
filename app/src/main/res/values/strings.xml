@@ -31,7 +31,7 @@
     <string name="search_placeholder">Titre, artiste ou lien</string>
     <string name="mode_music">Musique</string>
     <string name="mode_videos">Vidéos YouTube</string>
-    <string name="search_hint_links">Tu peux aussi coller un lien YouTube, YouTube Music ou Apple Music, ou partager depuis ces applis.</string>
+    <string name="search_hint_links">Tu peux aussi coller un lien YouTube, YouTube Music, Apple Music, Spotify ou Deezer, ou partager depuis ces applis.</string>
     <string name="search_error_title">Recherche impossible</string>
     <string name="search_empty_title">Aucun résultat</string>
     <string name="search_empty_body">Essaie d\'autres mots, ou change entre Musique et Vidéos YouTube.</string>
@@ -48,9 +48,9 @@
     <string name="playlists_error_title">Impossible de charger</string>
     <string name="playlist_liked">Titres aimés</string>
     <string name="playlist_empty">Cette playlist est vide</string>
-    <string name="section_import">Importer d\'Apple Music</string>
-    <string name="import_apple_body">Ou colle le lien d\'une playlist partagée (playlist › Partager › Copier le lien). MéloDyx retrouve chaque titre sur YouTube Music.</string>
-    <string name="import_apple_placeholder">Lien de playlist Apple Music</string>
+    <string name="section_import">Importer d\'Apple Music, Spotify ou Deezer</string>
+    <string name="import_apple_body">Ou colle le lien d\'une playlist, d\'un album ou d\'un titre partagé depuis Apple Music, Spotify ou Deezer (Partager › Copier le lien). MéloDyx retrouve chaque titre sur YouTube Music.</string>
+    <string name="import_apple_placeholder">Lien Apple Music, Spotify ou Deezer</string>
     <string name="import_action">Importer</string>
     <string name="import_text_action">Liste de titres</string>
     <string name="import_text_title">Importer une liste</string>
@@ -60,6 +60,8 @@
     <string name="save">OK</string>
     <string name="import_text_placeholder">Daft Punk - One More Time</string>
     <string name="import_apple_title">Playlist importée</string>
+    <string name="import_spotify_truncated">Spotify ne partage que les 100 premiers titres d\'une playlist sans compte : seuls ceux-là sont importés.</string>
+    <string name="err_import_link">Impossible de lire ce lien. Vérifie que la playlist est publique, ou importe-la en « Liste de titres ».</string>
     <string name="import_matching">Recherche des titres… %1$d / %2$d</string>
 
     <!-- Téléchargements -->

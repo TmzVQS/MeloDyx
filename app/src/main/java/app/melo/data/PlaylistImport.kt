@@ -24,7 +24,11 @@ data class SongRef(val title: String, val artist: String)
 /** Résultat de la correspondance d'un titre importé avec YouTube Music. */
 data class Match(val ref: SongRef, val track: Track?)
 
-class ImportedPlaylist(val name: String, val songs: List<SongRef>)
+/** [truncated] : la source n'a donné qu'une partie des titres (limite de Spotify). */
+class ImportedPlaylist(val name: String, val songs: List<SongRef>, val truncated: Boolean = false)
+
+/** Service d'où vient un lien de playlist. */
+enum class LinkSource { APPLE, SPOTIFY, DEEZER }
 
 /**
  * Import de playlists depuis un autre service (Apple Music) ou depuis une
@@ -37,6 +41,121 @@ object PlaylistImport {
     fun isAppleMusicLink(text: String): Boolean {
         val host = runCatching { java.net.URI(text.trim()).host }.getOrNull() ?: return false
         return host == Endpoints.APPLE_MUSIC_HOST || host.endsWith("." + Endpoints.APPLE_MUSIC_HOST)
+    }
+
+    private fun hostOf(text: String): String? = runCatching { java.net.URI(text.trim()).host?.lowercase() }.getOrNull()
+
+    private fun hostMatches(host: String?, vararg domains: String) =
+        host != null && domains.any { host == it || host.endsWith(".$it") }
+
+    /** Service d'un lien de playlist, d'album ou de titre (null si ce n'est pas un lien pris en charge). */
+    fun sourceOf(text: String): LinkSource? {
+        val host = hostOf(text)
+        return when {
+            hostMatches(host, Endpoints.APPLE_MUSIC_HOST) -> LinkSource.APPLE
+            hostMatches(host, "open.spotify.com", "spotify.link") -> LinkSource.SPOTIFY
+            hostMatches(host, "deezer.com", "deezer.page.link", "link.deezer.com", "dzr.page.link") -> LinkSource.DEEZER
+            else -> null
+        }
+    }
+
+    /** Vrai pour un lien Apple Music, Spotify ou Deezer à importer. */
+    fun isExternalLink(text: String): Boolean = sourceOf(text) != null
+
+    /** Lit un lien partagé, quel que soit le service. */
+    suspend fun fromExternal(url: String): ImportedPlaylist = when (sourceOf(url)) {
+        LinkSource.APPLE -> fromAppleMusic(url)
+        LinkSource.SPOTIFY -> fromSpotify(url)
+        LinkSource.DEEZER -> fromDeezer(url)
+        null -> throw ImportException("empty")
+    }
+
+    /** Adresse finale d'un lien court (spotify.link, deezer.page.link…), redirections suivies. */
+    private fun resolve(url: String): String = Http.client.newCall(
+        Request.Builder().url(url.trim()).header("User-Agent", UserAgents.DESKTOP_FIREFOX).build()
+    ).execute().use { r -> r.request.url.toString() }
+
+    /** Type (playlist, album, track) et identifiant d'un lien, langue éventuelle ignorée (« /intl-fr/… », « /fr/… »). */
+    private fun kindAndId(url: String): Pair<String, String>? {
+        val parts = runCatching { java.net.URI(url).path }.getOrNull()?.split('/')?.filter { it.isNotBlank() } ?: return null
+        val i = parts.indexOfFirst { it == "playlist" || it == "album" || it == "track" }
+        if (i < 0 || i + 1 >= parts.size) return null
+        return parts[i] to parts[i + 1]
+    }
+
+    private fun getText(url: String): String = Http.client.newCall(
+        Request.Builder().url(url).header("User-Agent", UserAgents.DESKTOP_FIREFOX).build()
+    ).execute().use { r ->
+        if (!r.isSuccessful) throw ImportException("HTTP ${r.code}")
+        r.body.string()
+    }
+
+    /**
+     * Playlist, album ou titre Spotify partagé, lu sur la page publique d'intégration
+     * (aucun compte). Spotify n'y montre que les 100 premiers titres d'une playlist.
+     */
+    suspend fun fromSpotify(url: String): ImportedPlaylist = withContext(Dispatchers.IO) {
+        val final = if (hostMatches(hostOf(url), "spotify.link")) resolve(url) else url.trim()
+        val (kind, id) = kindAndId(final) ?: throw ImportException("empty")
+        if (!id.matches(Regex("[A-Za-z0-9]+"))) throw ImportException("empty")
+        val html = getText("https://open.spotify.com/embed/$kind/$id")
+        val data = scriptJson(html, """id="__NEXT_DATA__"""") as? JSONObject ?: throw ImportException("empty")
+        val entity = data.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
+            ?.optJSONObject("data")?.optJSONObject("entity") ?: throw ImportException("empty")
+        val name = entity.optString("name").ifBlank { entity.optString("title") }
+        val list = entity.optJSONArray("trackList")
+        val songs = if (list != null && list.length() > 0) {
+            (0 until list.length()).mapNotNull { i ->
+                val t = list.optJSONObject(i) ?: return@mapNotNull null
+                val title = t.optString("title")
+                if (title.isBlank()) null else SongRef(title, t.optString("subtitle").replace('\u00a0', ' ').trim())
+            }
+        } else if (kind == "track") {
+            val artists = entity.optJSONArray("artists")
+            val artist = if (artists != null) (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }.joinToString(", ")
+            else entity.optString("subtitle")
+            if (name.isBlank()) emptyList() else listOf(SongRef(name, artist))
+        } else emptyList()
+        if (songs.isEmpty()) throw ImportException("empty")
+        ImportedPlaylist(if (kind == "track") "" else name, songs.distinct(), truncated = kind == "playlist" && songs.size >= SPOTIFY_EMBED_LIMIT)
+    }
+
+    /** Playlist, album ou titre Deezer partagé, lu avec l'API publique de Deezer (aucun compte). */
+    suspend fun fromDeezer(url: String): ImportedPlaylist = withContext(Dispatchers.IO) {
+        val host = hostOf(url)
+        val final = if (hostMatches(host, "deezer.page.link", "link.deezer.com", "dzr.page.link")) resolve(url) else url.trim()
+        val (kind, id) = kindAndId(final) ?: throw ImportException("empty")
+        if (!id.matches(Regex("\\d+"))) throw ImportException("empty")
+        fun api(path: String): JSONObject {
+            val o = JSONObject(getText("https://api.deezer.com$path"))
+            if (o.has("error")) throw ImportException("empty")
+            return o
+        }
+        fun songOf(o: JSONObject?): SongRef? {
+            val title = o?.optString("title").orEmpty()
+            if (title.isBlank()) return null
+            return SongRef(title, o?.optJSONObject("artist")?.optString("name").orEmpty())
+        }
+        val (name, songs) = when (kind) {
+            "track" -> "" to listOfNotNull(songOf(api("/track/$id")))
+            "playlist", "album" -> {
+                val head = api("/$kind/$id")
+                val out = mutableListOf<SongRef>()
+                var next: String? = "/$kind/$id/tracks?limit=100&index=0"
+                while (next != null && out.size < MAX_IMPORT) {
+                    val page = api(next)
+                    val data = page.optJSONArray("data")
+                    if (data == null || data.length() == 0) break
+                    for (i in 0 until data.length()) songOf(data.optJSONObject(i))?.let(out::add)
+                    // « next » est une adresse complète de l'API : on n'en garde que le chemin
+                    next = page.optString("next").takeIf { it.startsWith("https://api.deezer.com/") }?.removePrefix("https://api.deezer.com")
+                }
+                head.optString("title") to out
+            }
+            else -> throw ImportException("empty")
+        }
+        if (songs.isEmpty()) throw ImportException("empty")
+        ImportedPlaylist(name, songs.distinct())
     }
 
     /** Lit la page publique d'une playlist partagée (aucun compte Apple requis). */
@@ -215,6 +334,10 @@ object PlaylistImport {
         // Lettres de toutes les écritures (japonais, cyrillique, arabe…), pas seulement latines
         .replace(NON_WORD, " ")
         .trim()
+
+    /** Nombre de titres que Spotify montre sans compte pour une playlist. */
+    private const val SPOTIFY_EMBED_LIMIT = 100
+    private const val MAX_IMPORT = 5000
 
     // Compilées une seule fois : norm() est appelée des milliers de fois sur une grosse bibliothèque
     private val MARKS = Regex("\\p{M}+")

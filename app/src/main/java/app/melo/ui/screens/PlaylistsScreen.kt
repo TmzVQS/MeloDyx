@@ -134,7 +134,7 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
             Spacer(Modifier.height(10.dp))
             Row(Modifier.padding(horizontal = 20.dp)) {
                 PillButton(stringResource(R.string.import_action), null, { vm.importFromAppleLink(appleLink) }, Modifier.weight(1f),
-                    filled = true, enabled = appleLink.contains(Endpoints.APPLE_MUSIC_HOST))
+                    filled = true, enabled = app.melo.data.PlaylistImport.isExternalLink(appleLink.trim()))
                 Spacer(Modifier.width(12.dp))
                 PillButton(stringResource(R.string.import_text_action), Icons.Rounded.Notes, { showTextImport = true }, Modifier.weight(1f))
             }

@@ -74,8 +74,8 @@ object PlaylistSync {
             if (!app.account.loggedIn.value) null
             else app.account.playlistTracks(key.removePrefix(YT_ACCOUNT_PREFIX))
         }
-        PlaylistImport.isAppleMusicLink(key) -> {
-            val source = PlaylistImport.fromAppleMusic(key)
+        PlaylistImport.isExternalLink(key) -> {
+            val source = PlaylistImport.fromExternal(key)
             // On ne cherche sur YouTube Music que les titres qu'on n'a pas encore
             val known = p.entries.mapTo(HashSet()) { PlaylistImport.norm(it.title) + "|" + PlaylistImport.norm(it.artist) }
             val knownTitles = p.entries.mapTo(HashSet()) { PlaylistImport.norm(it.title) }
