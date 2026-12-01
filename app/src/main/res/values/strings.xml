@@ -122,6 +122,17 @@
     <string name="scrobble_lb_token">Jeton</string>
     <string name="scrobble_connect_action">Connecter</string>
     <string name="scrobble_connected_ok">Compte connecté</string>
+    <string name="m3u_export">Exporter en M3U</string>
+    <string name="m3u_export_all">Exporter les playlists en M3U</string>
+    <string name="m3u_error">Export impossible.</string>
+    <plurals name="m3u_done">
+        <item quantity="one">%1$d titre exporté</item>
+        <item quantity="other">%1$d titres exportés</item>
+    </plurals>
+    <plurals name="m3u_all_done">
+        <item quantity="one">%1$d playlist exportée</item>
+        <item quantity="other">%1$d playlists exportées</item>
+    </plurals>
     <string name="set_tidy">Ranger la bibliothèque</string>
     <string name="tidy_footer">Repère les titres en double et ceux que tu n\'écoutes plus, pour libérer de la place. Rien n\'est effacé sans ta confirmation.</string>
     <string name="dupes_title">Doublons</string>

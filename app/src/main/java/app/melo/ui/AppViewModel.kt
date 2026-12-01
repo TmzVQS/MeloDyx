@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import app.melo.ui.screens.Album
 import app.melo.data.LinkSource
+import app.melo.data.M3uExport
 import app.melo.data.Recap
 import app.melo.data.RecapCalculator
 import app.melo.data.RecapPeriod
@@ -748,6 +749,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         now.onlineTrack?.let { return entryOf(it) }
         val mediaId = now.mediaId.removePrefix("local:").toLongOrNull() ?: return null
         return library.tracks.value.firstOrNull { it.id == mediaId }?.let(::entryOf)
+    }
+
+    // ---- Export M3U
+
+    fun exportPlaylistM3u(target: android.net.Uri, p: ResolvedPlaylist) {
+        viewModelScope.launch {
+            val n = runCatching { M3uExport.write(app, target, p.playlist.name, p.localTracks.distinctBy { it.id }) }.getOrNull()
+            android.widget.Toast.makeText(app,
+                if (n == null) str(R.string.m3u_error) else app.resources.getQuantityString(R.plurals.m3u_done, n, n),
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun exportAllM3u(tree: android.net.Uri) {
+        viewModelScope.launch {
+            val lists = localPlaylists.value.map { it.playlist.name to it.localTracks.distinctBy { t -> t.id } }
+            val n = runCatching { M3uExport.writeAll(app, tree, lists) }.getOrNull()
+            android.widget.Toast.makeText(app,
+                if (n == null) str(R.string.m3u_error) else app.resources.getQuantityString(R.plurals.m3u_all_done, n, n),
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ---- Doublons et nettoyage

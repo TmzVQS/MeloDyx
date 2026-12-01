@@ -109,6 +109,9 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
     val deleter = rememberTrackDeleter(vm) { selection = null }
     val coverVersions by vm.coverVersions.collectAsStateWithLifecycle()
     val hasCover = coverVersions.containsKey(pid)
+    val exportM3u = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri -> if (uri != null) vm.exportPlaylistM3u(uri, p) }
     val pickCover = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) vm.setCover(pid, uri) }
@@ -192,6 +195,11 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                         }
                         if (hasCover) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.remove_cover)) }, onClick = { menu = false; vm.removeCover(pid) })
+                        }
+                        if (p.localTracks.isNotEmpty()) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.m3u_export)) }, onClick = {
+                                menu = false; exportM3u.launch(app.melo.data.M3uExport.fileName(p.playlist.name))
+                            })
                         }
                         // Titres retirés à la main : on peut les remettre (ou les reprendre de la source)
                         if (editable && (p.playlist.removedEntries.isNotEmpty() || p.playlist.removed.isNotEmpty())) {
