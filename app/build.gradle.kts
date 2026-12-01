@@ -30,6 +30,7 @@ android {
         // Dépôt GitHub public dont les releases servent de source de mises à jour
         val updateRepo = (findProperty("meloUpdateRepo") as String?).orEmpty()
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Un APK par architecture : Python + FFmpeg embarqués sont lourds.
@@ -101,6 +102,12 @@ dependencies {
     implementation(libs.media3.okhttp)
     // Diffusion vers un Chromecast ou une enceinte compatible Google Cast
     implementation(libs.media3.cast)
+
+    // Tests sur appareil (vérifications automatiques)
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("junit:junit:4.13.2")
 
     implementation(libs.newpipe.extractor)
     implementation(libs.newpipe.nanojson)

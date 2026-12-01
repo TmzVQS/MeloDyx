@@ -171,7 +171,7 @@ class Scrobbler(context: Context, private val prefs: Prefs, private val scope: C
 
     /** Appel signé à l'API Last.fm (POST, réponse JSON). */
     private fun lastFmCall(params: java.util.SortedMap<String, String>, secret: String): JSONObject {
-        val sig = md5(params.entries.joinToString("") { it.key + it.value } + secret)
+        val sig = signature(params, secret)
         val form = FormBody.Builder().apply {
             params.forEach { (k, v) -> add(k, v) }
             add("api_sig", sig)
@@ -182,6 +182,10 @@ class Scrobbler(context: Context, private val prefs: Prefs, private val scope: C
         if (o.has("error")) error("Last.fm : " + o.optString("message", "erreur ${o.optInt("error")}"))
         return o
     }
+
+    /** Signature Last.fm : paramètres triés par nom, concaténés (nom + valeur), puis le secret, en MD5. */
+    internal fun signature(params: java.util.SortedMap<String, String>, secret: String): String =
+        md5(params.entries.joinToString("") { it.key + it.value } + secret)
 
     private fun md5(s: String): String =
         MessageDigest.getInstance("MD5").digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

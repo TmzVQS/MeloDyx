@@ -71,6 +71,10 @@ class CastServer(private val context: Context) {
         streamUrls.clear()
     }
 
+    /** Pour les tests : fixe l'adresse du flux d'un titre (sans passer par YouTube). */
+    @androidx.annotation.VisibleForTesting
+    internal fun primeStreamUrl(id: String, url: String) { streamUrls[id] = url to System.currentTimeMillis() }
+
     /** Adresse d'un morceau du téléphone (« l »), d'une pochette (« a ») ou d'un titre en ligne (« y »). */
     fun url(kind: String, id: String): String? = host?.let { "http://$it/$token/$kind/$id" }
 
@@ -176,7 +180,8 @@ class CastServer(private val context: Context) {
     private fun serveOnline(out: OutputStream, id: String, range: String?, head: Boolean) {
         if (!id.matches(Regex("[A-Za-z0-9_-]{6,20}"))) return status(out, 404, "Not Found")
         val cached = streamUrls[id]?.takeIf { System.currentTimeMillis() - it.second < STREAM_URL_TTL_MS }?.first
-        val streamUrl = cached ?: runCatching { runBlocking { YouTubeRepo.audioStreamUrlForId(id) } }.getOrNull()
+        val streamUrl = cached ?: runCatching { runBlocking { YouTubeRepo.audioStreamUrlForId(id) } }
+            .onFailure { android.util.Log.w(TAG, "Flux introuvable pour $id", it) }.getOrNull()
             ?.also { streamUrls[id] = it to System.currentTimeMillis() }
             ?: return status(out, 502, "Bad Gateway")
         val base = streamUrl.toHttpUrlOrNull() ?: return status(out, 502, "Bad Gateway")
@@ -245,6 +250,7 @@ class CastServer(private val context: Context) {
     }.getOrNull()
 
     private companion object {
+        const val TAG = "CastServer"
         /** Un lien de flux YouTube reste valable plusieurs heures ; on le redemande après 30 min. */
         const val STREAM_URL_TTL_MS = 30L * 60 * 1000
     }

@@ -111,7 +111,10 @@ private fun NowArtwork(now: NowPlaying, modifier: Modifier, contentScale: Conten
     Box(modifier.background(Melo.colors.surface), contentAlignment = Alignment.Center) {
         when {
             bitmap != null -> Image(bitmap, null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
-            now.artworkUri != null -> AsyncImage(now.artworkUri, null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
+            // Pendant une diffusion Cast, la pochette d'un fichier pointe vers le serveur local (http) : le téléphone la lit
+            // directement dans le fichier (branche suivante) plutôt que par le réseau
+            now.artworkUri != null && !(now.artworkUri.scheme == "http" && now.mediaId.startsWith("local:")) ->
+                AsyncImage(now.artworkUri, null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
             // File restaurée, pas encore chargée : pochette lue directement dans le fichier
             now.mediaId.startsWith("local:") -> now.mediaId.removePrefix("local:").toLongOrNull()?.let { id ->
                 LocalArtwork(android.content.ContentUris.withAppendedId(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
