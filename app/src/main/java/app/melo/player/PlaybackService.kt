@@ -78,6 +78,8 @@ class PlaybackService : MediaLibraryService() {
                 })
             }
         }.getOrNull()
+        // Service redémarré pendant une diffusion déjà en cours : on la reprend tout de suite
+        if (remote?.isCastSessionAvailable == true) switchToCast()
     }
 
     /** Connexion à un Chromecast : la file et la position passent sur lui. */

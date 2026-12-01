@@ -25,7 +25,7 @@
 | 🏠 **Accueil** | Écoutés récemment, mix d'après tes artistes préférés, tes titres les plus écoutés, derniers ajouts, éléments épinglés. |
 | 🔎 **Recherche** | Musique (YouTube Music) ou vidéos YouTube, suggestions, liens collés ou partagés depuis une autre appli. |
 | ▶️ **Écoute sans pub** | Avant de télécharger, en arrière-plan, sur l'écran verrouillé. |
-| ⬇️ **Téléchargement** | Opus (par défaut), M4A ou MP3, avec titre, artiste, album et pochette carrée intégrés. |
+| ⬇️ **Téléchargement** | Opus (par défaut), M4A ou MP3, avec titre, artiste, album et pochette carrée intégrés. Jusqu'à 6 titres à la fois, seulement en Wi-Fi si tu veux, pause et reprise de toute la file. |
 | 📴 **Hors ligne** | Bibliothèque dans `Musique/MéloDyx`, visible des autres lecteurs et conservée si l'appli est désinstallée. |
 | 📚 **Bibliothèque** | Morceaux, Albums (année, disques, durée), Artistes, Playlists ; tris, filtre, éléments épinglés. |
 | 🧭 **Parcourir** | Genres, décennies, humeurs, classements et tendances (playlists YouTube Music à écouter, enregistrer ou télécharger). |
@@ -39,10 +39,14 @@
 | ☑️ **Sélection multiple** | Appui long : sélectionne plusieurs morceaux pour les ajouter à une playlist, les lire ensuite ou les supprimer d'un coup. |
 | ⏭️ **File d'attente** | « Lire ensuite », « Ajouter à la file », file visible dans le lecteur : saut, retrait, réordonnancement. |
 | 🍎 **Import Apple Music** | « Choisir mes playlists Apple Music » : connexion sur la page d'Apple, coche plusieurs playlists d'un coup (même privées), MéloDyx les retrouve sur YouTube Music et les télécharge, puis te déconnecte. Ou colle simplement le lien d'une playlist partagée. |
+| 🟢 **Import Spotify et Deezer** | Colle (ou partage) le lien d'une playlist, d'un album ou d'un titre : MéloDyx retrouve chaque titre sur YouTube Music. Spotify ne montre que les 100 premiers titres d'une playlist sans compte. |
 | 🔍 **Titres introuvables** | Les titres qu'un import n'a pas retrouvés sont gardés dans une liste (onglet Playlists et page de la playlist) : « Chercher » permet d'essayer une autre recherche, d'écouter, puis de choisir le bon titre, ajouté à sa playlist et téléchargé. |
 | ✅ **Pas de doublons** | Les titres déjà présents sont marqués ✓. « Télécharger les manquants » ne prend que ce qui manque. |
 | 🎤 **Paroles synchronisées** | La ligne en cours suit la musique, aussi hors ligne ; plein écran (karaoké), toucher une ligne pour y aller. |
 | 🕘 **Historique** | Compteur d'écoutes, gardé uniquement sur le téléphone. |
+| 📊 **Ton récap** | Ce mois-ci, cette année ou depuis toujours : écoutes, temps d'écoute, artistes, titres et albums préférés, heures d'écoute. |
+| 🆕 **Nouveautés de tes artistes** | Sur l'accueil, les sorties des derniers mois des artistes que tu écoutes (dates via l'API publique de Deezer), à écouter ou télécharger. |
+| 🎧 **Last.fm et ListenBrainz** | Envoi des écoutes à ton compte (facultatif), même après une période hors ligne. |
 | 🧭 **Recommandations** | « Dans le même esprit » sous la file d'attente (radio YouTube Music du titre en cours) et lecture automatique ∞ quand la file se termine : du metal appelle du metal, du rock 80s appelle du rock 80s. |
 | 👤 **Pages Artiste** | Touche l'artiste dans le lecteur (ou Bibliothèque › Artistes) : titres populaires, ses titres sur le téléphone, sa radio, tous ses albums en ligne et des artistes similaires. |
 | 💿 **Albums complets** | Ouvre un album en ligne : écoute-le (fichiers du téléphone en priorité) et télécharge seulement les titres manquants pour le compléter hors ligne. |
@@ -52,13 +56,18 @@
 | ▶️ **Reprise** | La file d'attente est gardée : MéloDyx reprend là où tu t'étais arrêté, même après un redémarrage. |
 | 🚗 **Android Auto et widget** | Bibliothèque et recherche vocale dans la voiture ; widget d'écran d'accueil avec pochette et commandes. |
 | ✏️ **Infos modifiables** | Corrige titre, artiste, album, année et pochette d'un morceau. |
-| 💼 **Sauvegarde** | Exporte et restaure playlists, favoris, historique, réglages et corrections dans un fichier. |
-| 🖼️ **Pochette de playlist** | Choisis une image de ta galerie (menu ⋮ de la playlist). |
+| 💼 **Sauvegarde** | Exporte et restaure playlists, favoris, historique, réglages et corrections dans un fichier ; sauvegarde automatique chaque semaine dans un dossier choisi. |
+| 🖼️ **Pochette de playlist** | Choisis une image de ta galerie ou la pochette d'un album de ta bibliothèque (menu ⋮ de la playlist). |
+| 🔀 **Aléatoire + découvertes** | La playlist en aléatoire, avec de temps en temps un titre recommandé dans le même esprit. |
+| 📝 **File → playlist** | « Enregistrer » la file d'attente comme nouvelle playlist. |
+| 📺 **Chromecast** | Diffuse la lecture sur un Chromecast ou une enceinte Google Cast (même Wi-Fi). |
+| 🔗 **Partager** | Un titre (lien YouTube Music) ou une ligne de paroles en image (appui long sur la ligne). |
+| 📄 **Export M3U** | Une playlist ou toutes, lisibles par d'autres lecteurs et sur ordinateur. |
 | 🌙 **Minuterie de sommeil** | 15, 30, 45, 60 min ou fin du morceau. |
-| 🎚️ **Égaliseur** | Celui du téléphone, attaché à MéloDyx. |
+| 🎚️ **Égaliseur** | Intégré, avec préréglages (Basses, Voix, Rock, Électro…), réglage personnalisé et renfort des basses ; ou celui du téléphone. |
 | 🔄 **Changement de format** | Format affiché pour chaque morceau ; passage d'un format à l'autre sans doublon. |
-| 💾 **Stockage** | Espace utilisé (total et par format) et espace libre. |
-| 🌗 **Thème** | Automatique (comme le téléphone), clair ou sombre. |
+| 💾 **Stockage** | Espace utilisé (total et par format) et espace libre. Doublons repérés (le meilleur fichier est gardé) et « Libérer de la place » (titres plus écoutés depuis des mois, dans aucune playlist). |
+| 🌗 **Thème** | Automatique (comme le téléphone), clair ou sombre ; couleurs du fond d'écran en option (Android 12+). |
 | 🆕 **Mises à jour intégrées** | MéloDyx prévient quand une nouvelle version sort et l'installe. |
 
 <div align="center">
