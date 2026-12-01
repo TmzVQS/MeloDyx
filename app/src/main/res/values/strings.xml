@@ -88,6 +88,7 @@
     <string name="dl_notif_title_many">%1$d téléchargements</string>
     <string name="dl_notif_preparing">Préparation…</string>
     <string name="dl_notif_downloading">Téléchargement : %1$s</string>
+    <string name="dl_notif_and_more">%1$s (+%2$d)</string>
     <string name="dl_notif_converting">Finalisation : %1$s</string>
 
     <!-- Lecteur -->
@@ -137,7 +138,8 @@
     <string name="update_install_short">Installer</string>
     <string name="update_auto">Vérifier à l\'ouverture</string>
     <string name="update_up_to_date">MéloDyx est à jour.</string>
-    <string name="update_error">Vérification impossible : %1$s</string>
+    <string name="update_error">Mise à jour impossible : %1$s</string>
+    <string name="update_install_stuck">la fenêtre d\'installation d\'Android ne s\'est pas ouverte. Réessaie, ou installe l\'APK depuis la page GitHub du projet.</string>
     <string name="update_footer">Les nouvelles versions viennent des releases GitHub du projet. Android demande une confirmation avant d\'installer.</string>
     <string name="update_resume_note">Les téléchargements et imports en cours sont gardés : ils reprendront tout seuls juste après la mise à jour.</string>
     <string name="update_banner">MéloDyx %1$s est disponible</string>

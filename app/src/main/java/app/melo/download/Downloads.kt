@@ -218,7 +218,27 @@ class Downloads(
     fun idsByUri(): Map<String, String> =
         indexPrefs.all.entries.mapNotNull { (k, v) -> (v as? String)?.let { it to k } }.toMap()
 
-    internal fun nextQueued(): Item? = _items.value.firstOrNull { it.status == Status.QUEUED }
+    /**
+     * Prend le prochain titre en attente et le marque « en cours » d'un seul coup,
+     * pour que deux téléchargements parallèles ne prennent jamais le même titre.
+     */
+    internal fun claimNext(): Item? {
+        var claimed: Item? = null
+        _items.update { list ->
+            val i = list.indexOfFirst { it.status == Status.QUEUED }
+            if (i < 0) {
+                claimed = null
+                list
+            } else {
+                val item = list[i].copy(status = Status.DOWNLOADING, progress = 0f, error = null)
+                claimed = item
+                list.toMutableList().also { it[i] = item }
+            }
+        }
+        return claimed
+    }
+
+    internal fun hasQueued(): Boolean = _items.value.any { it.status == Status.QUEUED }
 
     internal fun activeCount(): Int = _items.value.count { it.isActive }
 

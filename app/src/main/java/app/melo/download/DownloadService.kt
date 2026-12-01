@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -25,7 +26,9 @@ import kotlinx.coroutines.launch
 class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var worker: Job? = null
+    /** Téléchargements menés en même temps (manipulé uniquement sur le thread principal). */
+    private val workers = mutableListOf<Job>()
+    private var notifier: Job? = null
     private var lastStartId = 0
 
     private val downloads get() = (application as MeloApp).downloads
@@ -38,34 +41,51 @@ class DownloadService : Service() {
             this, NOTIF_ID, buildNotification(getString(R.string.dl_notif_preparing), null),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
-        if (worker?.isActive != true) worker = scope.launch { runQueue() }
+        if (notifier?.isActive != true) notifier = scope.launch { showProgress() }
+        fillWorkers()
         return START_NOT_STICKY
     }
 
-    private suspend fun runQueue() {
-        val notifier = scope.launch {
-            downloads.items.collectLatest { items ->
-                val current = items.firstOrNull { it.status == Downloads.Status.DOWNLOADING || it.status == Downloads.Status.CONVERTING }
-                    ?: return@collectLatest
-                val remaining = items.count { it.isActive }
-                val text = if (current.status == Downloads.Status.CONVERTING) {
-                    getString(R.string.dl_notif_converting, current.track.title)
-                } else {
-                    getString(R.string.dl_notif_downloading, current.track.title)
-                }
-                notify(buildNotification(text, current.progress, remaining))
-            }
+    /** Complète jusqu'à [PARALLEL] téléchargements simultanés. */
+    private fun fillWorkers() {
+        workers.removeAll { !it.isActive }
+        repeat(PARALLEL - workers.size) {
+            // Dispatchers.Main (et non immediate) : le travail démarre après cette boucle
+            workers += scope.launch(Dispatchers.Main) { work() }
         }
+    }
+
+    private suspend fun work() {
         while (true) {
-            val next = downloads.nextQueued()
-            if (next == null) {
-                // Si une nouvelle demande est arrivée entre-temps, on continue.
-                if (stopSelfResult(lastStartId)) break else continue
-            }
+            val next = downloads.claimNext() ?: break
             downloads.process(next)
         }
-        notifier.cancel()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        // Plus rien à prendre pour ce téléchargement parallèle
+        workers.remove(currentCoroutineContext()[Job])
+        if (workers.any { it.isActive }) return
+        // Si une nouvelle demande est arrivée entre-temps, on continue.
+        if (downloads.hasQueued() || !stopSelfResult(lastStartId)) {
+            fillWorkers()
+        } else {
+            notifier?.cancel()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+    }
+
+    private suspend fun showProgress() {
+        downloads.items.collectLatest { items ->
+            val running = items.filter { it.status == Downloads.Status.DOWNLOADING || it.status == Downloads.Status.CONVERTING }
+            val current = running.firstOrNull() ?: return@collectLatest
+            val remaining = items.count { it.isActive }
+            val title = if (running.size > 1) getString(R.string.dl_notif_and_more, current.track.title, running.size - 1)
+                else current.track.title
+            val text = if (current.status == Downloads.Status.CONVERTING) {
+                getString(R.string.dl_notif_converting, title)
+            } else {
+                getString(R.string.dl_notif_downloading, title)
+            }
+            notify(buildNotification(text, current.progress, remaining))
+        }
     }
 
     private fun notify(n: Notification) {
@@ -103,5 +123,7 @@ class DownloadService : Service() {
 
     private companion object {
         const val NOTIF_ID = 42
+        /** 3 à la fois : bien plus rapide, sans trop solliciter YouTube (risque de blocage « robot »). */
+        const val PARALLEL = 3
     }
 }

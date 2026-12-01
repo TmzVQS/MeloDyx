@@ -11,6 +11,7 @@ import app.melo.net.Endpoints
 import app.melo.net.Http
 import app.melo.net.UserAgents
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -105,6 +106,11 @@ class Updater(private val context: Context) {
                 }
             _state.value = State.Installing
             install(file)
+            // Si la fenêtre de confirmation d'Android n'apparaît jamais, on ne laisse pas tourner indéfiniment
+            delay(INSTALL_TIMEOUT_MS)
+            if (_state.value == State.Installing) {
+                _state.value = State.Error(context.getString(app.melo.R.string.update_install_stuck))
+            }
         } catch (t: Throwable) {
             _state.value = State.Error(t.message ?: t.javaClass.simpleName)
         }
@@ -136,6 +142,8 @@ class Updater(private val context: Context) {
     }
 
     companion object {
+        private const val INSTALL_TIMEOUT_MS = 45_000L
+
         /** Compare deux versions « x.y.z ». */
         fun compare(a: String, b: String): Int {
             val pa = a.split(".").map { it.toIntOrNull() ?: 0 }
@@ -160,7 +168,11 @@ class InstallReceiver : BroadcastReceiver() {
                 } else {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
-                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let(context::startActivity)
+                val shown = confirm != null && runCatching {
+                    context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.isSuccess
+                if (!shown) (context.applicationContext as? app.melo.MeloApp)?.updater
+                    ?.onInstallFailed(context.getString(app.melo.R.string.update_install_stuck))
             }
             PackageInstaller.STATUS_SUCCESS -> Unit // l'appli est relancée par le système
             else -> (context.applicationContext as? app.melo.MeloApp)?.updater
