@@ -16,6 +16,7 @@ rxjava = "3.1.12"
 rxandroid = "3.0.2"
 coroutines = "1.11.0"
 desugar = "2.1.5"
+reorderable = "3.1.0"
 
 [libraries]
 android-desugar = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugar" }
@@ -41,6 +42,7 @@ youtubedl = { module = "io.github.junkfood02.youtubedl-android:library", version
 youtubedl-ffmpeg = { module = "io.github.junkfood02.youtubedl-android:ffmpeg", version.ref = "youtubedl-android" }
 rxjava = { module = "io.reactivex.rxjava3:rxjava", version.ref = "rxjava" }
 rxandroid = { module = "io.reactivex.rxjava3:rxandroid", version.ref = "rxandroid" }
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 
 [plugins]

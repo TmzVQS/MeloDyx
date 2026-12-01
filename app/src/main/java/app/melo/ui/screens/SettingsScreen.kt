@@ -172,6 +172,23 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
         }
 
         item {
+            Group(stringResource(R.string.set_playback), null) {
+                Action(stringResource(R.string.equalizer), c.accent, last = true) {
+                    // Égaliseur du téléphone, attaché à la session audio de Mélo
+                    val intent = android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                        val session = app.melo.player.PlaybackService.audioSessionId
+                        putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, if (session > 0) session else 0)
+                        putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                        putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE, android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC)
+                    }
+                    try { context.startActivity(intent) } catch (_: android.content.ActivityNotFoundException) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.equalizer_none), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+
+        item {
             Group(stringResource(R.string.set_lyrics), stringResource(R.string.lyrics_footer)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.lyrics_toggle), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))

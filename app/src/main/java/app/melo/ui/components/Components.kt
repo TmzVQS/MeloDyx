@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,6 +159,11 @@ fun rowStateOf(item: Downloads.Item?, alreadyOnPhone: Boolean): RowState = when 
     else -> RowState.NEW
 }
 
+/**
+ * Ligne d'un morceau. [selected] non nul = mode sélection (rond à gauche,
+ * pas d'actions à droite) ; [onLongClick] lance d'habitude ce mode.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     title: String,
@@ -166,14 +172,28 @@ fun TrackRow(
     playing: Boolean,
     onClick: () -> Unit,
     trailing: @Composable () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean? = null,
+    dimmed: Boolean = false,
 ) {
     val c = Melo.colors
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .background(if (playing) c.surface.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Transparent)
-            .padding(start = 20.dp, end = 8.dp),
+        Modifier.fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(
+                when {
+                    selected == true -> c.accent.copy(alpha = 0.10f)
+                    playing -> c.surface.copy(alpha = 0.6f)
+                    else -> androidx.compose.ui.graphics.Color.Transparent
+                }
+            )
+            .padding(start = if (selected != null) 12.dp else 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selected != null) {
+            SelectionMark(selected)
+            Spacer(Modifier.width(10.dp))
+        }
         Box(contentAlignment = Alignment.Center) {
             artwork()
             if (playing) {
@@ -187,12 +207,12 @@ fun TrackRow(
             Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-                        color = if (playing) c.accent else c.text)
+                        color = when { playing -> c.accent; dimmed -> c.textSecondary; else -> c.text })
                     if (subtitle.isNotBlank()) {
                         Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                     }
                 }
-                trailing()
+                if (selected == null) trailing() else Spacer(Modifier.width(8.dp))
             }
             HorizontalDivider(thickness = 0.5.dp, color = c.separator)
         }

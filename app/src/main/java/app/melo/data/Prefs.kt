@@ -39,6 +39,9 @@ enum class AudioFormat(
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** Tri des morceaux de la bibliothèque. */
+enum class LibrarySort { DATE_ADDED, TITLE, ARTIST }
+
 /** Réglages, tous stockés localement sur l'appareil. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("melo", Context.MODE_PRIVATE)
@@ -57,6 +60,10 @@ class Prefs(context: Context) {
 
     private val _mode = MutableStateFlow(readEnum(KEY_MODE, SearchMode.MUSIC))
     val searchMode: StateFlow<SearchMode> = _mode.asStateFlow()
+
+    private val _sort = MutableStateFlow(readEnum(KEY_SORT, LibrarySort.DATE_ADDED))
+    val librarySort: StateFlow<LibrarySort> = _sort.asStateFlow()
+    fun setLibrarySort(s: LibrarySort) { sp.edit { putString(KEY_SORT, s.name) }; _sort.value = s }
 
     private val _lyrics = MutableStateFlow(sp.getBoolean(KEY_LYRICS, true))
     val lyricsEnabled: StateFlow<Boolean> = _lyrics.asStateFlow()
@@ -88,5 +95,6 @@ class Prefs(context: Context) {
         const val KEY_ASKED_PERM = "asked_permissions"
         const val KEY_AUTO_APP = "auto_check_app_updates"
         const val KEY_LYRICS = "lyrics_enabled"
+        const val KEY_SORT = "library_sort"
     }
 }

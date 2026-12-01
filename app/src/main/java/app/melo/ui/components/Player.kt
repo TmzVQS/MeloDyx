@@ -68,6 +68,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import app.melo.R
 import app.melo.data.Lyrics
+import app.melo.player.QueueItem
+import app.melo.player.SleepTimer
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.mutableIntStateOf
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -136,6 +150,8 @@ fun FullPlayer(
     onDownload: () -> Unit,
     onClose: () -> Unit,
     loadLyrics: suspend (title: String, artist: String, durationSec: Long) -> Lyrics?,
+    favorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
 ) {
     val playing by player.isPlaying.collectAsStateCompat()
     val shuffle by player.shuffle.collectAsStateCompat()
@@ -145,7 +161,10 @@ fun FullPlayer(
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
-    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    // Zone principale : pochette (0), paroles (1) ou file d'attente (2)
+    var panel by rememberSaveable { mutableIntStateOf(0) }
+    val showLyrics = panel == 1
+    val expanded = panel != 0
     var lyrics by remember(now.mediaId) { mutableStateOf<Lyrics?>(null) }
     var lyricsLoading by remember(now.mediaId) { mutableStateOf(false) }
     LaunchedEffect(now.mediaId, showLyrics) {
@@ -179,7 +198,7 @@ fun FullPlayer(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             NowArtwork(now, Modifier.fillMaxSize().blur(90.dp))
         }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (showLyrics) 0.62f else 0.45f)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (expanded) 0.62f else 0.45f)))
 
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 30.dp),
@@ -195,6 +214,8 @@ fun FullPlayer(
                     onSeek = { player.seekTo(it); position = it },
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
                 )
+            } else if (panel == 2) {
+                QueuePane(player, Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp))
             } else {
                 Spacer(Modifier.weight(0.6f))
                 NowArtwork(
@@ -208,6 +229,12 @@ fun FullPlayer(
                 Column(Modifier.weight(1f)) {
                     Text(now.title, color = white, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(now.artist, color = dim, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (onToggleFavorite != null) {
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            stringResource(if (favorite) R.string.unfavorite else R.string.favorite), tint = white)
+                    }
                 }
                 if (now.onlineTrack != null) {
                     val label = when (downloadState) {
@@ -271,7 +298,7 @@ fun FullPlayer(
                 Text("-" + formatDuration(((duration - shown).coerceAtLeast(0)) / 1000).ifEmpty { "0:00" }, color = dim, fontSize = 12.sp)
             }
 
-            Spacer(if (showLyrics) Modifier.height(8.dp) else Modifier.weight(0.4f))
+            Spacer(if (expanded) Modifier.height(8.dp) else Modifier.weight(0.4f))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = player::toggleShuffle) {
                     Icon(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle), tint = if (shuffle) white else dim.copy(alpha = 0.5f))
@@ -291,16 +318,125 @@ fun FullPlayer(
                         stringResource(R.string.cd_repeat), tint = if (repeat != Player.REPEAT_MODE_OFF) white else dim.copy(alpha = 0.5f))
                 }
             }
-            Spacer(if (showLyrics) Modifier.height(4.dp) else Modifier.weight(0.3f))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                IconButton(onClick = { showLyrics = !showLyrics }) {
+            Spacer(if (expanded) Modifier.height(4.dp) else Modifier.weight(0.3f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { panel = if (panel == 1) 0 else 1 }) {
                     Icon(Icons.Rounded.FormatQuote, stringResource(R.string.cd_lyrics),
-                        tint = if (showLyrics) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+                        tint = if (panel == 1) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+                }
+                SleepTimerButton(player, white, dim)
+                IconButton(onClick = { panel = if (panel == 2) 0 else 2 }) {
+                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.cd_queue),
+                        tint = if (panel == 2) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
                 }
             }
-            Spacer(if (showLyrics) Modifier.height(12.dp) else Modifier.weight(0.3f))
+            Spacer(if (expanded) Modifier.height(12.dp) else Modifier.weight(0.3f))
         }
     }
+}
+
+/** Minuterie de sommeil : menu des durées, temps restant affiché quand elle est active. */
+@Composable
+private fun SleepTimerButton(player: PlayerConnection, white: Color, dim: Color) {
+    val timer by player.sleepTimer.collectAsStateCompat()
+    var menu by remember { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(timer) { while (timer is SleepTimer.At) { nowMs = System.currentTimeMillis(); delay(1000) } }
+    Box {
+        Row(Modifier.clip(RoundedCornerShape(18.dp)).clickable { menu = true }.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Bedtime, stringResource(R.string.cd_sleep_timer),
+                tint = if (timer != SleepTimer.Off) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(26.dp))
+            when (val t = timer) {
+                is SleepTimer.At -> {
+                    val left = ((t.endsAtMs - nowMs) / 1000).coerceAtLeast(0)
+                    Spacer(Modifier.width(6.dp))
+                    Text(formatDuration(left).ifEmpty { "0:00" }, color = white, fontSize = 13.sp)
+                }
+                SleepTimer.EndOfTrack -> {
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.sleep_end_short), color = white, fontSize = 13.sp)
+                }
+                SleepTimer.Off -> Unit
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            listOf(15, 30, 45, 60).forEach { m ->
+                DropdownMenuItem(text = { Text(stringResource(R.string.sleep_minutes, m)) }, onClick = { menu = false; player.setSleepTimer(m) })
+            }
+            DropdownMenuItem(text = { Text(stringResource(R.string.sleep_end_of_track)) }, onClick = { menu = false; player.setSleepAtEndOfTrack() })
+            if (timer != SleepTimer.Off) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.sleep_off)) }, onClick = { menu = false; player.cancelSleepTimer() })
+            }
+        }
+    }
+}
+
+/** File d'attente : toucher pour y aller, glisser pour réordonner, ✕ pour retirer. */
+@Composable
+private fun QueuePane(player: PlayerConnection, modifier: Modifier) {
+    val white = Color.White
+    val queue by player.queue.collectAsStateCompat()
+    val current by player.currentIndex.collectAsStateCompat()
+    val listState = rememberLazyListState()
+    // Ordre affiché pendant le glisser ; la vraie file suit à chaque déplacement
+    var order by remember { mutableStateOf(queue) }
+    LaunchedEffect(queue) { order = queue }
+    LaunchedEffect(Unit) { if (current > 0) listState.scrollToItem((current - 1).coerceAtLeast(0)) }
+    val keys = remember(order) { stableKeys(order) }
+    val reorder = rememberReorderableLazyListState(listState) { from, to ->
+        val currentKeys = stableKeys(order)
+        val f = currentKeys.indexOf(from.key)
+        val t = currentKeys.indexOf(to.key)
+        if (f >= 0 && t >= 0) {
+            order = order.toMutableList().apply { add(t, removeAt(f)) }
+            player.moveInQueue(f, t)
+        }
+    }
+    Column(modifier) {
+        Text(stringResource(R.string.queue_title), color = white, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 8.dp))
+        if (order.isEmpty()) {
+            Text(stringResource(R.string.queue_empty), color = white.copy(alpha = 0.6f), fontSize = 15.sp)
+        }
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            itemsIndexed(order, key = { i, _ -> keys[i] }) { i, q ->
+                ReorderableItem(reorder, key = keys[i]) { dragging ->
+                    val isCurrent = i == current
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(if (dragging) white.copy(alpha = 0.18f) else if (isCurrent) white.copy(alpha = 0.10f) else Color.Transparent)
+                            .clickable { player.jumpTo(i) }.padding(start = 8.dp).height(56.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(q.title, color = white.copy(alpha = if (i < current) 0.5f else 1f), fontSize = 16.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(q.artist, color = white.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (isCurrent) {
+                            Icon(Icons.Rounded.GraphicEq, stringResource(R.string.cd_now_playing), tint = white, modifier = Modifier.padding(8.dp))
+                        } else {
+                            IconButton(onClick = { player.removeFromQueue(i) }) {
+                                Icon(Icons.Rounded.Close, stringResource(R.string.queue_remove), tint = white.copy(alpha = 0.7f))
+                            }
+                        }
+                        Icon(Icons.Rounded.DragHandle, stringResource(R.string.cd_reorder), tint = white.copy(alpha = 0.6f),
+                            modifier = Modifier.draggableHandle().padding(10.dp).size(22.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Clés stables des éléments de la file (indépendantes de leur position, pour que
+ * le glisser ne perde pas l'élément) : identifiant + numéro d'occurrence.
+ */
+private fun stableKeys(list: List<QueueItem>): List<String> {
+    val seen = HashMap<String, Int>()
+    return list.map { q -> val n = seen.merge(q.mediaId, 1, Int::plus)!!; "${q.mediaId}#$n" }
 }
 
 /** Paroles synchronisées : la ligne en cours est mise en avant et reste au centre. */

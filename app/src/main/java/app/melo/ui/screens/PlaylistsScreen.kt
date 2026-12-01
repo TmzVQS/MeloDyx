@@ -230,6 +230,7 @@ private fun PlaylistDetail(vm: AppViewModel, state: ListState, bottomPadding: Dp
                     onPlay = { i -> vm.play(state.tracks, i) },
                     onDownload = vm::download,
                     onCancel = { vm.downloads.cancel(it.id) },
+                    vm = vm,
                 )
                 if (state.notFound.isNotEmpty()) item { NotFoundNote(state.notFound) }
             }

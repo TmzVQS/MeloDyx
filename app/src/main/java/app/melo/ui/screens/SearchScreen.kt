@@ -156,6 +156,7 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
                         onPlay = { i -> keyboard?.hide(); focus.clearFocus(); vm.play(s.tracks, i) },
                         onDownload = vm::download,
                         onCancel = { vm.downloads.cancel(it.id) },
+                        vm = vm,
                     )
                     if (s.notFound.isNotEmpty()) item { NotFoundNote(s.notFound) }
                     if (s.loadingMore) item {
@@ -193,7 +194,7 @@ fun CollectionActions(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(stringResource(R.string.listen_no_ads), Icons.Rounded.PlayArrow, onPlay, Modifier.weight(1f))
             when {
-                missing > 0 -> PillButton(stringResource(R.string.download_missing, missing), Icons.Rounded.Download,
+                missing > 0 -> PillButton(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.download_missing, missing, missing), Icons.Rounded.Download,
                     onDownloadMissing, Modifier.weight(1f), filled = true)
                 !saved && onSave != null -> PillButton(stringResource(R.string.save_playlist), Icons.Rounded.LibraryAdd,
                     onSave, Modifier.weight(1f), filled = true)

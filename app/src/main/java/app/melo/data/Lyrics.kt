@@ -71,7 +71,7 @@ class LyricsRepo(context: Context) {
     }
 
     private fun call(url: String): String? =
-        Http.client.newCall(Request.Builder().url(url).header("User-Agent", "Melo").build()).execute().use { r ->
+        Http.client.newCall(Request.Builder().url(url).header("User-Agent", "MeloDyx").build()).execute().use { r ->
             if (r.code == 404) null else if (!r.isSuccessful) error("HTTP ${r.code}") else r.body.string()
         }
 

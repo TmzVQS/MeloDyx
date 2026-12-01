@@ -37,6 +37,9 @@ data class LocalTrack(
     val dateAdded: Long,
     val sizeBytes: Long,
     val displayName: String = "",
+    val album: String = "",
+    /** Numéro de piste dans l'album (0 si inconnu). */
+    val trackNumber: Int = 0,
 ) {
     /** Format déduit de l'extension du fichier (null si inconnu). */
     val format: AudioFormat?

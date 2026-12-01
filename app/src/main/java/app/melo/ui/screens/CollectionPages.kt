@@ -1,0 +1,334 @@
+package app.melo.ui.screens
+
+import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RemoveCircle
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.melo.R
+import app.melo.data.PlaylistEntry
+import app.melo.data.formatDuration
+import app.melo.ui.AppViewModel
+import app.melo.ui.ResolvedEntry
+import app.melo.ui.ResolvedPlaylist
+import app.melo.ui.components.AddToPlaylistDialog
+import app.melo.ui.components.DownloadButton
+import app.melo.ui.components.LocalArtwork
+import app.melo.ui.components.PillButton
+import app.melo.ui.components.PlaylistNameDialog
+import app.melo.ui.components.RemoteArtwork
+import app.melo.ui.components.TrackPickerDialog
+import app.melo.ui.components.TrackRow
+import app.melo.ui.components.rowStateOf
+import app.melo.ui.theme.Melo
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
+
+/** Page d'une playlist : lecture, sélection, et mode « Modifier » (ordre, retrait, ajout). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBack: () -> Unit) {
+    val c = Melo.colors
+    val context = LocalContext.current
+    val res = context.resources
+    val now by vm.player.now.collectAsStateWithLifecycle()
+    val dl by vm.downloads.items.collectAsStateWithLifecycle()
+    val library by vm.library.tracks.collectAsStateWithLifecycle()
+    val downloadItems = remember(dl) { dl.associateBy { it.track.id } }
+    val local = p.localTracks
+    val missing = p.missing
+    val pid = p.playlist.id
+
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf<Set<String>?>(null) }
+    var addTo by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
+    val deleter = rememberTrackDeleter(vm) { selection = null }
+
+    if (renaming) {
+        PlaylistNameDialog(stringResource(R.string.rename_playlist), p.playlist.name, onDismiss = { renaming = false }) {
+            vm.renamePlaylist(pid, it); renaming = false
+        }
+    }
+    addTo?.let { AddToPlaylistDialog(vm, it) { addTo = null; selection = null } }
+    if (picking) {
+        val inside = p.items.mapNotNullTo(HashSet()) { it.local?.id }
+        TrackPickerDialog(library, alreadyIn = { it.id in inside }, onDismiss = { picking = false }) { picked ->
+            picking = false
+            vm.addToPlaylist(pid, picked.map(vm::entryOf))
+        }
+    }
+
+    if (editing) {
+        BackHandler { editing = false }
+        PlaylistEditor(vm, p, bottomPadding, onDone = { editing = false }, onAdd = { picking = true }, onRename = { renaming = true })
+        return
+    }
+    val sel = selection
+    if (sel != null) BackHandler { selection = null }
+
+    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
+        if (sel != null) {
+            stickyHeader {
+                val pickedEntries = p.items.filter { it.entry.id in sel }
+                val pickedLocal = pickedEntries.mapNotNull { it.local }
+                SelectionBar(
+                    count = sel.size,
+                    allSelected = sel.size == p.items.size,
+                    onToggleAll = { selection = if (sel.size == p.items.size) emptySet() else p.items.mapTo(HashSet()) { it.entry.id } },
+                    onClose = { selection = null },
+                    actions = listOf(
+                        stringResource(R.string.remove_short) to { vm.removeFromPlaylist(pid, sel); selection = null },
+                        stringResource(R.string.add_to_playlist_short) to { addTo = pickedEntries.map { it.entry } },
+                        stringResource(R.string.delete) to { deleter.request(pickedLocal) },
+                    ),
+                )
+            }
+        } else item {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { editing = true }) { Text(stringResource(R.string.edit), color = c.accent, fontWeight = FontWeight.SemiBold) }
+                if (!p.playlist.isFavorites) Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.accent) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.rename_playlist)) }, onClick = { menu = false; renaming = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.delete_playlist)) }, onClick = { menu = false; vm.deletePlaylist(pid); onBack() })
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                PlaylistCover(p, 210.dp, corner = 14.dp)
+                Spacer(Modifier.height(16.dp))
+                Text(p.playlist.name, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
+                Text(
+                    res.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size) + " · " +
+                        stringResource(R.string.n_on_phone, local.size) + " · " + Formatter.formatShortFileSize(context, p.sizeBytes),
+                    color = c.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PillButton(stringResource(R.string.play), Icons.Rounded.PlayArrow, { vm.playLocal(local, 0) }, Modifier.weight(1f), enabled = local.isNotEmpty())
+                PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,
+                    { if (local.isNotEmpty()) vm.playLocal(local, local.indices.random(), shuffle = true) }, Modifier.weight(1f), enabled = local.isNotEmpty())
+            }
+            if (missing.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                PillButton(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.download_missing_long, missing.size, missing.size), Icons.Rounded.Download,
+                    { vm.downloads.enqueueAll(missing) }, Modifier.padding(horizontal = 20.dp).fillMaxWidth(), filled = true)
+            }
+            if (p.items.isEmpty()) {
+                Spacer(Modifier.height(20.dp))
+                Text(stringResource(R.string.playlist_empty_hint), color = c.textSecondary, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
+                Spacer(Modifier.height(12.dp))
+                PillButton(stringResource(R.string.add_tracks), Icons.Rounded.Add, { picking = true },
+                    Modifier.padding(horizontal = 20.dp).fillMaxWidth())
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        itemsIndexed(p.items, key = { _, e -> e.entry.id }) { _, e ->
+            val toggle = { selection = sel?.let { if (e.entry.id in it) it - e.entry.id else it + e.entry.id } }
+            val startSelection = { selection = (sel ?: emptySet()) + e.entry.id }
+            val file = e.local
+            if (file != null) {
+                LocalTrackRow(
+                    vm, file, playing = now?.mediaId == "local:${file.id}",
+                    onPlay = { if (sel != null) toggle() else vm.playLocal(local, local.indexOf(file)) },
+                    deleter = deleter,
+                    selected = sel?.let { e.entry.id in it },
+                    onLongClick = startSelection,
+                    extraAction = stringResource(R.string.remove_from_playlist) to { vm.removeFromPlaylist(pid, setOf(e.entry.id)) },
+                )
+            } else {
+                MissingEntryRow(vm, e, downloadItems, now?.mediaId, sel?.let { e.entry.id in it },
+                    onClick = { if (sel != null) toggle() else e.entry.toTrack()?.let { t -> vm.play(missing, missing.indexOf(t)) } },
+                    onLongClick = startSelection)
+            }
+        }
+    }
+}
+
+/** Titre absent du téléphone : téléchargeable s'il a un lien YouTube, sinon signalé comme supprimé. */
+@Composable
+private fun MissingEntryRow(
+    vm: AppViewModel,
+    e: ResolvedEntry,
+    downloadItems: Map<String, app.melo.download.Downloads.Item>,
+    playingId: String?,
+    selected: Boolean?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val track = e.entry.toTrack()
+    val item = track?.let { downloadItems[it.id] }
+    TrackRow(
+        title = e.entry.title,
+        subtitle = if (track != null) stringResource(R.string.not_on_phone, e.entry.artist) else stringResource(R.string.file_deleted, e.entry.artist),
+        artwork = { RemoteArtwork(e.entry.thumbnailUrl, 48.dp) },
+        playing = track != null && playingId == "yt:${track.id}",
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selected = selected,
+        dimmed = true,
+        trailing = {
+            if (track != null) {
+                DownloadButton(rowStateOf(item, false), item?.progress ?: 0f, { vm.download(track) }, { vm.downloads.cancel(track.id) })
+            }
+        },
+    )
+}
+
+/** Mode « Modifier » : glisser pour réordonner, ⊖ pour retirer, ajouter des morceaux. */
+@Composable
+private fun PlaylistEditor(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onDone: () -> Unit, onAdd: () -> Unit, onRename: () -> Unit) {
+    val c = Melo.colors
+    val pid = p.playlist.id
+    // Copie locale de l'ordre pendant le glisser ; enregistrée à chaque déplacement
+    var order by remember(pid) { mutableStateOf(p.items) }
+    LaunchedEffect(p.items) {
+        // Titres ajoutés ou retirés ailleurs : on resynchronise en gardant l'ordre affiché
+        val ids = p.items.mapTo(HashSet()) { it.entry.id }
+        val kept = order.filter { it.entry.id in ids }.map { o -> p.items.first { it.entry.id == o.entry.id } }
+        val added = p.items.filter { n -> kept.none { it.entry.id == n.entry.id } }
+        order = kept + added
+    }
+    val listState = rememberLazyListState()
+    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+        val fromIdx = order.indexOfFirst { it.entry.id == from.key }
+        val toIdx = order.indexOfFirst { it.entry.id == to.key }
+        if (fromIdx >= 0 && toIdx >= 0) {
+            order = order.toMutableList().apply { add(toIdx, removeAt(fromIdx)) }
+            vm.reorderPlaylist(pid, order.map { it.entry.id })
+        }
+    }
+
+    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomPadding)) {
+        item(key = "header") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(p.playlist.name, color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                if (!p.playlist.isFavorites) TextButton(onClick = onRename) { Text(stringResource(R.string.rename_playlist), color = c.accent) }
+                TextButton(onClick = onDone) { Text(stringResource(R.string.done), color = c.accent, fontWeight = FontWeight.Bold) }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 6.dp).background(c.background),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillButton(stringResource(R.string.add_tracks), Icons.Rounded.Add, onAdd, Modifier.fillMaxWidth())
+            }
+            Text(stringResource(R.string.edit_hint), color = c.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+        }
+        itemsIndexed(order, key = { _, e -> e.entry.id }) { _, e ->
+            ReorderableItem(reorderState, key = e.entry.id) { dragging ->
+                Row(
+                    Modifier.fillMaxWidth().background(if (dragging) c.elevated else c.background).padding(start = 8.dp, end = 4.dp).height(64.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { vm.removeFromPlaylist(pid, setOf(e.entry.id)) }) {
+                        Icon(Icons.Rounded.RemoveCircle, stringResource(R.string.remove_from_playlist), tint = c.accent)
+                    }
+                    val file = e.local
+                    if (file != null) LocalArtwork(file.uri, 44.dp) else RemoteArtwork(e.entry.thumbnailUrl, 44.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(e.entry.title, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOf(e.entry.artist, formatDuration(e.entry.durationSec)).filter { it.isNotBlank() }.joinToString(" · "),
+                            color = c.textSecondary, fontSize = 13.sp, maxLines = 1)
+                    }
+                    Icon(Icons.Rounded.DragHandle, stringResource(R.string.cd_reorder), tint = c.iconMuted,
+                        modifier = Modifier.draggableHandle().padding(12.dp).size(24.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Page d'un album. */
+@Composable
+fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit) {
+    val c = Melo.colors
+    val context = LocalContext.current
+    val now by vm.player.now.collectAsStateWithLifecycle()
+    val deleter = rememberTrackDeleter(vm)
+    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp)) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                LocalArtwork(a.tracks.first().uri, 220.dp, corner = 14.dp, maxPx = 700)
+                Spacer(Modifier.height(16.dp))
+                Text(a.name, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
+                Text(a.artist, color = c.accent, fontSize = 17.sp, textAlign = TextAlign.Center)
+                Text(
+                    context.resources.getQuantityString(R.plurals.n_titles, a.tracks.size, a.tracks.size) + " · " +
+                        Formatter.formatShortFileSize(context, a.tracks.sumOf { it.sizeBytes }),
+                    color = c.textSecondary, fontSize = 13.sp,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PillButton(stringResource(R.string.play), Icons.Rounded.PlayArrow, { vm.playLocal(a.tracks, 0) }, Modifier.weight(1f))
+                PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,
+                    { vm.playLocal(a.tracks, a.tracks.indices.random(), shuffle = true) }, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        itemsIndexed(a.tracks, key = { _, t -> t.id }) { i, t ->
+            LocalTrackRow(vm, t, playing = now?.mediaId == "local:${t.id}", onPlay = { vm.playLocal(a.tracks, i) }, deleter = deleter)
+        }
+    }
+}

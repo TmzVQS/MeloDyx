@@ -48,6 +48,13 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // pause quand on débranche le casque
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        audioSessionId = player.audioSessionId
+        // Permet aux égaliseurs du système (et aux applis d'égalisation) de s'attacher
+        sendBroadcast(Intent(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
+            putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
+            putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+            putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE, android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC)
+        })
 
         val open = PendingIntent.getActivity(
             this, 0,
@@ -115,6 +122,12 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    companion object {
+        /** Session audio du lecteur, pour ouvrir l'égaliseur du téléphone. */
+        @Volatile var audioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+            private set
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -123,6 +136,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        sendBroadcast(Intent(android.media.audiofx.AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+            putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
+            putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+        })
         session?.run {
             player.release()
             release()

@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Melo"
+rootProject.name = "MeloDyx"
 include(":app")

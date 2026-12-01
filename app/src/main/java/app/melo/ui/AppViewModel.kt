@@ -15,6 +15,12 @@ import app.melo.data.SongRef
 import app.melo.data.Track
 import app.melo.data.UnsupportedLinkException
 import app.melo.data.YouTubeRepo
+import app.melo.data.PlaylistEntry
+import app.melo.data.LocalPlaylist
+import app.melo.data.Lyrics
+import app.melo.data.AudioFormat
+import app.melo.player.NowPlaying
+import app.melo.update.Updater
 import app.melo.download.Engine
 import app.melo.net.Endpoints
 import kotlinx.coroutines.FlowPreview
@@ -54,12 +60,13 @@ sealed interface ListState {
     ) : ListState
 }
 
-data class ResolvedEntry(val entry: app.melo.data.PlaylistEntry, val local: LocalTrack?)
+data class ResolvedEntry(val entry: PlaylistEntry, val local: LocalTrack?)
 
-data class ResolvedPlaylist(val playlist: app.melo.data.LocalPlaylist, val items: List<ResolvedEntry>) {
+data class ResolvedPlaylist(val playlist: LocalPlaylist, val items: List<ResolvedEntry>) {
     val localTracks: List<LocalTrack> get() = items.mapNotNull { it.local }
     val sizeBytes: Long get() = items.sumOf { it.local?.sizeBytes ?: 0L }
-    val missing: List<app.melo.data.Track> get() = items.filter { it.local == null }.map { it.entry.toTrack() }
+    /** Titres absents du téléphone mais téléchargeables (lien YouTube connu). */
+    val missing: List<Track> get() = items.filter { it.local == null }.mapNotNull { it.entry.toTrack() }
 }
 
 /** Savoir si un morceau est déjà sur le téléphone (par identifiant, ou par titre + artiste). */
@@ -248,7 +255,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun matchInto(
-        title: String, songs: List<app.melo.data.SongRef>, into: MutableStateFlow<ListState>, sourceKey: String?,
+        title: String, songs: List<SongRef>, into: MutableStateFlow<ListState>, sourceKey: String?,
     ) {
         into.value = ListState.Loading(0, songs.size)
         val matches: List<Match> = PlaylistImport.match(songs) { done -> into.value = ListState.Loading(done, songs.size) }
@@ -284,6 +291,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val localPlaylists: StateFlow<List<ResolvedPlaylist>> =
         combine(app.playlists.all, library.tracks, downloads.downloadedIds) { lists, local, _ ->
             val byUri = local.associateBy { it.uri }
+            val byMediaId = local.associateBy { it.id }
             val byKey = HashMap<String, LocalTrack>().apply {
                 local.forEach { t ->
                     putIfAbsent(DownloadedIndex.key(t.title, t.artist), t)
@@ -292,7 +300,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             lists.map { p ->
                 ResolvedPlaylist(p, p.entries.map { e ->
-                    val file = downloads.uriOf(e.id)?.let(byUri::get)
+                    val file = e.localMediaId?.let(byMediaId::get)
+                        ?: (if (e.isLocalOnly) null else downloads.uriOf(e.id)?.let(byUri::get))
                         ?: byKey[DownloadedIndex.key(e.title, e.artist)] ?: byKey[DownloadedIndex.key(e.title, "")]
                     ResolvedEntry(e, file)
                 })
@@ -301,7 +310,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Enregistre la collection affichée comme playlist de la bibliothèque. */
     fun saveCollection(s: ListState.Ready) {
-        playlistsStore.save(s.title.ifBlank { str(R.string.import_apple_title) }, s.sourceKey, s.tracks)
+        playlistsStore.saveImported(s.title.ifBlank { str(R.string.import_apple_title) }, s.sourceKey, s.tracks)
     }
 
     fun saveAndDownloadMissing(s: ListState.Ready) {
@@ -310,16 +319,67 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deletePlaylist(id: String) = playlistsStore.delete(id)
-    fun renamePlaylist(id: String, name: String) { if (name.isNotBlank()) playlistsStore.rename(id, name.trim()) }
+    fun renamePlaylist(id: String, name: String) = playlistsStore.rename(id, name)
+
+    /** Crée une playlist (vide ou avec des titres) et renvoie son identifiant. */
+    fun createPlaylist(name: String, entries: List<PlaylistEntry> = emptyList()): String =
+        playlistsStore.create(name, entries).id
+
+    fun addToPlaylist(playlistId: String, entries: List<PlaylistEntry>): Int = playlistsStore.add(playlistId, entries)
+    fun removeFromPlaylist(playlistId: String, entryIds: Set<String>) = playlistsStore.remove(playlistId, entryIds)
+    fun reorderPlaylist(playlistId: String, orderedIds: List<String>) = playlistsStore.reorder(playlistId, orderedIds)
+
+    fun entryOf(t: LocalTrack) = PlaylistEntry.of(t, downloads.idOf(t.uri))
+    fun entryOf(t: Track) = PlaylistEntry.of(t)
+
+    // ---- Favoris
+
+    /** Identifiants des titres favoris (YouTube ou « local:… »). */
+    val favoriteIds: StateFlow<Set<String>> = app.playlists.all
+        .map { list -> list.first { it.isFavorites }.entries.mapTo(HashSet()) { it.id } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun isFavorite(t: LocalTrack, favs: Set<String>): Boolean {
+        val e = entryOf(t)
+        return e.id in favs || "${PlaylistEntry.LOCAL_PREFIX}${t.id}" in favs
+    }
+
+    fun toggleFavorite(entry: PlaylistEntry) { playlistsStore.toggleFavorite(entry) }
+
+    /** Favori du morceau en cours de lecture (local ou en ligne). */
+    fun entryOfNowPlaying(now: NowPlaying): PlaylistEntry? {
+        now.onlineTrack?.let { return entryOf(it) }
+        val mediaId = now.mediaId.removePrefix("local:").toLongOrNull() ?: return null
+        return library.tracks.value.firstOrNull { it.id == mediaId }?.let(::entryOf)
+    }
+
+    // ---- Suppression groupée
+
+    /** Supprime des fichiers ; renvoie ceux qui demandent une confirmation d'Android. */
+    suspend fun deleteTracks(list: List<LocalTrack>): List<LocalTrack> {
+        val refused = library.deleteMany(list)
+        val refusedIds = refused.mapTo(HashSet()) { it.id }
+        list.filter { it.id !in refusedIds }.forEach { downloads.forget(it.uri) }
+        return refused
+    }
+
+    fun forgetDeleted(list: List<LocalTrack>) { list.forEach { downloads.forget(it.uri) }; library.refresh() }
+
+    // ---- File d'attente
+
+    fun playNext(list: List<LocalTrack>) = player.playNextLocal(list)
+    fun addToQueue(list: List<LocalTrack>) = player.addToQueueLocal(list)
+    fun playNextOnline(t: Track) = player.playNextOnline(listOf(t))
+    fun addToQueueOnline(t: Track) = player.addToQueueOnline(listOf(t))
 
     // ------------------------------------------------------------ Paroles
 
-    suspend fun lyricsFor(title: String, artist: String, durationSec: Long): app.melo.data.Lyrics? =
+    suspend fun lyricsFor(title: String, artist: String, durationSec: Long): Lyrics? =
         app.lyrics.get(title, artist, durationSec, allowNetwork = prefs.lyricsEnabled.value)
 
     // ------------------------------------------------------------ Stockage
 
-    data class FormatStat(val format: app.melo.data.AudioFormat?, val count: Int, val bytes: Long)
+    data class FormatStat(val format: AudioFormat?, val count: Int, val bytes: Long)
     data class Storage(val tracks: Int, val bytes: Long, val freeBytes: Long, val byFormat: List<FormatStat> = emptyList())
 
     val storage: StateFlow<Storage> = library.tracks.map { list ->
@@ -414,7 +474,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkAppUpdate() { viewModelScope.launch { app.updater.check() } }
 
-    fun installAppUpdate(release: app.melo.update.Updater.Release) {
+    fun installAppUpdate(release: Updater.Release) {
         app.scope.launch { app.updater.downloadAndInstall(release) }
     }
 

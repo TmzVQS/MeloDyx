@@ -16,6 +16,7 @@ import app.melo.data.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** Adresse interne d'un morceau en ligne, résolue par le lecteur. */
 object OnlineUri {
@@ -34,8 +35,20 @@ data class NowPlaying(
     val onlineTrack: Track?,
 )
 
+/** Un élément de la file d'attente. */
+data class QueueItem(val index: Int, val mediaId: String, val title: String, val artist: String, val artworkUri: Uri?)
+
+/** Minuterie de sommeil : arrêt à une heure donnée, ou à la fin du morceau en cours. */
+sealed interface SleepTimer {
+    data object Off : SleepTimer
+    data class At(val endsAtMs: Long) : SleepTimer
+    data object EndOfTrack : SleepTimer
+}
+
 /** Pont entre l'interface et le service de lecture. */
 class PlayerConnection(private val context: Context) {
+
+    private val scope = kotlinx.coroutines.MainScope()
 
     private var controller: MediaController? = null
 
@@ -57,8 +70,31 @@ class PlayerConnection(private val context: Context) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _queue = MutableStateFlow<List<QueueItem>>(emptyList())
+    val queue: StateFlow<List<QueueItem>> = _queue.asStateFlow()
+
+    private val _currentIndex = MutableStateFlow(-1)
+    val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
+
+    private val _sleep = MutableStateFlow<SleepTimer>(SleepTimer.Off)
+    val sleepTimer: StateFlow<SleepTimer> = _sleep.asStateFlow()
+    private var sleepJob: kotlinx.coroutines.Job? = null
+
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = sync(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            sync(player)
+            if (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                syncQueue(player)
+            }
+        }
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // « Fin du morceau » : on s'arrête dès que le suivant démarre tout seul
+            if (_sleep.value == SleepTimer.EndOfTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                controller?.pause()
+                controller?.seekTo(0)
+                cancelSleepTimer()
+            }
+        }
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             _error.value = error.errorCodeName
         }
@@ -73,6 +109,7 @@ class PlayerConnection(private val context: Context) {
                 controller = c
                 c.addListener(listener)
                 sync(c)
+                syncQueue(c)
             }
         }, ContextCompat.getMainExecutor(context))
     }
@@ -96,7 +133,68 @@ class PlayerConnection(private val context: Context) {
         }
     }
 
+    private fun syncQueue(p: Player) {
+        _currentIndex.value = p.currentMediaItemIndex
+        _queue.value = (0 until p.mediaItemCount).map { i ->
+            val it = p.getMediaItemAt(i)
+            QueueItem(i, it.mediaId, it.mediaMetadata.title?.toString().orEmpty(),
+                it.mediaMetadata.artist?.toString().orEmpty(), it.mediaMetadata.artworkUri)
+        }
+    }
+
     fun clearError() { _error.value = null }
+
+    // ---- File d'attente
+
+    /** Joue juste après le morceau en cours (ou tout de suite si rien ne joue). */
+    fun playNextLocal(tracks: List<LocalTrack>) = insertNext(tracks.map(::localItem))
+    fun playNextOnline(tracks: List<Track>) = insertNext(tracks.map(::onlineItem))
+    fun addToQueueLocal(tracks: List<LocalTrack>) = append(tracks.map(::localItem))
+    fun addToQueueOnline(tracks: List<Track>) = append(tracks.map(::onlineItem))
+
+    private fun insertNext(items: List<MediaItem>) {
+        val c = controller ?: return
+        if (items.isEmpty()) return
+        if (c.mediaItemCount == 0) { setQueue(items, 0, false); return }
+        c.addMediaItems(c.currentMediaItemIndex + 1, items)
+    }
+
+    private fun append(items: List<MediaItem>) {
+        val c = controller ?: return
+        if (items.isEmpty()) return
+        if (c.mediaItemCount == 0) { setQueue(items, 0, false); return }
+        c.addMediaItems(items)
+    }
+
+    fun jumpTo(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) { it.seekToDefaultPosition(index); it.play() } } }
+    fun removeFromQueue(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) it.removeMediaItem(index) } }
+    fun moveInQueue(from: Int, to: Int) {
+        controller?.let { if (from in 0 until it.mediaItemCount && to in 0 until it.mediaItemCount) it.moveMediaItem(from, to) }
+    }
+
+    // ---- Minuterie de sommeil
+
+    fun setSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        val end = System.currentTimeMillis() + minutes * 60_000L
+        _sleep.value = SleepTimer.At(end)
+        sleepJob = scope.launch {
+            kotlinx.coroutines.delay(minutes * 60_000L)
+            controller?.pause()
+            _sleep.value = SleepTimer.Off
+        }
+    }
+
+    fun setSleepAtEndOfTrack() {
+        cancelSleepTimer()
+        _sleep.value = SleepTimer.EndOfTrack
+    }
+
+    fun cancelSleepTimer() {
+        sleepJob?.cancel()
+        sleepJob = null
+        _sleep.value = SleepTimer.Off
+    }
 
     // ---- Commandes ----
 

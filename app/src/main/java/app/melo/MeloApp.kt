@@ -63,7 +63,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         account = Account(this)
         player = PlayerConnection(this)
         updater = Updater(this)
-        playlists = LocalPlaylists(this)
+        playlists = LocalPlaylists(this, getString(R.string.favorites))
         lyrics = LyricsRepo(this)
 
         createChannels()

@@ -1,18 +1,18 @@
 <div align="center">
 
-# 🎵 Mélo
+# 🎵 MéloDyx
 
 **Écoute YouTube et YouTube Music sans pub, garde tes morceaux et réécoute-les hors ligne.**
 
-[![Dernière version](https://img.shields.io/github/v/release/TmzVQS/Melo?label=version&color=d6304f)](../../releases/latest)
+[![Dernière version](https://img.shields.io/github/v/release/TmzVQS/MeloDyx?label=version&color=d6304f)](../../releases/latest)
 ![Android 8+](https://img.shields.io/badge/Android-8%2B-3ddc84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)
 [![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
 
 <img src="docs/screenshots/1-bibliotheque.png" width="200" alt="Bibliothèque" />
-<img src="docs/screenshots/2-recherche.png" width="200" alt="Recherche" />
 <img src="docs/screenshots/4-lecteur.png" width="200" alt="Lecteur" />
 <img src="docs/screenshots/5-paroles.png" width="200" alt="Paroles synchronisées" />
+<img src="docs/screenshots/3-playlist.png" width="200" alt="Playlist" />
 
 </div>
 
@@ -25,18 +25,30 @@
 | 🔎 **Recherche** | Musique (YouTube Music) ou vidéos YouTube, suggestions, liens collés ou partagés depuis une autre appli. |
 | ▶️ **Écoute sans pub** | Avant de télécharger, en arrière-plan, sur l'écran verrouillé. |
 | ⬇️ **Téléchargement** | Opus (par défaut), M4A ou MP3, avec titre, artiste, album et pochette carrée intégrés. |
-| 📴 **Hors ligne** | Bibliothèque dans `Musique/Mélo`, visible des autres lecteurs et conservée si l'appli est désinstallée. |
-| 📚 **Playlists** | Une playlist téléchargée (YouTube, Apple Music, lien, liste de titres) est enregistrée dans la bibliothèque, sans doublon de fichiers. |
-| 🍎 **Import Apple Music** | Colle le lien d'une playlist partagée : Mélo retrouve chaque titre sur YouTube Music. |
+| 📴 **Hors ligne** | Bibliothèque dans `Musique/MéloDyx`, visible des autres lecteurs et conservée si l'appli est désinstallée. |
+| 📚 **Bibliothèque** | Morceaux, Albums, Artistes, Playlists ; tri par date d'ajout, titre ou artiste ; filtre. |
+| 🎶 **Playlists** | Crée-les, renomme-les, réordonne par glisser-déposer, ajoute ou retire des titres. Une playlist importée (YouTube, Apple Music, lien, liste) reste modifiable. |
+| ❤️ **Favoris** | Un cœur dans le lecteur et le menu de chaque morceau ; playlist « Favoris » automatique. |
+| ☑️ **Sélection multiple** | Appui long : sélectionne plusieurs morceaux pour les ajouter à une playlist, les lire ensuite ou les supprimer d'un coup. |
+| ⏭️ **File d'attente** | « Lire ensuite », « Ajouter à la file », file visible dans le lecteur : saut, retrait, réordonnancement. |
+| 🍎 **Import Apple Music** | Colle le lien d'une playlist partagée : MéloDyx retrouve chaque titre sur YouTube Music. |
 | ✅ **Pas de doublons** | Les titres déjà présents sont marqués ✓. « Télécharger les manquants » ne prend que ce qui manque. |
-| 🎤 **Paroles synchronisées** | La ligne en cours suit la musique. Les paroles sont récupérées au téléchargement et marchent hors ligne. |
-| 🔄 **Changement de format** | Le format de chaque morceau est affiché. Passer en MP3 (ou en Opus) ne télécharge que le nouveau ou remplace l'existant, à ton choix. |
-| 💾 **Stockage** | Espace utilisé (total et par format) et espace libre du téléphone. |
+| 🎤 **Paroles synchronisées** | La ligne en cours suit la musique, aussi hors ligne. |
+| 🌙 **Minuterie de sommeil** | 15, 30, 45, 60 min ou fin du morceau. |
+| 🎚️ **Égaliseur** | Celui du téléphone, attaché à MéloDyx. |
+| 🔄 **Changement de format** | Format affiché pour chaque morceau ; passage d'un format à l'autre sans doublon. |
+| 💾 **Stockage** | Espace utilisé (total et par format) et espace libre. |
 | 🌗 **Thème** | Automatique (comme le téléphone), clair ou sombre. |
-| 🆕 **Mises à jour intégrées** | Mélo prévient quand une nouvelle version sort et l'installe. |
+| 🆕 **Mises à jour intégrées** | MéloDyx prévient quand une nouvelle version sort et l'installe. |
 
 <div align="center">
-<img src="docs/screenshots/3-playlist.png" width="200" alt="Playlist" />
+<img src="docs/screenshots/2-recherche.png" width="200" alt="Recherche" />
+<img src="docs/screenshots/8-file.png" width="200" alt="File d'attente" />
+<img src="docs/screenshots/9-modifier.png" width="200" alt="Modifier une playlist" />
+<img src="docs/screenshots/10-albums-sombre.png" width="200" alt="Albums, thème sombre" />
+</div>
+
+<div align="center">
 <img src="docs/screenshots/7-playlists-sombre.png" width="200" alt="Playlists, thème sombre" />
 <img src="docs/screenshots/6-reglages.png" width="200" alt="Réglages" />
 </div>
@@ -44,12 +56,15 @@
 ## 📲 Installer
 
 1. Télécharge l'APK de la [dernière version](../../releases/latest) :
-   - `Melo-x.y.z-arm64-v8a.apk` pour la plupart des téléphones (depuis 2017 environ) ;
+   - `MeloDyx-x.y.z-arm64-v8a.apk` pour la plupart des téléphones (depuis 2017 environ) ;
    - `armeabi-v7a` pour les plus anciens.
 2. Ouvre-le sur le téléphone et autorise l'installation d'applis inconnues quand Android le demande.
 
-Ensuite, plus rien à faire : à l'ouverture, Mélo vérifie s'il existe une nouvelle version, la télécharge
-et propose de l'installer (Réglages › Mises à jour de Mélo).
+Ensuite, plus rien à faire : à l'ouverture, MéloDyx vérifie s'il existe une nouvelle version, la
+télécharge et propose de l'installer (Réglages › Mises à jour de MéloDyx).
+
+> Tu avais l'appli sous son ancien nom « Mélo » ? La mise à jour la renomme sans rien perdre : tes
+> morceaux passent de `Musique/Mélo` à `Musique/MéloDyx`, tes playlists et réglages sont conservés.
 
 ## 🎧 Quel format choisir ?
 
@@ -67,8 +82,8 @@ téléphone ». Réglages › Morceaux dans un autre format permet de les **pass
 
 - Aucune pub, aucun pistage, aucune télémétrie, aucun service Google requis.
 - L'appli se présente comme un navigateur ordinaire et n'envoie aucun identifiant.
-- **Pas de pub** : comme NewPipe, Mélo n'ouvre jamais le lecteur de YouTube. Il lit les données brutes
-  et ne garde que le flux audio ; les pubs ne sont jamais chargées.
+- **Pas de pub** : comme NewPipe, MéloDyx n'ouvre jamais le lecteur de YouTube. Il lit les données
+  brutes et ne garde que le flux audio ; les pubs ne sont jamais chargées.
 - **Compte YouTube facultatif**, seulement pour retrouver tes playlists. La session reste sur le téléphone.
 - **Apple Music** : seuls les *noms* des titres d'une playlist partagée sont lus ; aucun contenu protégé n'est touché.
 - **Paroles** : seuls le titre, l'artiste et la durée sont envoyés à [LRCLIB](https://lrclib.net) (désactivable).
@@ -95,7 +110,7 @@ keyPassword=…
 ### Publier une version
 
 ```sh
-scripts/release.sh 1.2.0 "Ce qui change"
+scripts/release.sh 1.1.2 "Ce qui change"
 ```
 
 Le script compile et signe localement (la clé ne quitte jamais la machine), met à jour la version,
@@ -111,8 +126,11 @@ désactivées).
 | Jetons anti-robot (poToken) | adapté de [NewPipe](https://github.com/TeamNewPipe/NewPipe) (`potoken/`) |
 | Téléchargement, extraction audio, tags | [yt-dlp](https://github.com/yt-dlp/yt-dlp) + FFmpeg + QuickJS via [youtubedl-android](https://github.com/yausername/youtubedl-android) |
 | Paroles | [LRCLIB](https://lrclib.net) |
+| Glisser-déposer | [Reorderable](https://github.com/Calvin-LL/Reorderable) |
 | Lecture | AndroidX Media3 (ExoPlayer + MediaSession) |
 | Interface | Jetpack Compose |
+
+L'identifiant technique de l'appli reste `app.melo` (le changer casserait les mises à jour).
 
 ## 📄 Licence
 

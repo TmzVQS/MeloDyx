@@ -35,6 +35,7 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     init {
+        scope.launch(Dispatchers.IO) { migrateLegacyFolder() }
         context.contentResolver.registerContentObserver(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             true,
@@ -52,6 +53,34 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
         }
     }
 
+    /**
+     * Déplace les morceaux de « Musique/Mélo » vers « Musique/MéloDyx » (même fichier,
+     * même identifiant : playlists et index restent valides). Ceux qu'Android refuse
+     * de déplacer (installation précédente) restent lus depuis l'ancien dossier.
+     */
+    private fun migrateLegacyFolder() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val resolver = context.contentResolver
+        val ids = mutableListOf<Long>()
+        runCatching {
+            resolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID),
+                "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?", arrayOf("$LEGACY_RELATIVE_DIR/%"), null,
+            )?.use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+        }
+        if (ids.isEmpty()) return
+        ids.forEach { id ->
+            runCatching {
+                resolver.update(
+                    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                    ContentValues().apply { put(MediaStore.Audio.Media.RELATIVE_PATH, "$RELATIVE_DIR/") },
+                    null, null,
+                )
+            }
+        }
+        refresh()
+    }
+
     private fun query(): List<LocalTrack> {
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
@@ -61,12 +90,17 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.TRACK,
         )
+        // Nouveau dossier + ancien (« Musique/Mélo ») : rien ne disparaît après le changement de nom
         val (selection, args) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?" to arrayOf("$RELATIVE_DIR/%")
+            "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?" to
+                arrayOf("$RELATIVE_DIR/%", "$LEGACY_RELATIVE_DIR/%")
         } else {
             @Suppress("DEPRECATION")
-            "${MediaStore.Audio.Media.DATA} LIKE ?" to arrayOf("%/$RELATIVE_DIR/%")
+            "${MediaStore.Audio.Media.DATA} LIKE ? OR ${MediaStore.Audio.Media.DATA} LIKE ?" to
+                arrayOf("%/$RELATIVE_DIR/%", "%/$LEGACY_RELATIVE_DIR/%")
         }
         val out = mutableListOf<LocalTrack>()
         context.contentResolver.query(
@@ -81,6 +115,8 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
             val iDate = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
             val iSize = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val iName = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val iAlbum = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val iTrack = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
             while (c.moveToNext()) {
                 val id = c.getLong(iId)
                 val artist = c.getString(iArtist)
@@ -93,6 +129,9 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
                     dateAdded = c.getLong(iDate),
                     sizeBytes = c.getLong(iSize),
                     displayName = c.getString(iName) ?: "",
+                    album = c.getString(iAlbum)?.takeIf { it != MediaStore.UNKNOWN_STRING && it != APP_DIR && it != LEGACY_DIR }?.let(::fixMojibake) ?: "",
+                    // TRACK peut valoir 1003 = disque 1, piste 3
+                    trackNumber = c.getInt(iTrack) % 1000,
                 )
             }
         }
@@ -155,8 +194,24 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
         refresh()
     }
 
+    /**
+     * Supprime plusieurs fichiers. Renvoie ceux qu'Android n'a pas laissé supprimer
+     * sans confirmation (fichiers d'une installation précédente) : l'appelant demande
+     * alors la confirmation système en une seule fois.
+     */
+    suspend fun deleteMany(tracks: List<LocalTrack>): List<LocalTrack> = withContext(Dispatchers.IO) {
+        val refused = tracks.filter { t ->
+            runCatching { context.contentResolver.delete(t.uri, null, null); false }.getOrElse { it is SecurityException }
+        }
+        refresh()
+        refused
+    }
+
     companion object {
-        const val APP_DIR = "Mélo"
+        const val APP_DIR = "MéloDyx"
+        /** Dossier de la version précédente (avant le changement de nom) : toujours lu. */
+        const val LEGACY_DIR = "Mélo"
+        val LEGACY_RELATIVE_DIR = "${Environment.DIRECTORY_MUSIC}/$LEGACY_DIR"
 
         /**
          * Forme unique d'une adresse MediaStore : Android renvoie « external_primary »

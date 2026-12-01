@@ -113,4 +113,5 @@ dependencies {
     implementation(libs.rxjava)
     implementation(libs.rxandroid)
     implementation(libs.coroutines.android)
+    implementation(libs.reorderable)
 }

@@ -201,6 +201,10 @@ class Downloads(
             // Remplacement : on ne supprime l'ancien fichier qu'une fois le nouveau bien enregistré
             var note: String? = null
             item.replaceUri?.takeIf { it != uri }?.let { old ->
+                // Les playlists qui pointaient vers l'ancien fichier suivent le nouveau
+                runCatching { android.content.ContentUris.parseId(old) }.getOrNull()?.let { oldId ->
+                    app.melo.MeloApp.instance.playlists.relink("${app.melo.data.PlaylistEntry.LOCAL_PREFIX}$oldId", track.id)
+                }
                 val deleted = runCatching { context.contentResolver.delete(old, null, null) > 0 }.getOrDefault(false)
                 if (!deleted) {
                     note = context.getString(R.string.replace_kept_old)

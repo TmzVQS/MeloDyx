@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Mélo</string>
+    <string name="app_name">MéloDyx</string>
 
     <!-- Onglets -->
     <string name="tab_library">Bibliothèque</string>
@@ -38,7 +38,6 @@
     <string name="search_empty_body">Essaie d\'autres mots, ou change entre Musique et Vidéos YouTube.</string>
     <string name="collection_summary">%1$d titres · %2$d déjà sur le téléphone</string>
     <string name="listen_no_ads">Écouter sans pub</string>
-    <string name="download_missing">%1$d manquants</string>
     <string name="all_on_phone">Tout est là</string>
 
     <!-- Playlists -->
@@ -51,7 +50,7 @@
     <string name="playlist_liked">Titres aimés</string>
     <string name="playlist_empty">Cette playlist est vide</string>
     <string name="section_import">Importer d\'Apple Music</string>
-    <string name="import_apple_body">Dans Apple Music : playlist › Partager › Copier le lien, puis colle-le ici. Mélo retrouve chaque titre sur YouTube Music.</string>
+    <string name="import_apple_body">Dans Apple Music : playlist › Partager › Copier le lien, puis colle-le ici. MéloDyx retrouve chaque titre sur YouTube Music.</string>
     <string name="import_apple_placeholder">Lien de playlist Apple Music</string>
     <string name="import_action">Importer</string>
     <string name="import_text_action">Liste de titres</string>
@@ -116,21 +115,21 @@
     <string name="engine_failed">Le moteur n\'a pas pu démarrer : %1$s</string>
     <string name="clear_cache">Vider le cache</string>
     <string name="set_about">À propos</string>
-    <string name="about_version">Mélo %1$s · logiciel libre (GPL-3.0)</string>
+    <string name="about_version">MéloDyx %1$s · logiciel libre (GPL-3.0)</string>
     <string name="about_privacy">Aucune pub, aucun pistage, aucun compte obligatoire. L\'appli ne s\'identifie jamais et ne collecte rien.</string>
     <string name="about_credits">Basé sur NewPipe Extractor, yt-dlp, FFmpeg, QuickJS et Media3. Le module poToken est adapté de NewPipe.</string>
 
-    <!-- Mises à jour de Mélo -->
-    <string name="set_app_update">Mises à jour de Mélo</string>
+    <!-- Mises à jour de MéloDyx -->
+    <string name="set_app_update">Mises à jour de MéloDyx</string>
     <string name="update_current">Version %1$s</string>
     <string name="update_check">Rechercher</string>
     <string name="update_install">Installer la %1$s</string>
     <string name="update_install_short">Installer</string>
     <string name="update_auto">Vérifier à l\'ouverture</string>
-    <string name="update_up_to_date">Mélo est à jour.</string>
+    <string name="update_up_to_date">MéloDyx est à jour.</string>
     <string name="update_error">Vérification impossible : %1$s</string>
     <string name="update_footer">Les nouvelles versions viennent des releases GitHub du projet. Android demande une confirmation avant d\'installer.</string>
-    <string name="update_banner">Mélo %1$s est disponible</string>
+    <string name="update_banner">MéloDyx %1$s est disponible</string>
 
     <!-- Playlists de la bibliothèque -->
     <string name="lib_playlists">Playlists · %1$d</string>
@@ -138,7 +137,6 @@
     <string name="lib_playlists_empty_body">Ouvre une playlist (Apple Music, YouTube ou un lien), puis « Télécharger les manquants » ou « Enregistrer la playlist ».</string>
     <string name="playlist_counts">%1$d titres · %2$d sur le téléphone</string>
     <string name="playlist_page_counts">%1$d titres · %2$d sur le téléphone · %3$s</string>
-    <string name="download_missing_long">Télécharger les %1$d manquants</string>
     <string name="not_on_phone">%1$s · pas encore téléchargé</string>
     <string name="delete_playlist">Supprimer la playlist (pas les morceaux)</string>
     <string name="save_playlist">Enregistrer</string>
@@ -155,10 +153,10 @@
     <!-- Stockage -->
     <string name="storage_summary">%1$d morceaux · %2$s · %3$s libres</string>
     <string name="set_storage">Stockage</string>
-    <string name="storage_used">Musique Mélo</string>
+    <string name="storage_used">Musique MéloDyx</string>
     <string name="storage_used_value">%1$s · %2$d morceaux</string>
     <string name="storage_free">Libre sur le téléphone</string>
-    <string name="storage_footer">Les morceaux sont dans le dossier Musique/Mélo du téléphone.</string>
+    <string name="storage_footer">Les morceaux sont dans le dossier Musique/MéloDyx du téléphone.</string>
 
     <!-- Formats -->
     <string name="set_other_formats">Morceaux dans un autre format</string>
@@ -191,7 +189,87 @@
         <item quantity="other">%1$d anciens fichiers à supprimer (remplacés)</item>
     </plurals>
     <string name="delete">Supprimer</string>
-    <string name="rematch_body">Mélo ne connaît pas l\'origine de ces morceaux (téléchargés avant une réinstallation ou une mise à jour). Il va les rechercher sur YouTube Music par titre et artiste, les re-télécharger en %1$s, puis supprimer les anciens fichiers. Une correspondance peut parfois tomber sur une autre version du titre.</string>
+    <string name="rematch_body">MéloDyx ne connaît pas l\'origine de ces morceaux (téléchargés avant une réinstallation ou une mise à jour). Il va les rechercher sur YouTube Music par titre et artiste, les re-télécharger en %1$s, puis supprimer les anciens fichiers. Une correspondance peut parfois tomber sur une autre version du titre.</string>
+
+    <!-- Bibliothèque : playlists, sélection, file d'attente -->
+    <string name="favorites">Favoris</string>
+    <string name="favorite">Ajouter aux favoris</string>
+    <string name="unfavorite">Retirer des favoris</string>
+    <string name="cd_favorite">Favori</string>
+    <string name="new_playlist">Nouvelle playlist</string>
+    <string name="add_to_playlist">Ajouter à une playlist…</string>
+    <string name="add_to_playlist_short">Ajouter à…</string>
+    <string name="already_in_playlist">Déjà dans « %1$s »</string>
+    <plurals name="added_to_playlist">
+        <item quantity="one">%1$d titre ajouté à « %2$s »</item>
+        <item quantity="other">%1$d titres ajoutés à « %2$s »</item>
+    </plurals>
+    <plurals name="n_titles">
+        <item quantity="one">%1$d titre</item>
+        <item quantity="other">%1$d titres</item>
+    </plurals>
+    <string name="n_on_phone">%1$d sur le téléphone</string>
+    <plurals name="n_selected">
+        <item quantity="one">%1$d sélectionné</item>
+        <item quantity="other">%1$d sélectionnés</item>
+    </plurals>
+    <string name="select_all">Tout</string>
+    <string name="select_none">Aucun</string>
+    <plurals name="delete_tracks_title">
+        <item quantity="one">Supprimer %1$d morceau du téléphone ?</item>
+        <item quantity="other">Supprimer %1$d morceaux du téléphone ?</item>
+    </plurals>
+    <string name="delete_tracks_body">Les fichiers sont effacés du dossier Musique/MéloDyx. Les playlists gardent les titres, qui pourront être re-téléchargés.</string>
+    <plurals name="delete_refused">
+        <item quantity="one">%1$d fichier n\'a pas pu être supprimé (il vient d\'une autre installation) : supprime-le depuis l\'appli Fichiers.</item>
+        <item quantity="other">%1$d fichiers n\'ont pas pu être supprimés (ils viennent d\'une autre installation) : supprime-les depuis l\'appli Fichiers.</item>
+    </plurals>
+    <string name="add_tracks">Ajouter des morceaux</string>
+    <string name="add">Ajouter</string>
+    <string name="add_n">Ajouter (%1$d)</string>
+    <string name="already_added">Déjà dans la playlist</string>
+    <string name="play_next">Lire ensuite</string>
+    <string name="add_to_queue">Ajouter à la file d\'attente</string>
+    <string name="lib_songs_short">Morceaux</string>
+    <string name="lib_albums_short">Albums</string>
+    <string name="lib_artists_short">Artistes</string>
+    <string name="lib_playlists_short">Playlists</string>
+    <string name="cd_sort">Trier</string>
+    <string name="sort_date">Ajoutés récemment</string>
+    <string name="sort_title">Titre (A → Z)</string>
+    <string name="sort_artist">Artiste</string>
+    <string name="long_press_hint">Appui long sur un morceau pour en sélectionner plusieurs.</string>
+    <string name="albums_empty_title">Aucun album</string>
+    <string name="albums_empty_body">Les morceaux téléchargés depuis YouTube Music sont rangés par album.</string>
+    <string name="remove_short">Retirer</string>
+    <string name="remove_from_playlist">Retirer de la playlist</string>
+    <string name="edit">Modifier</string>
+    <string name="done">OK</string>
+    <string name="edit_hint">Glisse ≡ pour changer l\'ordre, ⊖ pour retirer un titre (le fichier reste sur le téléphone).</string>
+    <string name="playlist_empty_hint">Cette playlist est vide. Ajoute des morceaux de ta bibliothèque, ou depuis la recherche (appui long sur un résultat).</string>
+    <string name="file_deleted">%1$s · fichier supprimé</string>
+    <string name="cd_reorder">Déplacer</string>
+    <string name="cd_queue">File d\'attente</string>
+    <string name="queue_title">À suivre</string>
+    <string name="queue_empty">La file d\'attente est vide.</string>
+    <string name="queue_remove">Retirer de la file</string>
+    <string name="cd_sleep_timer">Minuterie de sommeil</string>
+    <string name="sleep_minutes">Arrêter dans %1$d min</string>
+    <string name="sleep_end_of_track">À la fin du morceau</string>
+    <string name="sleep_end_short">fin du titre</string>
+    <string name="sleep_off">Désactiver la minuterie</string>
+    <string name="set_playback">Lecture</string>
+    <string name="equalizer">Égaliseur</string>
+    <string name="equalizer_none">Aucun égaliseur n\'est disponible sur ce téléphone.</string>
+
+    <plurals name="download_missing_long">
+        <item quantity="one">Télécharger le titre manquant</item>
+        <item quantity="other">Télécharger les %1$d manquants</item>
+    </plurals>
+    <plurals name="download_missing">
+        <item quantity="one">%1$d manquant</item>
+        <item quantity="other">%1$d manquants</item>
+    </plurals>
 
     <!-- Erreurs -->
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>

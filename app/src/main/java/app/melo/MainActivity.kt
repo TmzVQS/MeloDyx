@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
         val playError by vm.player.error.collectAsStateWithLifecycle()
         val dl by vm.downloads.items.collectAsStateWithLifecycle()
         val index by vm.downloaded.collectAsStateWithLifecycle()
+        val favs by vm.favoriteIds.collectAsStateWithLifecycle()
+        val libraryTracks by vm.library.tracks.collectAsStateWithLifecycle() // pour retrouver le morceau local en cours
 
         LaunchedEffect(jump) { if (jump) { tab = Tab.SEARCH; settings = false; jumpToSearch.value = false } }
 
@@ -192,6 +194,10 @@ class MainActivity : ComponentActivity() {
                     onDownload = { online?.let(vm::download) },
                     onClose = { openPlayer.value = false },
                     loadLyrics = vm::lyricsFor,
+                    favorite = vm.entryOfNowPlaying(n)?.let { e ->
+                        e.id in favs || (n.mediaId.startsWith("local:") && "${app.melo.data.PlaylistEntry.LOCAL_PREFIX}${n.mediaId.removePrefix("local:")}" in favs)
+                    } == true,
+                    onToggleFavorite = vm.entryOfNowPlaying(n)?.let { e -> { vm.toggleFavorite(e) } },
                 )
             }
         }

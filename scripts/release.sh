@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publie une nouvelle version de Mélo sur GitHub Releases.
+# Publie une nouvelle version de MéloDyx sur GitHub Releases.
 #
 #   scripts/release.sh 1.0.1 "Notes de version (facultatif)"
 #
@@ -39,14 +39,14 @@ OUT=app/build/outputs/apk/release
 mkdir -p release
 rm -f release/*.apk
 for abi in arm64-v8a armeabi-v7a x86_64; do
-  cp "$OUT/app-$abi-release.apk" "release/Melo-$VERSION-$abi.apk"
+  cp "$OUT/app-$abi-release.apk" "release/MeloDyx-$VERSION-$abi.apk"
 done
 
 if ! git diff --quiet gradle.properties; then
   git add gradle.properties
   git commit --quiet -m "Version $VERSION"
 fi
-git tag -a "v$VERSION" -m "Mélo $VERSION"
+git tag -a "v$VERSION" -m "MéloDyx $VERSION"
 
 # Dernière vérification avant de publier : seuls des e-mails noreply
 if git log --format='%ae%n%ce' | grep -vq '@users.noreply.github.com'; then
@@ -55,8 +55,8 @@ if git log --format='%ae%n%ce' | grep -vq '@users.noreply.github.com'; then
 fi
 
 git push --quiet origin HEAD "v$VERSION"
-gh release create "v$VERSION" release/Melo-"$VERSION"-*.apk \
-  --title "Mélo $VERSION" \
-  --notes "${NOTES:-Mélo $VERSION}"
+gh release create "v$VERSION" release/MeloDyx-"$VERSION"-*.apk \
+  --title "MéloDyx $VERSION" \
+  --notes "${NOTES:-MéloDyx $VERSION}"
 
 echo "Release v$VERSION publiée."
