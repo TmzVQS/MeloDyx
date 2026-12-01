@@ -97,6 +97,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Playlists synchronisées : nouveaux titres de la source (au plus toutes les 6 h)
         vm.syncDuePlaylists()
+        // Téléchargements restés en attente (appli fermée par Android) : ils reprennent
+        vm.downloads.resumePending()
+        app.melo.download.ImportQueue.resume(this)
     }
 
     override fun onNewIntent(intent: Intent) {

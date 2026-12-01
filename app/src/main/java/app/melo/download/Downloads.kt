@@ -50,8 +50,15 @@ class Downloads(
     val oldFilesToDelete: StateFlow<List<Uri>> = _oldFiles.asStateFlow()
     fun clearOldFiles() { _oldFiles.value = emptyList(); library.refresh() }
 
-    private val _items = MutableStateFlow<List<Item>>(emptyList())
+    /**
+     * File gardée sur le téléphone (en attente et échecs) : si Android ferme l'appli au
+     * milieu d'une longue liste, rien n'est perdu, et la suite reprend à la réouverture.
+     */
+    private val pendingFile = File(context.filesDir, "downloads_pending.json")
+    private val _items = MutableStateFlow(loadPending())
     val items: StateFlow<List<Item>> = _items.asStateFlow()
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var lastSaved: List<Pair<String, Status>>? = null
 
     /** Identifiants YouTube déjà téléchargés (pour l'icône ✓ dans la recherche). */
     private val indexPrefs = context.getSharedPreferences("melo_downloaded", Context.MODE_PRIVATE)
@@ -70,7 +77,9 @@ class Downloads(
             }
         }
         if (added) {
-            ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
+            savePendingIfChanged(_items.value)
+            // Refusé si l'appli est en arrière-plan sans service actif : la file est gardée et reprendra à l'ouverture
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
         }
     }
 
@@ -89,7 +98,70 @@ class Downloads(
         _items.value.firstOrNull { it.track.id == id }?.let { enqueue(it.track, it.replaceUri, it.format) }
     }
 
-    fun clearFinished() = _items.update { list -> list.filter { it.isActive } }
+    /** Retire de la liste les téléchargements réussis et annulés ; les échecs restent (pour réessayer). */
+    fun clearFinished() {
+        _items.update { list -> list.filter { it.isActive || it.status == Status.FAILED } }
+        savePendingIfChanged(_items.value)
+    }
+
+    /** Retire tout ce qui n'est pas en cours, échecs compris. */
+    fun clearAllInactive() {
+        _items.update { list -> list.filter { it.isActive } }
+        savePendingIfChanged(_items.value)
+    }
+
+    /** Relance tous les téléchargements qui ont échoué. */
+    fun retryAllFailed() {
+        _items.value.filter { it.status == Status.FAILED }.forEach { enqueue(it.track, it.replaceUri, it.format) }
+    }
+
+    /** Reprend la file restée en attente (appli fermée par Android) : appelé quand l'appli est ouverte. */
+    fun resumePending() {
+        if (_items.value.any { it.status == Status.QUEUED }) {
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
+        }
+    }
+
+    // ---------------------------------------------------------------- File gardée
+
+    private fun loadPending(): List<Item> = runCatching {
+        val arr = org.json.JSONArray(pendingFile.readText())
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val track = Track(
+                o.getString("id"), o.getString("url"), o.optString("title"), o.optString("artist"),
+                o.optLong("dur"), o.optString("thumb").ifBlank { null },
+            )
+            val format = runCatching { AudioFormat.valueOf(o.optString("format")) }.getOrDefault(prefs.format.value)
+            val failed = o.optBoolean("failed")
+            Item(track, if (failed) Status.FAILED else Status.QUEUED, format,
+                o.optString("replace").ifBlank { null }?.toUri(), error = o.optString("error").ifBlank { null })
+        }.distinctBy { it.track.id }
+    }.getOrDefault(emptyList())
+
+    /** Enregistre la file quand la liste des titres ou leur état change (pas à chaque % de progression). */
+    private fun savePendingIfChanged(list: List<Item>) {
+        val pending = list.filter { it.isActive || it.status == Status.FAILED }
+        val signature = pending.map { it.track.id to (if (it.status == Status.FAILED) Status.FAILED else Status.QUEUED) }
+        if (signature == lastSaved) return
+        lastSaved = signature
+        writer.execute {
+            runCatching {
+                val arr = org.json.JSONArray()
+                pending.forEach { it2 ->
+                    arr.put(org.json.JSONObject().apply {
+                        put("id", it2.track.id); put("url", it2.track.url); put("title", it2.track.title)
+                        put("artist", it2.track.artist); put("dur", it2.track.durationSec); put("thumb", it2.track.thumbnailUrl ?: "")
+                        put("format", it2.format.name); put("replace", it2.replaceUri?.toString() ?: "")
+                        put("failed", it2.status == Status.FAILED); put("error", it2.error ?: "")
+                    })
+                }
+                val tmp = File(pendingFile.parentFile, "downloads_pending.json.tmp")
+                tmp.writeText(arr.toString())
+                if (!tmp.renameTo(pendingFile)) { pendingFile.delete(); tmp.renameTo(pendingFile) }
+            }
+        }
+    }
 
     init {
         // Anciennes entrées enregistrées avec « external_primary » : remises dans la forme unique
@@ -256,7 +328,11 @@ class Downloads(
             raw.contains("Sign in to confirm", true) || raw.contains("not a bot", true) ->
                 context.getString(R.string.err_bot)
             raw.contains("Unable to resolve host", true) || raw.contains("Network is unreachable", true) ||
-                raw.contains("Failed to resolve", true) -> context.getString(R.string.err_network)
+                raw.contains("Failed to resolve", true) || raw.contains("getaddrinfo", true) ||
+                raw.contains("Unable to download API page", true) || raw.contains("Unable to download webpage", true) ||
+                raw.contains("timed out", true) || raw.contains("Connection refused", true) ||
+                raw.contains("Connection reset", true) || raw.contains("No address associated", true) ||
+                !isOnline() -> context.getString(R.string.err_network)
             raw.contains("Video unavailable", true) || raw.contains("Private video", true) ->
                 context.getString(R.string.err_unavailable)
             raw.contains("age", true) && raw.contains("confirm", true) -> context.getString(R.string.err_age)
@@ -268,10 +344,17 @@ class Downloads(
         }
     }
 
+    private fun isOnline(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
+
     private fun setStatus(id: String, status: Status) = update(id) { it.copy(status = status) }
 
-    private fun update(id: String, f: (Item) -> Item) =
+    private fun update(id: String, f: (Item) -> Item) {
         _items.update { list -> list.map { if (it.track.id == id) f(it) else it } }
+        savePendingIfChanged(_items.value)
+    }
 
     private companion object {
         val CONVERT_MARKERS = listOf("[ExtractAudio]", "[Metadata]", "[EmbedThumbnail]", "[ThumbnailsConvertor]")

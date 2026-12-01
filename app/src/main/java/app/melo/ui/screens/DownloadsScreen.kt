@@ -1,5 +1,6 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -47,11 +49,38 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
         androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
     ) { r -> if (r.resultCode == android.app.Activity.RESULT_OK) vm.downloads.clearOldFiles() }
 
+    val failed = list.count { it.status == Status.FAILED }
+    // Terminés ou annulés : ce que « Effacer » retire sans risque
+    val finished = list.count { it.status == Status.DONE || it.status == Status.CANCELED }
+    var askClear by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (askClear) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askClear = false },
+            title = { Text(stringResource(R.string.clear_title)) },
+            text = { Text(context.resources.getQuantityString(R.plurals.clear_failed_question, failed, failed)) },
+            confirmButton = {
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                    // Rien d'autre à effacer que les échecs : seul le choix utile est proposé
+                    if (finished > 0) TextButton(onClick = { askClear = false; vm.downloads.clearFinished() }) {
+                        Text(stringResource(R.string.clear_keep_failed), color = c.accent)
+                    }
+                    TextButton(onClick = { askClear = false; vm.downloads.clearAllInactive() }) {
+                        Text(stringResource(R.string.clear_all_with_failed), color = c.accent)
+                    }
+                    TextButton(onClick = { askClear = false }) { Text(stringResource(R.string.cancel)) }
+                }
+            },
+        )
+    }
+
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item {
             LargeTitle(stringResource(R.string.tab_downloads)) {
-                if (list.any { !it.isActive }) {
-                    TextButton(onClick = vm.downloads::clearFinished) { Text(stringResource(R.string.clear_finished), color = c.accent) }
+                if (finished > 0 || failed > 0) {
+                    // S'il y a des échecs, on demande : les garder (pour réessayer) ou tout effacer
+                    TextButton(onClick = { if (failed > 0) askClear = true else vm.downloads.clearFinished() }) {
+                        Text(stringResource(R.string.clear_finished), color = c.accent)
+                    }
                 }
             }
             if (engine is Engine.State.Initializing) {
@@ -76,6 +105,22 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                         val sender = android.provider.MediaStore.createDeleteRequest(context.contentResolver, oldFiles).intentSender
                         deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
                     }) { Text(stringResource(R.string.delete), color = c.accent) }
+                }
+            }
+        }
+        if (failed > 0) {
+            item {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
+                        .then(Modifier.background(c.surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text(context.resources.getQuantityString(R.plurals.failed_count, failed, failed), color = c.text, fontSize = 15.sp,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = vm.downloads::retryAllFailed) {
+                        Text(stringResource(R.string.retry_all), color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    }
                 }
             }
         }

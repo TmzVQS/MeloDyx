@@ -98,6 +98,15 @@
                 android:resource="@xml/widget_player_info" />
         </receiver>
 
+        <!-- Après une mise à jour : reprise des téléchargements et imports en cours -->
+        <receiver
+            android:name=".update.ResumeAfterUpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".update.InstallReceiver"
             android:exported="false" />

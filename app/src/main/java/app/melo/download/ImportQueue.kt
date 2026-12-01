@@ -90,14 +90,75 @@ object ImportQueue {
         if (_state.value !is State.Running) resetBatch()
         queue.addAll(requests)
         batchCount += requests.size
-        ContextCompat.startForegroundService(context, Intent(context, ImportService::class.java))
+        save(context)
+        runCatching { ContextCompat.startForegroundService(context, Intent(context, ImportService::class.java)) }
+    }
+
+    // ---------------------------------------------------------------- File gardée (mise à jour, appli fermée)
+
+    private fun file(context: Context) = java.io.File(context.filesDir, "import_queue.json")
+
+    /** Recharge les imports pas encore terminés (après une mise à jour ou une fermeture par Android). */
+    @Synchronized
+    fun restore(context: Context) {
+        if (queue.isNotEmpty()) return
+        val restored = runCatching {
+            val arr = org.json.JSONArray(file(context).readText())
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val songs = o.optJSONArray("songs") ?: return@mapNotNull null
+                Request(
+                    name = o.optString("name"),
+                    sourceKey = o.optString("source"),
+                    songs = (0 until songs.length()).mapNotNull { j ->
+                        songs.optJSONObject(j)?.let { SongRef(it.optString("t"), it.optString("a")) }
+                    },
+                    folder = o.optString("folder").ifBlank { null },
+                    download = o.optBoolean("download"),
+                )
+            }
+        }.getOrDefault(emptyList())
+        queue.addAll(restored)
+        batchCount = restored.size
+    }
+
+    /** Il reste des imports à faire : on relance le service. */
+    fun resume(context: Context) {
+        if (hasPending()) runCatching { ContextCompat.startForegroundService(context, Intent(context, ImportService::class.java)) }
+    }
+
+    @Synchronized
+    fun hasPending(): Boolean = queue.isNotEmpty()
+
+    @Synchronized
+    private fun save(context: Context) {
+        val arr = org.json.JSONArray()
+        queue.forEach { r ->
+            arr.put(org.json.JSONObject().apply {
+                put("name", r.name); put("source", r.sourceKey); put("folder", r.folder ?: ""); put("download", r.download)
+                put("songs", org.json.JSONArray().apply { r.songs.forEach { put(org.json.JSONObject().put("t", it.title).put("a", it.artist)) } })
+            })
+        }
+        runCatching {
+            val f = file(context)
+            val tmp = java.io.File(f.parentFile, "import_queue.json.tmp")
+            tmp.writeText(arr.toString())
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
     }
 
     /** Ferme le résumé affiché dans l'appli. */
     fun dismiss() { if (_state.value is State.Finished) _state.value = State.Idle }
 
+    /** Prochain import (il reste dans la file tant qu'il n'est pas terminé, pour survivre à une coupure). */
     @Synchronized
-    internal fun next(): Request? = queue.removeFirstOrNull()
+    internal fun next(): Request? = queue.firstOrNull()
+
+    @Synchronized
+    internal fun done(context: Context, r: Request) {
+        queue.remove(r)
+        save(context)
+    }
 
     private fun resetBatch() {
         batchCount = 0; batchIndex = 0; batchPlaylists = 0; batchTracks = 0; batchDownloading = 0
@@ -178,6 +239,7 @@ class ImportService : Service() {
                 if (stopSelfResult(lastStartId)) break else continue
             }
             runCatching { ImportQueue.process(app, next) }
+            ImportQueue.done(this, next)
             processed++
         }
         notifier.cancel()

@@ -104,8 +104,10 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         }
 
         createChannels()
+        // Imports pas terminés (mise à jour de l'appli, fermeture par Android) : ils reprendront
+        app.melo.download.ImportQueue.restore(this)
 
-        // Restes d'un téléchargement interrompu (la file repart vide à chaque lancement)
+        // Restes d'un téléchargement interrompu (la file, elle, est gardée et reprend à l'ouverture)
         scope.launch(Dispatchers.IO) {
             java.io.File(cacheDir, "dl").deleteRecursively()
             java.io.File(cacheDir, "update").deleteRecursively()

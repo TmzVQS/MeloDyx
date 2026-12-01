@@ -66,6 +66,18 @@
 
     <!-- Téléchargements -->
     <string name="clear_finished">Effacer</string>
+    <string name="clear_title">Effacer la liste ?</string>
+    <plurals name="clear_failed_question">
+        <item quantity="one">%1$d téléchargement a échoué. Le garder dans la liste pour pouvoir le réessayer ? (Les morceaux déjà téléchargés ne sont jamais touchés.)</item>
+        <item quantity="other">%1$d téléchargements ont échoué. Les garder dans la liste pour pouvoir les réessayer ? (Les morceaux déjà téléchargés ne sont jamais touchés.)</item>
+    </plurals>
+    <string name="clear_keep_failed">Effacer les terminés, garder les échecs</string>
+    <string name="clear_all_with_failed">Tout effacer, échecs compris</string>
+    <plurals name="failed_count">
+        <item quantity="one">%1$d téléchargement a échoué</item>
+        <item quantity="other">%1$d téléchargements ont échoué</item>
+    </plurals>
+    <string name="retry_all">Tout réessayer</string>
     <string name="downloads_empty_title">Aucun téléchargement</string>
     <string name="downloads_empty_body">Touche la flèche à côté d\'un titre pour l\'enregistrer sur le téléphone.</string>
     <string name="status_queued">En attente</string>
@@ -129,6 +141,7 @@
     <string name="update_up_to_date">MéloDyx est à jour.</string>
     <string name="update_error">Vérification impossible : %1$s</string>
     <string name="update_footer">Les nouvelles versions viennent des releases GitHub du projet. Android demande une confirmation avant d\'installer.</string>
+    <string name="update_resume_note">Les téléchargements et imports en cours sont gardés : ils reprendront tout seuls juste après la mise à jour.</string>
     <string name="update_banner">MéloDyx %1$s est disponible</string>
 
     <!-- Playlists de la bibliothèque -->

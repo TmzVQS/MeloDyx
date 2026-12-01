@@ -909,6 +909,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun checkAppUpdate() { viewModelScope.launch { app.updater.check() } }
 
     fun installAppUpdate(release: Updater.Release) {
+        // Rassure : rien n'est perdu, tout reprend après l'installation
+        val pending = downloads.items.value.count { it.isActive }
+        if (pending > 0 || ImportQueue.hasPending()) {
+            android.widget.Toast.makeText(app, str(R.string.update_resume_note), android.widget.Toast.LENGTH_LONG).show()
+        }
         app.scope.launch { app.updater.downloadAndInstall(release) }
     }
 
