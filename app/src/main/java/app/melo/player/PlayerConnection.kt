@@ -16,6 +16,7 @@ import app.melo.data.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Adresse interne d'un morceau en ligne, résolue par le lecteur. */
@@ -90,6 +91,8 @@ class PlayerConnection(private val context: Context) {
      */
     private var listenedMs = 0L
     private var listenCounted = false
+    /** Change à chaque nouveau titre (y compris un titre répété). */
+    private val transitions = MutableStateFlow(0)
     private var listenedId: String? = null
     var onListened: ((NowPlaying) -> Unit)? = null
 
@@ -108,6 +111,7 @@ class PlayerConnection(private val context: Context) {
             // Nouvelle lecture (y compris le même titre répété) : le compteur repart
             listenedMs = 0L
             listenCounted = false
+            transitions.value++
             listenedId = mediaItem?.mediaId
             // « Fin du morceau » : on s'arrête dès que le suivant démarre tout seul
             if (_sleep.value == SleepTimer.EndOfTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -153,16 +157,27 @@ class PlayerConnection(private val context: Context) {
         }
     }
 
+    /**
+     * Compte une écoute après 30 s réellement écoutées. Pour la batterie, rien ne tourne
+     * quand la musique est en pause, ni une fois l'écoute comptée (jusqu'au titre suivant).
+     */
     private fun startListenTracker() {
         scope.launch {
             while (true) {
-                kotlinx.coroutines.delay(1000)
-                val c = controller ?: continue
-                if (!c.isPlaying) continue
-                val id = c.currentMediaItem?.mediaId ?: continue
+                if (!_isPlaying.value) _isPlaying.first { it }
+                val c = controller
+                val id = c?.currentMediaItem?.mediaId
+                if (c == null || id == null) { kotlinx.coroutines.delay(1000); continue }
                 if (id != listenedId) { listenedId = id; listenedMs = 0L; listenCounted = false }
+                if (listenCounted) {
+                    // Déjà compté : on attend simplement le prochain titre (ou sa répétition)
+                    val seen = transitions.value
+                    transitions.first { it != seen }
+                    continue
+                }
+                kotlinx.coroutines.delay(1000)
+                if (!c.isPlaying || c.currentMediaItem?.mediaId != id) continue
                 listenedMs += (1000 * c.playbackParameters.speed).toLong()
-                if (listenCounted) continue
                 val dur = c.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
                 if (listenedMs >= minOf(LISTEN_THRESHOLD_MS, dur / 2)) {
                     listenCounted = true

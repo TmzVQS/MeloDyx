@@ -175,6 +175,9 @@ object ImportQueue {
         val tracks = matches.mapNotNull { it.track }.distinctBy { it.id }
         batchNotFound += matches.filter { it.track == null }
             .map { m -> listOf(m.ref.artist, m.ref.title).filter { it.isNotBlank() }.joinToString(" - ") }
+        // Gardés dans « Titres introuvables », pour les chercher soi-même plus tard
+        app.notFound.record(r.sourceKey, r.name, matches.filter { it.track == null }.map { it.ref },
+            matches.filter { it.track != null }.map { it.ref })
         if (tracks.isEmpty()) return
         val saved = app.playlists.saveImported(r.name, r.sourceKey, tracks, autoDownload = r.download)
         if (r.folder != null && saved.folder == null) app.playlists.setFolder(saved.id, r.folder)
@@ -251,7 +254,7 @@ class ImportService : Service() {
             val text = buildString {
                 append(resources.getQuantityString(R.plurals.apple_done_playlists, f.playlists, f.playlists))
                 append(" · ").append(resources.getQuantityString(R.plurals.n_titles, f.tracks, f.tracks))
-                if (f.notFound.isNotEmpty()) append(" · ").append(getString(R.string.import_notif_not_found, f.notFound.size))
+                if (f.notFound.isNotEmpty()) append(" · ").append(resources.getQuantityString(R.plurals.missing_card_title, f.notFound.size, f.notFound.size))
                 if (f.downloading > 0) append(" · ").append(resources.getQuantityString(R.plurals.apple_done_downloading, f.downloading, f.downloading))
             }
             notify(DONE_ID, NotificationCompat.Builder(this, MeloApp.CHANNEL_DOWNLOADS)

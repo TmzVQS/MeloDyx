@@ -225,7 +225,7 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                 LargeTitle(stringResource(R.string.tab_library)) { AvatarButton(onOpenSettings, stringResource(R.string.cd_settings)) }
                 if (all.isNotEmpty()) {
                     Text(
-                        stringResource(R.string.storage_summary, storage.tracks, Formatter.formatShortFileSize(context, storage.bytes),
+                        context.resources.getQuantityString(R.plurals.storage_summary_p, storage.tracks, storage.tracks, Formatter.formatShortFileSize(context, storage.bytes),
                             Formatter.formatShortFileSize(context, storage.freeBytes)),
                         color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp),
                     )

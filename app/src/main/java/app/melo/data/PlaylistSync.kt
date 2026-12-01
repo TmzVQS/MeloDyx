@@ -82,7 +82,10 @@ object PlaylistSync {
             val fresh = source.songs.filter { s ->
                 PlaylistImport.norm(s.title) + "|" + PlaylistImport.norm(s.artist) !in known && PlaylistImport.norm(s.title) !in knownTitles
             }
-            PlaylistImport.match(fresh) { }.mapNotNull { it.track }
+            val matches = PlaylistImport.match(fresh) { }
+            app.notFound.record(key, p.name, matches.filter { it.track == null }.map { it.ref },
+                matches.filter { it.track != null }.map { it.ref })
+            matches.mapNotNull { it.track }
         }
         else -> {
             var r = YouTubeRepo.search(key, SearchMode.MUSIC)

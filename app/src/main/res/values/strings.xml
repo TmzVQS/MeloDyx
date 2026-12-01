@@ -15,7 +15,6 @@
     <string name="retry">Réessayer</string>
     <string name="play">Lecture</string>
     <string name="shuffle">Aléatoire</string>
-    <string name="n_tracks">%1$d titres</string>
 
     <!-- Bibliothèque -->
     <string name="library_empty_title">Rien ici pour l\'instant</string>
@@ -36,7 +35,7 @@
     <string name="search_error_title">Recherche impossible</string>
     <string name="search_empty_title">Aucun résultat</string>
     <string name="search_empty_body">Essaie d\'autres mots, ou change entre Musique et Vidéos YouTube.</string>
-    <string name="collection_summary">%1$d titres · %2$d déjà sur le téléphone</string>
+    <string name="n_on_phone_already">%1$d déjà sur le téléphone</string>
     <string name="listen_no_ads">Écouter sans pub</string>
     <string name="all_on_phone">Tout est là</string>
 
@@ -62,7 +61,6 @@
     <string name="import_text_placeholder">Daft Punk - One More Time</string>
     <string name="import_apple_title">Playlist importée</string>
     <string name="import_matching">Recherche des titres… %1$d / %2$d</string>
-    <string name="import_not_found">%1$d titres introuvables sur YouTube Music</string>
 
     <!-- Téléchargements -->
     <string name="clear_finished">Effacer</string>
@@ -148,8 +146,6 @@
     <string name="lib_playlists">Playlists · %1$d</string>
     <string name="lib_playlists_empty_title">Aucune playlist</string>
     <string name="lib_playlists_empty_body">Ouvre une playlist (Apple Music, YouTube ou un lien), puis « Télécharger les manquants » ou « Enregistrer la playlist ».</string>
-    <string name="playlist_counts">%1$d titres · %2$d sur le téléphone</string>
-    <string name="playlist_page_counts">%1$d titres · %2$d sur le téléphone · %3$s</string>
     <string name="not_on_phone">%1$s · pas encore téléchargé</string>
     <string name="delete_playlist">Mettre la playlist à la corbeille</string>
     <string name="save_playlist">Enregistrer</string>
@@ -164,10 +160,16 @@
     <string name="lyrics_footer">Fournies par LRCLIB, une base libre. Seuls le titre, l\'artiste et la durée sont envoyés ; les paroles sont gardées sur le téléphone pour l\'écoute hors ligne.</string>
 
     <!-- Stockage -->
-    <string name="storage_summary">%1$d morceaux · %2$s · %3$s libres</string>
+    <plurals name="storage_summary_p">
+        <item quantity="one">%1$d morceau · %2$s · %3$s libres</item>
+        <item quantity="other">%1$d morceaux · %2$s · %3$s libres</item>
+    </plurals>
     <string name="set_storage">Stockage</string>
     <string name="storage_used">Musique MéloDyx</string>
-    <string name="storage_used_value">%1$s · %2$d morceaux</string>
+    <plurals name="storage_used_value_p">
+        <item quantity="one">%1$s · %2$d morceau</item>
+        <item quantity="other">%1$s · %2$d morceaux</item>
+    </plurals>
     <string name="storage_free">Libre sur le téléphone</string>
     <string name="storage_footer">Les morceaux sont dans le dossier Musique/MéloDyx du téléphone.</string>
 
@@ -399,7 +401,7 @@
     <string name="backup_footer">Playlists, dossiers, favoris, historique, réglages, infos corrigées et pochettes, dans un fichier à garder où tu veux. Les morceaux eux-mêmes restent dans Musique/MéloDyx : copie ce dossier sur le nouveau téléphone, puis restaure.</string>
     <string name="backup_done">Sauvegarde enregistrée.</string>
     <string name="backup_failed">Sauvegarde impossible.</string>
-    <string name="restore_done">Restauré : %1$d playlists, %2$d favoris, %3$d titres d\'historique, %4$d morceaux reliés à YouTube.</string>
+    <string name="restore_done">Sauvegarde restaurée. Playlists : %1$d · favoris : %2$d · historique : %3$d · morceaux reliés à YouTube : %4$d</string>
     <string name="restore_invalid">Ce fichier n\'est pas une sauvegarde MéloDyx.</string>
     <string name="restore_failed">Restauration impossible.</string>
     <string name="restore_confirm_title">Restaurer cette sauvegarde ?</string>
@@ -585,6 +587,34 @@
         <item quantity="other">%1$d titres remis dans la playlist</item>
     </plurals>
     <string name="restored_none">Les titres retirés reviendront au prochain import de cette playlist.</string>
+
+    <!-- Titres introuvables -->
+    <plurals name="missing_card_title">
+        <item quantity="one">%1$d titre introuvable</item>
+        <item quantity="other">%1$d titres introuvables</item>
+    </plurals>
+    <string name="missing_card_sub">Pas trouvés automatiquement : touche pour les chercher toi-même</string>
+    <string name="missing_title">Titres introuvables</string>
+    <string name="missing_hint">Ces titres n\'ont pas été retrouvés automatiquement sur YouTube Music (nom un peu différent, titre absent…). Touche « Chercher » : tu peux changer la recherche, essayer « Vidéos YouTube », écouter un résultat, puis le choisir. Il sera ajouté à sa playlist et téléchargé.</string>
+    <string name="missing_none_title">Aucun titre introuvable</string>
+    <string name="missing_none_body">Tout a été retrouvé. Les titres manquants d\'un prochain import apparaîtront ici.</string>
+    <plurals name="missing_group">
+        <item quantity="one">%1$s (%2$d)</item>
+        <item quantity="other">%1$s (%2$d)</item>
+    </plurals>
+    <string name="missing_search">Chercher</string>
+    <string name="missing_copy">Copier le nom</string>
+    <string name="missing_copied">Nom copié : tu peux le coller dans une autre appli.</string>
+    <string name="missing_dismiss">Retirer de la liste</string>
+    <string name="missing_clear">Tout effacer</string>
+    <string name="missing_clear_title">Effacer la liste des titres introuvables ?</string>
+    <string name="missing_clear_body">Seule la liste est effacée : tes playlists et tes morceaux ne sont pas touchés.</string>
+    <string name="missing_search_hint">Modifie la recherche si besoin (sans « Remastered », autre orthographe…), écoute avec ▶, puis « Choisir ».</string>
+    <string name="missing_search_empty">Essaie avec moins de mots, ou bascule sur « Vidéos YouTube ».</string>
+    <string name="missing_preview">Écouter un extrait</string>
+    <string name="missing_choose">Choisir</string>
+    <string name="missing_added_to">Ajouté à « %1$s » et en cours de téléchargement.</string>
+    <string name="missing_downloading">Titre en cours de téléchargement.</string>
 
     <!-- Erreurs -->
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>

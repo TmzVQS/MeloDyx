@@ -302,6 +302,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val matches: List<Match> = ImportQueue.keepAlive(app, str(R.string.import_notif_matching)) {
             PlaylistImport.match(songs) { done -> into.value = ListState.Loading(done, songs.size) }
         }
+        app.notFound.record(sourceKey, title, matches.filter { it.track == null }.map { it.ref },
+            matches.filter { it.track != null }.map { it.ref })
         into.value = ListState.Ready(
             title = title,
             tracks = matches.mapNotNull { it.track }.distinctBy { it.id },
@@ -535,6 +537,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         playlistsStore.delete(id)
         if ("pl:$id" in prefs.pins.value) prefs.togglePin("pl:$id")
     }
+
+    // ---- Titres introuvables
+
+    val notFound = app.notFound.items
+
+    /** Recherche simple (pour retrouver soi-même un titre introuvable). */
+    suspend fun searchTracks(query: String, mode: SearchMode): Remote<List<Track>> =
+        remote { YouTubeRepo.search(query, mode).tracks }
+
+    /**
+     * Titre introuvable retrouvé à la main : ajouté à sa playlist (si elle existe),
+     * téléchargé, et retiré de la liste. Renvoie le message à afficher.
+     */
+    fun resolveMissing(m: app.melo.data.MissingTrack, t: Track): String {
+        val playlist = m.sourceKey?.let { key -> playlistsStore.all.value.firstOrNull { it.sourceKey == key } }
+        if (playlist != null) addToPlaylist(playlist.id, listOf(entryOf(t)))
+        // Import affiché mais pas encore enregistré : le titre choisi y est ajouté (et le sera à l'enregistrement)
+        listOf(_detail, _search).forEach { flow ->
+            (flow.value as? ListState.Ready)?.takeIf { m.sourceKey != null && it.sourceKey == m.sourceKey }?.let { st ->
+                flow.value = st.copy(tracks = (st.tracks + t).distinctBy { it.id }, notFound = st.notFound.filter { it != m.label })
+            }
+        }
+        if (!downloaded.value.contains(t)) download(t)
+        app.notFound.remove(m.key)
+        return if (playlist != null) str(R.string.missing_added_to, playlist.name) else str(R.string.missing_downloading)
+    }
+
+    fun dismissMissing(key: String) = app.notFound.remove(key)
+    fun clearMissing(sourceKey: String?, all: Boolean) = app.notFound.clear(sourceKey, all)
 
     // ---- Corbeille
 

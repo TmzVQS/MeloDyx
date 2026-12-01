@@ -39,6 +39,7 @@
 | ☑️ **Sélection multiple** | Appui long : sélectionne plusieurs morceaux pour les ajouter à une playlist, les lire ensuite ou les supprimer d'un coup. |
 | ⏭️ **File d'attente** | « Lire ensuite », « Ajouter à la file », file visible dans le lecteur : saut, retrait, réordonnancement. |
 | 🍎 **Import Apple Music** | « Choisir mes playlists Apple Music » : connexion sur la page d'Apple, coche plusieurs playlists d'un coup (même privées), MéloDyx les retrouve sur YouTube Music et les télécharge, puis te déconnecte. Ou colle simplement le lien d'une playlist partagée. |
+| 🔍 **Titres introuvables** | Les titres qu'un import n'a pas retrouvés sont gardés dans une liste (onglet Playlists et page de la playlist) : « Chercher » permet d'essayer une autre recherche, d'écouter, puis de choisir le bon titre, ajouté à sa playlist et téléchargé. |
 | ✅ **Pas de doublons** | Les titres déjà présents sont marqués ✓. « Télécharger les manquants » ne prend que ce qui manque. |
 | 🎤 **Paroles synchronisées** | La ligne en cours suit la musique, aussi hors ligne ; plein écran (karaoké), toucher une ligne pour y aller. |
 | 🕘 **Historique** | Compteur d'écoutes, gardé uniquement sur le téléphone. |
@@ -161,7 +162,7 @@ keyPassword=…
 ### Publier une version
 
 ```sh
-scripts/release.sh 1.1.7 "Ce qui change"
+scripts/release.sh 1.1.9 "Ce qui change"
 ```
 
 Le script compile et signe localement (la clé ne quitte jamais la machine), met à jour la version,

@@ -117,17 +117,15 @@ object PlaylistImport {
         val handler = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
         val items = SearchInfo.getInfo(yt, handler).relatedItems.filterIsInstance<StreamInfoItem>().take(5)
         if (items.isEmpty()) return null
-        // On préfère un résultat dont le titre ET l'artiste correspondent.
+        // On préfère un résultat dont le titre ET l'artiste correspondent. Un résultat dont le
+        // titre ne ressemble pas à celui cherché est refusé : mieux vaut « introuvable »
+        // qu'un morceau qui n'a rien à voir.
         val nt = norm(ref.title)
         val na = norm(ref.artist)
-        val best = items.maxByOrNull { s ->
-            var score = 0
-            val st = norm(s.name)
-            val sa = norm(s.uploaderName ?: "")
-            if (st == nt) score += 4 else if (st.contains(nt) || nt.contains(st)) score += 2
-            if (na.isNotEmpty() && (sa.contains(na) || na.contains(sa))) score += 3
-            score
-        } ?: return null
+        val best = items.map { s -> s to score(nt, na, norm(s.name), norm(s.uploaderName ?: "")) }
+            .filter { (_, sc) -> sc.first >= 2 }
+            .maxByOrNull { (_, sc) -> sc.first + sc.second }?.first
+            ?: return null
         val id = runCatching { yt.streamLHFactory.getId(best.url) }.getOrNull() ?: return null
         return Track(
             id = id, url = best.url, title = best.name,
@@ -135,6 +133,23 @@ object PlaylistImport {
             durationSec = best.duration,
             thumbnailUrl = best.thumbnails.maxByOrNull { it.height }?.url,
         )
+    }
+
+    /** (score du titre, score de l'artiste). Titre : 4 identique, 2 très proche, 0 différent. */
+    internal fun score(nt: String, na: String, st: String, sa: String): Pair<Int, Int> {
+        val title = when {
+            nt.isEmpty() -> 2 // titre inconnu : on se fie à l'artiste
+            st == nt -> 4
+            minOf(st.length, nt.length) >= 3 && (st.contains(nt) || nt.contains(st)) -> 2
+            else -> {
+                // Mots en commun (ordre ou petits mots différents)
+                val a = nt.split(' ').filter { it.length > 1 }.toSet()
+                val b = st.split(' ').filter { it.length > 1 }.toSet()
+                if (a.isNotEmpty() && a.count { it in b } * 10 >= a.size * 6) 2 else 0
+            }
+        }
+        val artist = if (na.isNotEmpty() && sa.isNotEmpty() && (sa.contains(na) || na.contains(sa))) 3 else 0
+        return title to artist
     }
 
     // ---- Analyse de la page ----
@@ -197,7 +212,8 @@ object PlaylistImport {
     fun norm(s: String): String = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "")
         .replace(Regex("""\s*[(\[].*?[)\]]"""), "") // « (Remastered) », « [Official Video] »
-        .replace(Regex("[^a-z0-9]+"), " ")
+        // Lettres de toutes les écritures (japonais, cyrillique, arabe…), pas seulement latines
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
         .trim()
 }
 

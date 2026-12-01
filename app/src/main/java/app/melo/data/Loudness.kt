@@ -69,6 +69,8 @@ class LoudnessStore(context: Context, private val scope: CoroutineScope) {
             var dirty = 0
             for (t in todo) {
                 ensureActive()
+                // Batterie faible et pas en charge : on s'arrête, on reprendra plus tard
+                if (batteryLow()) break
                 val info = runCatching { analyze(t.uri) }.getOrNull()
                 if (info != null) {
                     _values.value = _values.value + (key(t) to info)
@@ -82,6 +84,17 @@ class LoudnessStore(context: Context, private val scope: CoroutineScope) {
             if (dirty > 0) persist()
         }
     }
+
+    private val appContext = context.applicationContext
+
+    private fun batteryLow(): Boolean = runCatching {
+        val i = appContext.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            ?: return false
+        val level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+        val plugged = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
+        !plugged && level >= 0 && level * 100 / scale.coerceAtLeast(1) < 20
+    }.getOrDefault(false)
 
     /** Fichiers illisibles par le décodeur du téléphone (pas réessayés pendant la session). */
     private val failed = HashSet<String>()

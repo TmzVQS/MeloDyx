@@ -87,7 +87,8 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item { LargeTitle(stringResource(R.string.tab_playlists)) }
-        item { ImportBanner() }
+        item { ImportBanner(vm) }
+        item { MissingTracksCard(vm) }
 
         // ---- Compte YouTube (facultatif)
         item { SectionTitle(stringResource(R.string.section_youtube_account)) }
@@ -181,7 +182,7 @@ private fun PlaylistRow(p: AccountPlaylist, onClick: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(p.title, color = c.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                p.count?.let { Text(stringResource(R.string.n_tracks, it), color = c.textSecondary, fontSize = 13.sp) }
+                p.count?.let { Text(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.n_titles, it, it), color = c.textSecondary, fontSize = 13.sp) }
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
         }
@@ -248,7 +249,7 @@ private fun PlaylistDetail(vm: AppViewModel, state: ListState, bottomPadding: Dp
                     onCancel = { vm.downloads.cancel(it.id) },
                     vm = vm,
                 )
-                if (state.notFound.isNotEmpty()) item { NotFoundNote(state.notFound) }
+                if (state.notFound.isNotEmpty()) item { MissingTracksCard(vm, state.sourceKey) }
             }
         }
     }
@@ -285,7 +286,7 @@ private fun TextImportDialog(onDismiss: () -> Unit, onImport: (String, String) -
 
 /** Avancement de l'import en arrière-plan, puis son résumé (titres introuvables). */
 @Composable
-fun ImportBanner() {
+fun ImportBanner(vm: AppViewModel) {
     val c = Melo.colors
     val res = androidx.compose.ui.platform.LocalContext.current.resources
     val state by app.melo.download.ImportQueue.state.collectAsStateWithLifecycle()
@@ -313,12 +314,7 @@ fun ImportBanner() {
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { app.melo.download.ImportQueue.dismiss() }) { Text(stringResource(R.string.ok), color = c.accent) }
             }
-            if (showMissing) AlertDialog(
-                onDismissRequest = { showMissing = false },
-                title = { Text(stringResource(R.string.import_not_found, s.notFound.size)) },
-                text = { LazyColumn(Modifier.heightIn(max = 400.dp)) { items(s.notFound) { Text("• $it", fontSize = 14.sp) } } },
-                confirmButton = { TextButton(onClick = { showMissing = false }) { Text(stringResource(R.string.ok)) } },
-            )
+            if (showMissing) MissingTracksDialog(vm, null) { showMissing = false }
         }
         else -> Unit
     }

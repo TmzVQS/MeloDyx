@@ -53,6 +53,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var history: PlayHistory; private set
     lateinit var loudness: LoudnessStore; private set
     lateinit var queueStore: app.melo.player.QueueStore; private set
+    lateinit var notFound: app.melo.data.NotFoundStore; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -72,6 +73,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         history = PlayHistory(this, scope)
         loudness = LoudnessStore(this, scope)
         queueStore = app.melo.player.QueueStore(this)
+        notFound = app.melo.data.NotFoundStore(this)
         library = LibraryRepo(this, scope, edits)
         downloads = Downloads(this, prefs, library)
         account = Account(this)

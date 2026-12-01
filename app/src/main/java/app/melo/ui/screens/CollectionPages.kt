@@ -238,6 +238,8 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                 Spacer(Modifier.height(12.dp))
                 SyncCard(vm, p.playlist, pid in syncing)
             }
+            // Titres de cette playlist qui n'ont pas été retrouvés : à chercher soi-même
+            p.playlist.sourceKey?.let { key -> MissingTracksCard(vm, key, Modifier.padding(top = 6.dp)) }
             if (missing.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 PillButton(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.download_missing_long, missing.size, missing.size), Icons.Rounded.Download,

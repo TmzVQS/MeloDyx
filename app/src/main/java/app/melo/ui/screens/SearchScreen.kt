@@ -172,7 +172,7 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
                         onCancel = { vm.downloads.cancel(it.id) },
                         vm = vm,
                     )
-                    if (s.notFound.isNotEmpty()) item { NotFoundNote(s.notFound) }
+                    if (s.notFound.isNotEmpty()) item { MissingTracksCard(vm, s.sourceKey) }
                     if (s.loadingMore) item {
                         Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(24.dp), color = c.accent, strokeWidth = 2.dp)
@@ -201,7 +201,7 @@ fun CollectionActions(
     val c = Melo.colors
     androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(
-            stringResource(R.string.collection_summary, total, total - missing),
+            androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.n_titles, total, total) + " · " + stringResource(R.string.n_on_phone_already, total - missing),
             color = c.textSecondary, fontSize = 13.sp,
         )
         Spacer(Modifier.height(10.dp))
@@ -225,7 +225,7 @@ fun NotFoundNote(titles: List<String>) {
     androidx.compose.foundation.layout.Column(
         Modifier.padding(20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).padding(14.dp)
     ) {
-        Text(stringResource(R.string.import_not_found, titles.size), color = c.text, fontSize = 15.sp)
+        Text(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.missing_card_title, titles.size, titles.size), color = c.text, fontSize = 15.sp)
         Spacer(Modifier.height(6.dp))
         titles.take(30).forEach { Text("• $it", color = c.textSecondary, fontSize = 13.sp) }
     }

@@ -65,11 +65,20 @@ class Crossfade(
         }
     }
 
-    fun start() {
+    fun start() = setWatching(true)
+
+    /**
+     * Surveillance de la fin du morceau, seulement quand elle sert (lecture en cours,
+     * fondu activé). Elle dort jusqu'à l'approche de la fin : presque aucun réveil du
+     * processeur pendant le morceau, aucun en pause.
+     */
+    fun setWatching(on: Boolean) {
+        if (!on) { watcher?.cancel(); watcher = null; return }
+        if (watcher?.isActive == true) return
         watcher = scope.launch {
             while (isActive) {
-                delay(TICK_MS)
-                runCatching { tick() }
+                val wait = runCatching { tick() }.getOrDefault(TICK_MS)
+                delay(wait)
             }
         }
     }
@@ -79,17 +88,23 @@ class Crossfade(
         watcher?.cancel()
     }
 
-    private fun tick() {
-        val p = current() ?: return
-        if (incoming != null) return
+    /** Renvoie le délai avant la prochaine vérification. */
+    private fun tick(): Long {
+        val p = current() ?: return IDLE_MS
+        if (incoming != null) return TICK_MS
         val ms = durationMs()
-        if (ms <= 0 || blocked()) return
-        if (!p.isPlaying || p.repeatMode == Player.REPEAT_MODE_ONE || !p.hasNextMediaItem()) return
+        if (ms <= 0 || blocked()) return IDLE_MS
+        if (!p.isPlaying || p.repeatMode == Player.REPEAT_MODE_ONE || !p.hasNextMediaItem()) return IDLE_MS
         val duration = p.duration
-        if (duration == C.TIME_UNSET || duration < ms * 2 + MIN_EXTRA_MS) return
+        if (duration == C.TIME_UNSET) return TICK_MS * 4
+        if (duration < ms * 2 + MIN_EXTRA_MS) return IDLE_MS
         val remaining = duration - p.currentPosition
         // On prépare le suivant un peu avant (le temps de charger un flux en ligne)
-        if (remaining <= ms + PRELOAD_MS) begin(p, ms)
+        val lead = ms + PRELOAD_MS
+        if (remaining <= lead) { begin(p, ms); return TICK_MS }
+        // Loin de la fin : on se réveille juste avant (au plus toutes les 5 s, pour suivre un déplacement)
+        val speed = p.playbackParameters.speed.coerceAtLeast(0.25f)
+        return ((remaining - lead) / speed).toLong().coerceIn(TICK_MS, IDLE_MS)
     }
 
     private fun begin(p: ExoPlayer, ms: Long) {
@@ -151,6 +166,7 @@ class Crossfade(
 
     private companion object {
         const val TICK_MS = 250L
+        const val IDLE_MS = 5_000L
         const val STEP_MS = 40L
         const val PRELOAD_MS = 4_000L
         const val MIN_EXTRA_MS = 10_000L

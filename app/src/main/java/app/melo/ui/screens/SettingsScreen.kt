@@ -168,13 +168,13 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             Group(stringResource(R.string.set_storage), stringResource(R.string.storage_footer)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.storage_used), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    Text(stringResource(R.string.storage_used_value, size(storage.bytes), storage.tracks), color = c.textSecondary, fontSize = 15.sp)
+                    Text(res.getQuantityString(R.plurals.storage_used_value_p, storage.tracks, size(storage.bytes), storage.tracks), color = c.textSecondary, fontSize = 15.sp)
                 }
                 HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
                 storage.byFormat.forEach { st ->
                     Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(st.format?.label ?: stringResource(R.string.format_other), color = c.textSecondary, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                        Text(stringResource(R.string.storage_used_value, size(st.bytes), st.count), color = c.textSecondary, fontSize = 14.sp)
+                        Text(res.getQuantityString(R.plurals.storage_used_value_p, st.count, size(st.bytes), st.count), color = c.textSecondary, fontSize = 14.sp)
                     }
                 }
                 HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)

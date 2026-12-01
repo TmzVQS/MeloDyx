@@ -98,6 +98,7 @@ import app.melo.player.PlayerConnection
 import app.melo.ui.theme.Melo
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import androidx.lifecycle.repeatOnLifecycle
 
 /** Pochette du morceau en cours : intégrée (fichier local) ou distante. */
 @Composable
@@ -181,11 +182,17 @@ fun FullPlayer(
     var lyricsFullscreen by rememberSaveable { mutableStateOf(false) }
     var lyrics by remember(now.mediaId) { mutableStateOf<Lyrics?>(null) }
     var lyricsLoading by remember(now.mediaId) { mutableStateOf(false) }
-    LaunchedEffect(now.mediaId, showLyrics, lyricsFullscreen) {
-        while (true) {
-            if (!dragging) position = player.position()
-            duration = player.duration()
-            delay(if (showLyrics || lyricsFullscreen) 150 else 500)
+    // Position affichée : mise à jour seulement quand l'écran est visible, et plus
+    // lentement en pause (batterie)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val isPlayingNow by player.isPlaying.collectAsStateCompat()
+    LaunchedEffect(now.mediaId, showLyrics, lyricsFullscreen, isPlayingNow) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                if (!dragging) position = player.position()
+                duration = player.duration()
+                delay(if (!isPlayingNow) 1000 else if (showLyrics || lyricsFullscreen) 150 else 500)
+            }
         }
     }
 
@@ -383,7 +390,12 @@ private fun SleepTimerButton(player: PlayerConnection, white: Color, dim: Color)
     val timer by player.sleepTimer.collectAsStateCompat()
     var menu by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(timer) { while (timer is SleepTimer.At) { nowMs = System.currentTimeMillis(); delay(1000) } }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(timer) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (timer is SleepTimer.At) { nowMs = System.currentTimeMillis(); delay(1000) }
+        }
+    }
     Box {
         Row(Modifier.clip(RoundedCornerShape(18.dp)).clickable { menu = true }.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {

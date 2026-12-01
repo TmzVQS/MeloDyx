@@ -95,6 +95,22 @@ class PlaybackService : MediaLibraryService() {
 
     private fun crossfadeRunning() = crossfade?.running == true
 
+    /** Le fondu ne surveille la fin du morceau que pendant la lecture, s'il est activé (batterie). */
+    private fun updateCrossfadeWatch() {
+        val p = session?.player ?: return
+        crossfade?.setWatching(p.isPlaying && app.prefs.crossfadeSec.value > 0)
+    }
+
+    /**
+     * Fichier du téléphone : pas besoin de garder le Wi-Fi éveillé (seulement le processeur).
+     * Titre en ligne : Wi-Fi gardé éveillé pour ne pas couper l'écoute écran éteint.
+     */
+    private fun updateWakeMode(p: Player) {
+        val exo = p as? ExoPlayer ?: return
+        val online = p.currentMediaItem?.mediaId?.startsWith("yt:") == true
+        exo.setWakeMode(if (online) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
+    }
+
     /** Suit le lecteur de la session : volume, file sauvegardée, widget. */
     private val sessionListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -103,7 +119,9 @@ class PlaybackService : MediaLibraryService() {
             if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
                 savePosition(player)
                 if (player.isPlaying) startPositionSaver() else positionSaver?.cancel()
+                updateCrossfadeWatch()
             }
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) updateWakeMode(player)
             if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED,
                     Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
                 PlayerWidget.update(this@PlaybackService, player)
@@ -160,7 +178,9 @@ class PlaybackService : MediaLibraryService() {
             newPlayer = { buildPlayer(handleAudioFocus = false) },
             swap = ::swapTo,
             baseVolume = ::baseVolume,
-        ).also { it.start() }
+        )
+        // Réglage du fondu changé : on (ré)active ou coupe la surveillance
+        scope.launch { app.prefs.crossfadeSec.collect { updateCrossfadeWatch() } }
 
         // L'historique d'écoute suit la lecture même quand l'appli est fermée (widget, voiture)
         app.player.connect()
@@ -185,11 +205,13 @@ class PlaybackService : MediaLibraryService() {
         incoming.setAudioAttributes(audioAttributes, true)
         incoming.addListener(sessionListener)
         incoming.volume = baseVolume(incoming)
+        updateWakeMode(incoming)
         old.stop()
         old.release()
         announceAudioSession(incoming.audioSessionId)
         saveQueue(incoming)
         PlayerWidget.update(this, incoming)
+        updateCrossfadeWatch()
     }
 
     // ---------------------------------------------------------------- Session, bibliothèque, Android Auto
