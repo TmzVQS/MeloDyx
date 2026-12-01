@@ -19,6 +19,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -56,29 +61,78 @@ import app.melo.ui.theme.Melo
  * titres les plus écoutés et derniers ajouts.
  */
 @Composable
-fun HomeScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Unit, onGoSearch: () -> Unit) {
+fun HomeScreen(
+    vm: AppViewModel,
+    bottomPadding: Dp,
+    onOpenSettings: () -> Unit,
+    onGoSearch: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
+    onOpenLibraryPlaylists: () -> Unit = {},
+    onGoImport: () -> Unit = {},
+) {
     val c = Melo.colors
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
     val all by vm.library.tracks.collectAsStateWithLifecycle()
     val auto by vm.autoPlaylists.collectAsStateWithLifecycle()
     val playlists by vm.localPlaylists.collectAsStateWithLifecycle()
     val pins by vm.pins.collectAsStateWithLifecycle()
     val topArtists by vm.topArtists.collectAsStateWithLifecycle()
+    val libraryArtists by vm.libraryArtists.collectAsStateWithLifecycle()
     val now by vm.player.now.collectAsStateWithLifecycle()
+    val dl by vm.downloads.items.collectAsStateWithLifecycle()
+    val importState by app.melo.download.ImportQueue.state.collectAsStateWithLifecycle()
     val albums = remember(all) { albumsOf(all) }
     val recent = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_RECENT }
     val top = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_TOP }
     val added = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_ADDED }
+    // Playlists à montrer : celles qui ont des titres (Favoris seulement s'il n'est pas vide)
+    val shownPlaylists = playlists.filter { it.items.isNotEmpty() }
+    val noHistory = recent?.items.isNullOrEmpty()
+    // Mix : d'après ce qu'on écoute, sinon d'après la bibliothèque (dès le premier import)
+    val mixArtists = topArtists.ifEmpty { libraryArtists }
+    val tiles = browseTiles()
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item { LargeTitle(stringResource(R.string.tab_home)) { AvatarButton(onOpenSettings, stringResource(R.string.cd_settings)) } }
 
-        if (all.isEmpty() && recent?.items.isNullOrEmpty()) {
+        // Vraiment rien encore : un seul message, avec les deux façons de commencer
+        if (all.isEmpty() && noHistory && shownPlaylists.isEmpty()) {
             item {
                 EmptyState(Icons.Rounded.Home, stringResource(R.string.home_empty_title), stringResource(R.string.home_empty_body)) {
-                    PillButton(stringResource(R.string.library_empty_action), null, onGoSearch, filled = true)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PillButton(stringResource(R.string.library_empty_action), null, onGoSearch, filled = true)
+                        Spacer(Modifier.height(10.dp))
+                        PillButton(stringResource(R.string.apple_open), null, onGoImport)
+                    }
                 }
             }
+            item { SectionTitle(stringResource(R.string.home_explore)) }
+            browseGrid(tiles.take(8)) { t ->
+                if (t.query == null) vm.open(Route.Trending) else vm.open(Route.Browse(t.label, t.query))
+            }
             return@LazyColumn
+        }
+
+        // Ce qui se passe en ce moment (téléchargements, import en arrière-plan)
+        val active = dl.count { it.isActive }
+        val running = importState as? app.melo.download.ImportQueue.State.Running
+        if (active > 0 || running != null) item {
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(c.surface).clickable(onClick = onOpenDownloads).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = c.accent, strokeWidth = 2.5.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (running != null) stringResource(R.string.home_activity_import, running.name) else stringResource(R.string.home_activity_downloads),
+                        color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (active > 0) Text(res.getQuantityString(R.plurals.home_activity_left, active, active), color = c.textSecondary, fontSize = 13.sp)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
+            }
         }
 
         if (pins.isNotEmpty()) item {
@@ -95,10 +149,40 @@ fun HomeScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Unit, 
             }
         }
 
-        if (topArtists.isNotEmpty()) item {
-            SectionTitle(stringResource(R.string.home_mixes))
+        // Tes playlists (importées ou créées), toujours à portée de main
+        if (shownPlaylists.isNotEmpty()) item {
+            SectionTitle(stringResource(R.string.home_playlists), action = stringResource(R.string.see_all), onAction = onOpenLibraryPlaylists)
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                itemsIndexed(topArtists, key = { _, a -> a }) { i, artist ->
+                items(shownPlaylists.take(15), key = { it.playlist.id }) { p ->
+                    Column(Modifier.width(150.dp).clickable { vm.open(Route.Playlist(p.playlist.id)) }) {
+                        PlaylistCover(p, 150.dp, corner = 10.dp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(p.playlist.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(res.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size), fontSize = 13.sp, color = c.textSecondary, maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        if (noHistory) item {
+            // Explique pourquoi certaines rubriques n'apparaissent pas encore
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(c.accent.copy(alpha = 0.08f)).padding(14.dp),
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = c.accent)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(stringResource(R.string.home_tip_title), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.home_tip_body), color = c.textSecondary, fontSize = 13.sp)
+                }
+            }
+        }
+
+        if (mixArtists.isNotEmpty()) item {
+            SectionTitle(stringResource(if (topArtists.isNotEmpty()) R.string.home_mixes else R.string.home_mixes_library))
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                itemsIndexed(mixArtists, key = { _, a -> a }) { i, artist ->
                     MixCard(artist, MIX_COLORS[i % MIX_COLORS.size],
                         artwork = vm.localTracksOf(artist).firstOrNull()?.uri,
                         onPlay = { vm.playArtistRadio(artist) },
@@ -127,6 +211,12 @@ fun HomeScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Unit, 
                 }
                 EntryCarousel(items.take(15)) { i -> vm.playResolved(items, i) }
             }
+        }
+
+        // Découvrir de la musique : genres, décennies, classements
+        item { SectionTitle(stringResource(R.string.home_explore)) }
+        browseGrid(tiles.take(8)) { t ->
+            if (t.query == null) vm.open(Route.Trending) else vm.open(Route.Browse(t.label, t.query))
         }
     }
 }

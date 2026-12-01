@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.outlined.ArrowCircleDown
@@ -356,7 +357,7 @@ fun PillButton(
 fun AvatarButton(onClick: () -> Unit, description: String) {
     IconButton(onClick = onClick) {
         Box(Modifier.size(34.dp).clip(CircleShape).background(Melo.colors.surface), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Person, description, tint = Melo.colors.text, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Settings, description, tint = Melo.colors.text, modifier = Modifier.size(20.dp))
         }
     }
 }

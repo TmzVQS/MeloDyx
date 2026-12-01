@@ -5,7 +5,7 @@
     <!-- Onglets -->
     <string name="tab_library">Bibliothèque</string>
     <string name="tab_search">Recherche</string>
-    <string name="tab_playlists">Playlists</string>
+    <string name="tab_playlists">Importer</string>
     <string name="tab_downloads">Téléchargements</string>
     <string name="settings">Réglages</string>
 
@@ -327,6 +327,19 @@
     <string name="home_added">Ajoutés récemment</string>
     <string name="home_pinned">Épinglés</string>
     <string name="home_empty_title">Bienvenue</string>
+    <string name="home_activity_downloads">Téléchargement en cours</string>
+    <plurals name="home_activity_left">
+        <item quantity="one">%1$d titre restant · touche pour suivre</item>
+        <item quantity="other">%1$d titres restants · touche pour suivre</item>
+    </plurals>
+    <string name="home_activity_import">Import en cours : %1$s</string>
+    <string name="home_playlists">Tes playlists</string>
+    <string name="home_mixes_library">Mix d\'après ta bibliothèque</string>
+    <string name="home_tip_title">Cet écran se remplit en écoutant</string>
+    <string name="home_tip_body">Écoute tes playlists : MéloDyx retient tes préférés (sur le téléphone uniquement) et te montre ici tes écoutes récentes, tes titres les plus écoutés et des mix.</string>
+    <string name="home_explore">Explorer</string>
+    <string name="import_where_playlists">Tes playlists importées sont rangées dans Bibliothèque › Playlists.</string>
+    <string name="import_open_library">Ouvrir</string>
     <string name="home_empty_body">Écoute quelques titres : MéloDyx retient tes préférés (sur le téléphone uniquement) et te propose des mix.</string>
     <string name="see_all">Tout voir</string>
 
@@ -505,7 +518,7 @@
         <item quantity="one">%1$d titre lu…</item>
         <item quantity="other">%1$d titres lus…</item>
     </plurals>
-    <string name="apple_keep_open">Lecture rapide (quelques secondes par playlist). Ensuite, tout continue en arrière-plan.</string>
+    <string name="apple_keep_open">Lecture rapide (quelques secondes par playlist) : l\'écran reste allumé tout seul en attendant. Ensuite, tout continue en arrière-plan et tu peux fermer l\'appli.</string>
     <string name="apple_stop">Arrêter (les playlists déjà faites sont gardées)</string>
     <string name="apple_section_playlists">Playlists (%1$d)</string>
     <string name="apple_section_albums">Albums (%1$d)</string>

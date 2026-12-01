@@ -410,6 +410,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val libraryPlaylistsRequest: StateFlow<Int> = _libraryPlaylistsRequest.asStateFlow()
     fun showLibraryPlaylists() { _libraryPlaylistsRequest.value++ }
 
+    /**
+     * Artistes les plus présents dans la bibliothèque (morceaux et playlists importées) :
+     * de quoi proposer des mix avant même d'avoir écouté quoi que ce soit.
+     */
+    val libraryArtists: StateFlow<List<String>> =
+        combine(library.tracks, app.playlists.all) { tracks, lists ->
+            val names = tracks.map { it.artist } + lists.flatMap { p -> p.entries.map { it.artist } }
+            names.filter { it.isNotBlank() }
+                .groupBy { PlaylistImport.norm(LyricsRepo.mainArtist(it)) }
+                .filterKeys { it.isNotBlank() }
+                .values.sortedByDescending { it.size }
+                .take(8).map { LyricsRepo.mainArtist(it.first()) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     // ---- Épinglés et dossiers
 
     val pins = prefs.pins

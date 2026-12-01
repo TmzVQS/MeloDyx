@@ -68,7 +68,7 @@ import app.melo.ui.components.SectionTitle
 import app.melo.ui.theme.Melo
 
 @Composable
-fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, onAppleImport: () -> Unit) {
+fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, onAppleImport: () -> Unit, onOpenLibraryPlaylists: () -> Unit) {
     val detail by vm.detail.collectAsStateWithLifecycle()
     if (detail != ListState.Idle) {
         BackHandler { vm.closeDetail() }
@@ -87,41 +87,21 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item { LargeTitle(stringResource(R.string.tab_playlists)) }
-        item { ImportBanner(vm) }
-        item { MissingTracksCard(vm) }
-
-        // ---- Compte YouTube (facultatif)
-        item { SectionTitle(stringResource(R.string.section_youtube_account)) }
-        if (!loggedIn) {
-            item {
-                Column(
-                    Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AccountCircle, null, tint = c.accent, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(stringResource(R.string.login_card_title), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.login_card_body), color = c.textSecondary, fontSize = 14.sp)
-                    Spacer(Modifier.height(14.dp))
-                    PillButton(stringResource(R.string.login_action), null, onLogin, Modifier.fillMaxWidth(), filled = true)
-                }
-            }
-        } else {
-            val list = playlists
-            when {
-                error != null && list == null -> item {
-                    EmptyState(Icons.Rounded.CloudOff, stringResource(R.string.playlists_error_title), error.orEmpty()) {
-                        PillButton(stringResource(R.string.retry), null, vm::refreshPlaylists)
-                    }
-                }
-                list == null -> item {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
-                }
-                else -> items(list, key = { it.id }) { p -> PlaylistRow(p) { vm.openAccountPlaylist(p) } }
+        item {
+            // Où retrouver ce qui a été importé (pour ne pas chercher ses playlists ici)
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(c.surface).clickable(onClick = onOpenLibraryPlaylists).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = c.accent)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.import_where_playlists), color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = onOpenLibraryPlaylists) { Text(stringResource(R.string.import_open_library), color = c.accent) }
             }
         }
+        item { ImportBanner(vm) }
+        item { MissingTracksCard(vm) }
 
         // ---- Import depuis un autre service
         item {
@@ -159,6 +139,39 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
                 PillButton(stringResource(R.string.import_text_action), Icons.Rounded.Notes, { showTextImport = true }, Modifier.weight(1f))
             }
         }
+        // ---- Compte YouTube (facultatif)
+        item { SectionTitle(stringResource(R.string.section_youtube_account)) }
+        if (!loggedIn) {
+            item {
+                Column(
+                    Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AccountCircle, null, tint = c.accent, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.login_card_title), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.login_card_body), color = c.textSecondary, fontSize = 14.sp)
+                    Spacer(Modifier.height(14.dp))
+                    PillButton(stringResource(R.string.login_action), null, onLogin, Modifier.fillMaxWidth(), filled = true)
+                }
+            }
+        } else {
+            val list = playlists
+            when {
+                error != null && list == null -> item {
+                    EmptyState(Icons.Rounded.CloudOff, stringResource(R.string.playlists_error_title), error.orEmpty()) {
+                        PillButton(stringResource(R.string.retry), null, vm::refreshPlaylists)
+                    }
+                }
+                list == null -> item {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
+                }
+                else -> items(list, key = { it.id }) { p -> PlaylistRow(p) { vm.openAccountPlaylist(p) } }
+            }
+        }
+
     }
 
     if (showTextImport) TextImportDialog(onDismiss = { showTextImport = false }) { text, name ->

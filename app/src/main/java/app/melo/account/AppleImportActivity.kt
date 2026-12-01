@@ -312,6 +312,13 @@ class AppleImportActivity : ComponentActivity() {
     private fun Screen() {
         val c = Melo.colors
         val s = step
+        // Pendant la lecture des playlists, l'écran reste allumé (comme un GPS) : la page
+        // d'Apple doit rester ouverte. Dès que la suite passe en arrière-plan, il peut s'éteindre.
+        val keepOn = s is Step.Importing
+        androidx.compose.runtime.LaunchedEffect(keepOn) {
+            if (keepOn) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         BackHandler {
             when (s) {
                 Step.Web -> if (web?.canGoBack() == true) web?.goBack() else finish()
