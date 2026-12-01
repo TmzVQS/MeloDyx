@@ -141,6 +141,7 @@
     <string name="update_auto">Vérifier à l\'ouverture</string>
     <string name="update_up_to_date">MéloDyx est à jour.</string>
     <string name="update_error">Mise à jour impossible : %1$s</string>
+    <string name="update_install_canceled">Installation annulée. La mise à jour est déjà téléchargée : appuie sur « Installer » pour la reprendre.</string>
     <string name="update_install_stuck">la fenêtre d\'installation d\'Android ne s\'est pas ouverte. Réessaie, ou installe l\'APK depuis la page GitHub du projet.</string>
     <string name="update_footer">Les nouvelles versions viennent des releases GitHub du projet. Android demande une confirmation avant d\'installer.</string>
     <string name="update_resume_note">Les téléchargements et imports en cours sont gardés : ils reprendront tout seuls juste après la mise à jour.</string>

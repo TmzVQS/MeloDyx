@@ -101,6 +101,13 @@ class MainActivity : ComponentActivity() {
         // Téléchargements restés en attente (appli fermée par Android) : ils reprennent
         vm.downloads.resumePending()
         app.melo.download.ImportQueue.resume(this)
+        // Confirmation d'installation refusée : « Installer » revient au lieu de tourner
+        vm.updater.onAppVisible()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        vm.updater.onAppHidden()
     }
 
     override fun onNewIntent(intent: Intent) {

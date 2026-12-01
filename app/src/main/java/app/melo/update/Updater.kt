@@ -12,6 +12,7 @@ import app.melo.net.Http
 import app.melo.net.UserAgents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +34,8 @@ class Updater(private val context: Context) {
         data object Idle : State
         data object Checking : State
         data object UpToDate : State
-        data class Available(val release: Release) : State
+        /** [note] : explication affichée quand une installation précédente n'a pas abouti. */
+        data class Available(val release: Release, val note: String? = null) : State
         data class Downloading(val release: Release, val progress: Float) : State
         data object Installing : State
         data class Error(val message: String) : State
@@ -43,6 +45,14 @@ class Updater(private val context: Context) {
     val state: StateFlow<State> = _state.asStateFlow()
 
     val enabled: Boolean get() = BuildConfig.UPDATE_REPO.isNotBlank()
+
+    /** Version en cours d'installation : si Android ne l'installe pas, on revient à « Installer ». */
+    @Volatile private var installing: Release? = null
+    /** L'appli a été masquée (fenêtre de confirmation d'Android) pendant l'installation. */
+    @Volatile private var hiddenWhileInstalling = false
+    /** Numéro de la tentative en cours : une attente d'une tentative précédente ne la touche pas. */
+    @Volatile private var attempt = 0
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
 
     suspend fun check() = withContext(Dispatchers.IO) {
         if (!enabled) return@withContext
@@ -80,14 +90,38 @@ class Updater(private val context: Context) {
     /** Télécharge l'APK puis demande à Android de l'installer (confirmation de l'utilisateur). */
     suspend fun downloadAndInstall(release: Release) = withContext(Dispatchers.IO) {
         try {
+            val dir = File(context.cacheDir, "update").apply { mkdirs() }
+            val file = File(dir, "melo-${release.version}.apk")
+            // Anciennes versions téléchargées : inutiles
+            dir.listFiles()?.filter { it.name != file.name }?.forEach { it.delete() }
+            // Déjà téléchargée en entier (installation refusée ou interrompue) : pas besoin de recommencer
+            val complete = release.sizeBytes > 0 && file.length() == release.sizeBytes
+            if (!complete) download(release, file)
+            installing = release
+            hiddenWhileInstalling = false
+            val mine = ++attempt
+            _state.value = State.Installing
+            install(file)
+            // Si la fenêtre de confirmation d'Android n'apparaît jamais, on ne laisse pas tourner indéfiniment
+            delay(INSTALL_TIMEOUT_MS)
+            if (attempt == mine && _state.value == State.Installing) backToInstall(context.getString(app.melo.R.string.update_install_stuck))
+        } catch (t: Throwable) {
+            installing = null
+            _state.value = State.Error(t.message ?: t.javaClass.simpleName)
+        }
+    }
+
+    /** Télécharge l'APK dans un fichier temporaire, renommé seulement une fois complet. */
+    private fun download(release: Release, file: File) {
             _state.value = State.Downloading(release, 0f)
-            val file = File(context.cacheDir, "update/melo.apk").apply { parentFile?.mkdirs(); delete() }
+            val part = File(file.parentFile, file.name + ".part").apply { delete() }
+            file.delete()
             Http.client.newCall(Request.Builder().url(release.apkUrl).header("User-Agent", UserAgents.DESKTOP_FIREFOX).build())
                 .execute().use { r ->
                     if (!r.isSuccessful) error("HTTP ${r.code}")
                     val total = r.body.contentLength().takeIf { it > 0 } ?: release.sizeBytes
                     r.body.byteStream().use { input ->
-                        file.outputStream().use { out ->
+                        part.outputStream().use { out ->
                             val buf = ByteArray(64 * 1024)
                             var done = 0L
                             var lastEmit = 0L
@@ -104,16 +138,7 @@ class Updater(private val context: Context) {
                         }
                     }
                 }
-            _state.value = State.Installing
-            install(file)
-            // Si la fenêtre de confirmation d'Android n'apparaît jamais, on ne laisse pas tourner indéfiniment
-            delay(INSTALL_TIMEOUT_MS)
-            if (_state.value == State.Installing) {
-                _state.value = State.Error(context.getString(app.melo.R.string.update_install_stuck))
-            }
-        } catch (t: Throwable) {
-            _state.value = State.Error(t.message ?: t.javaClass.simpleName)
-        }
+            if (!part.renameTo(file)) error("Téléchargement incomplet")
     }
 
     private fun install(apk: File) {
@@ -137,12 +162,44 @@ class Updater(private val context: Context) {
         }
     }
 
-    internal fun onInstallFailed(message: String?) {
-        _state.value = State.Error(message ?: "Installation annulée")
+    /** Installation refusée, annulée ou bloquée : le fichier est gardé et « Installer » revient. */
+    internal fun onInstallFailed(message: String?, keepFile: Boolean = true) {
+        // Fichier refusé par Android (abîmé, invalide…) : on le retélécharge la prochaine fois
+        if (!keepFile) File(context.cacheDir, "update").listFiles()?.forEach { it.delete() }
+        backToInstall(message?.takeIf { it.isNotBlank() } ?: context.getString(app.melo.R.string.update_install_canceled))
+    }
+
+    private fun backToInstall(note: String) {
+        val r = installing
+        installing = null
+        hiddenWhileInstalling = false
+        _state.value = if (r != null) State.Available(r, note) else State.Error(note)
+    }
+
+    /** L'appli passe en arrière-plan (ex. la fenêtre de confirmation d'Android s'ouvre). */
+    fun onAppHidden() {
+        if (_state.value == State.Installing) hiddenWhileInstalling = true
+    }
+
+    /**
+     * Retour dans l'appli : si la confirmation d'Android a été fermée sans installer (refus),
+     * on repropose « Installer » au lieu de laisser tourner. Une installation acceptée ferme
+     * l'appli entre-temps, d'où le court délai.
+     */
+    fun onAppVisible() {
+        if (_state.value != State.Installing || !hiddenWhileInstalling) return
+        val mine = attempt
+        scope.launch {
+            delay(RETURN_GRACE_MS)
+            if (attempt == mine && _state.value == State.Installing && hiddenWhileInstalling) {
+                backToInstall(context.getString(app.melo.R.string.update_install_canceled))
+            }
+        }
     }
 
     companion object {
         private const val INSTALL_TIMEOUT_MS = 45_000L
+        private const val RETURN_GRACE_MS = 2_500L
 
         /** Compare deux versions « x.y.z ». */
         fun compare(a: String, b: String): Int {
@@ -175,8 +232,11 @@ class InstallReceiver : BroadcastReceiver() {
                     ?.onInstallFailed(context.getString(app.melo.R.string.update_install_stuck))
             }
             PackageInstaller.STATUS_SUCCESS -> Unit // l'appli est relancée par le système
+            // Refus de l'utilisateur : le fichier est bon, on le garde pour « Installer »
+            PackageInstaller.STATUS_FAILURE_ABORTED -> (context.applicationContext as? app.melo.MeloApp)?.updater
+                ?.onInstallFailed(null)
             else -> (context.applicationContext as? app.melo.MeloApp)?.updater
-                ?.onInstallFailed(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+                ?.onInstallFailed(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE), keepFile = false)
         }
     }
 }
