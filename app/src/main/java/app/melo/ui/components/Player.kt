@@ -246,10 +246,14 @@ fun FullPlayer(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                Modifier.padding(top = 10.dp).size(width = 40.dp, height = 5.dp).clip(RoundedCornerShape(3.dp))
-                    .background(white.copy(alpha = 0.4f)).clickable(onClick = onClose)
-            )
+            Box(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(width = 40.dp, height = 5.dp).clip(RoundedCornerShape(3.dp))
+                        .background(white.copy(alpha = 0.4f)).clickable(onClick = onClose)
+                )
+                // Diffusion vers un Chromecast ou une enceinte Google Cast
+                CastButton(Modifier.align(Alignment.TopEnd))
+            }
             if (showLyrics) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     LyricsPane(
@@ -721,3 +725,16 @@ private fun LyricsPane(
 
 @Composable
 private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateCompat() = collectAsStateWithLifecycle()
+
+/** Bouton de diffusion (Google Cast), seulement si les services Google sont disponibles. */
+@Composable
+private fun CastButton(modifier: Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val available = remember {
+        runCatching { androidx.media3.cast.Cast.getSingletonInstance(context).castContextLoadFailure == null }.getOrDefault(false)
+    }
+    if (!available) return
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
+        androidx.media3.cast.MediaRouteButton(modifier.size(40.dp), androidx.media3.cast.rememberMediaRouteButtonState())
+    }
+}

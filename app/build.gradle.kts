@@ -99,6 +99,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.media3.okhttp)
+    // Diffusion vers un Chromecast ou une enceinte compatible Google Cast
+    implementation(libs.media3.cast)
 
     implementation(libs.newpipe.extractor)
     implementation(libs.newpipe.nanojson)

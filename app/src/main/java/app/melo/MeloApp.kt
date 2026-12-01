@@ -124,6 +124,9 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
             app.melo.data.AutoBackup.runIfDue()
         }
 
+        // Google Cast (Chromecast) : sans les services Google, la diffusion reste simplement indisponible
+        runCatching { androidx.media3.cast.Cast.getSingletonInstance(this).initialize() }
+
         createChannels()
         // Imports pas terminés (mise à jour de l'appli, fermeture par Android) : ils reprendront
         app.melo.download.ImportQueue.restore(this)

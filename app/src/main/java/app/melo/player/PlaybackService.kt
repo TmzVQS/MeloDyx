@@ -21,6 +21,7 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import app.melo.MainActivity
 import app.melo.MeloApp
+import app.melo.R
 import app.melo.data.SearchMode
 import app.melo.data.YouTubeRepo
 import app.melo.net.Endpoints
@@ -58,6 +59,98 @@ class PlaybackService : MediaLibraryService() {
     private var crossfade: Crossfade? = null
     private val app get() = MeloApp.instance
     private var positionSaver: Job? = null
+
+    // ---------------------------------------------------------------- Diffusion (Google Cast)
+
+    /** Lecteur du Chromecast (null si les services Google ne sont pas disponibles). */
+    private var remote: androidx.media3.cast.RemoteCastPlayer? = null
+    /** Lecteur du téléphone, mis de côté pendant la diffusion. */
+    private var parkedLocal: ExoPlayer? = null
+    private var castServer: CastServer? = null
+    private val casting: Boolean get() = remote != null && session?.player === remote
+
+    private fun setupCast() {
+        remote = runCatching {
+            androidx.media3.cast.RemoteCastPlayer.Builder(this).build().also { r ->
+                r.setSessionAvailabilityListener(object : androidx.media3.cast.SessionAvailabilityListener {
+                    override fun onCastSessionAvailable() = switchToCast()
+                    override fun onCastSessionUnavailable() = switchToLocal()
+                })
+            }
+        }.getOrNull()
+    }
+
+    /** Connexion à un Chromecast : la file et la position passent sur lui. */
+    private fun switchToCast() {
+        val s = session ?: return
+        val r = remote ?: return
+        val local = s.player as? ExoPlayer ?: return
+        crossfade?.cancel()
+        val server = castServer ?: CastServer(this).also { castServer = it }
+        if (!server.start()) {
+            android.widget.Toast.makeText(this, getString(R.string.cast_no_network), android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val items = (0 until local.mediaItemCount).map { local.getMediaItemAt(it) }
+        val converted = items.map { CastMedia.toCast(it, server) }
+        val index = local.currentMediaItemIndex
+        // Index recalculé si un élément n'a pas pu être converti
+        val castIndex = converted.take(index.coerceAtLeast(0)).count { it != null }
+        val castItems = converted.filterNotNull()
+        val position = if (converted.getOrNull(index) != null) local.currentPosition else 0L
+        val play = local.playWhenReady
+        local.removeListener(sessionListener)
+        local.pause()
+        parkedLocal = local
+        r.repeatMode = local.repeatMode
+        r.shuffleModeEnabled = local.shuffleModeEnabled
+        if (castItems.isNotEmpty()) {
+            r.setMediaItems(castItems, castIndex.coerceAtMost(castItems.lastIndex), position)
+            r.playWhenReady = play
+            r.prepare()
+        }
+        r.addListener(sessionListener)
+        s.player = r
+        updateCrossfadeWatch()
+        PlayerWidget.update(this, r)
+    }
+
+    /** Fin de la diffusion : la file revient sur le téléphone, en pause, à la même position. */
+    private fun switchToLocal() {
+        val s = session ?: return
+        val r = remote ?: return
+        val local = parkedLocal ?: return
+        if (s.player !== r) return
+        val items = (0 until r.mediaItemCount).map { r.getMediaItemAt(it) }
+        val back = items.map { CastMedia.fromCast(it) }
+        val index = r.currentMediaItemIndex
+        val backIndex = back.take(index.coerceAtLeast(0)).count { it != null }
+        val backItems = back.filterNotNull()
+        val position = if (back.getOrNull(index) != null) r.currentPosition else 0L
+        r.removeListener(sessionListener)
+        runCatching { r.stop(); r.clearMediaItems() }
+        if (backItems.isNotEmpty()) {
+            local.setMediaItems(backItems, backIndex.coerceAtMost(backItems.lastIndex), position)
+            local.prepare()
+        }
+        local.playWhenReady = false
+        local.addListener(sessionListener)
+        s.player = local
+        parkedLocal = null
+        castServer?.stop()
+        applyVolume()
+        updateWakeMode(local)
+        saveQueue(local)
+        updateCrossfadeWatch()
+        PlayerWidget.update(this, local)
+    }
+
+    /** Pendant la diffusion, les titres ajoutés à la file sont convertis pour le Chromecast. */
+    private fun forCurrentPlayer(items: List<MediaItem>): List<MediaItem> {
+        val server = castServer
+        if (!casting || server == null) return items
+        return items.mapNotNull { CastMedia.toCast(it, server) }
+    }
 
     /** Un lecteur configuré à l'identique (le fondu enchaîné en utilise deux à la fois). */
     private fun buildPlayer(handleAudioFocus: Boolean): ExoPlayer = ExoPlayer.Builder(this)
@@ -100,7 +193,7 @@ class PlaybackService : MediaLibraryService() {
     /** Le fondu ne surveille la fin du morceau que pendant la lecture, s'il est activé (batterie). */
     private fun updateCrossfadeWatch() {
         val p = session?.player ?: return
-        crossfade?.setWatching(p.isPlaying && app.prefs.crossfadeSec.value > 0)
+        crossfade?.setWatching(p.isPlaying && !casting && app.prefs.crossfadeSec.value > 0)
     }
 
     /**
@@ -132,7 +225,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun saveQueue(p: Player) {
-        val items = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }
+        // Pendant la diffusion, on garde les éléments d'origine (pas les adresses du serveur local)
+        val items = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }.let { list ->
+            if (casting) list.mapNotNull { CastMedia.fromCast(it) } else list
+        }
         if (items.isEmpty()) return
         val index = p.currentMediaItemIndex
         val pos = p.currentPosition
@@ -192,6 +288,7 @@ class PlaybackService : MediaLibraryService() {
             combine(app.prefs.normalizeVolume, app.loudness.values) { _, _ -> }.collect { applyVolume() }
         }
         PlayerWidget.update(this, player)
+        setupCast()
     }
 
     /**
@@ -268,12 +365,27 @@ class PlaybackService : MediaLibraryService() {
         override fun onAddMediaItems(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-            mediaItems.flatMap { item -> resolve(item) }.toMutableList()
+            forCurrentPlayer(mediaItems.flatMap { item -> resolve(item) }).toMutableList()
         )
 
         override fun onSetMediaItems(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
             startIndex: Int, startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val result = setItems(mediaItems, startIndex, startPositionMs)
+            if (!casting) return result
+            // Diffusion en cours : les éléments sont convertis pour le Chromecast
+            return Futures.transform(result, { r ->
+                val converted = r.mediaItems.map { item -> castServer?.let { CastMedia.toCast(item, it) } }
+                val items = converted.filterNotNull()
+                val index = converted.take(r.startIndex.coerceAtLeast(0)).count { it != null }
+                MediaSession.MediaItemsWithStartPosition(items, if (items.isEmpty()) 0 else index.coerceAtMost(items.lastIndex),
+                    if (converted.getOrNull(r.startIndex) != null) r.startPositionMs else C.TIME_UNSET)
+            }, com.google.common.util.concurrent.MoreExecutors.directExecutor())
+        }
+
+        private fun setItems(
+            mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             // Un seul élément parcouru dans la voiture : on joue tout son dossier à partir de lui
             if (mediaItems.size == 1) {
@@ -407,8 +519,16 @@ class PlaybackService : MediaLibraryService() {
         // Écriture directe : la portée des tâches est arrêtée juste après
         session?.player?.let { p ->
             val items = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }
+                .let { list -> if (casting) list.mapNotNull { CastMedia.fromCast(it) } else list }
             runCatching { app.queueStore.save(items, p.currentMediaItemIndex, p.currentPosition) }
         }
+        // Diffusion : lecteur du téléphone mis de côté, lecteur distant et serveur local libérés
+        parkedLocal?.let { runCatching { it.release() } }
+        parkedLocal = null
+        val r = remote
+        remote = null
+        if (r != null && session?.player !== r) runCatching { r.release() }
+        castServer?.stop()
         sendBroadcast(Intent(android.media.audiofx.AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
             putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
             putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
