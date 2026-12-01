@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.stateIn
 import app.melo.ui.screens.Album
 import app.melo.data.LinkSource
 import app.melo.data.M3uExport
+import app.melo.data.AutoBackup
 import app.melo.data.Recap
 import app.melo.data.RecapCalculator
 import app.melo.data.RecapPeriod
@@ -750,6 +751,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val mediaId = now.mediaId.removePrefix("local:").toLongOrNull() ?: return null
         return library.tracks.value.firstOrNull { it.id == mediaId }?.let(::entryOf)
     }
+
+    // ---- Sauvegarde automatique
+
+    fun enableAutoBackup(tree: android.net.Uri) {
+        viewModelScope.launch {
+            val ok = AutoBackup.enable(tree)
+            android.widget.Toast.makeText(app, str(if (ok) R.string.autobackup_done else R.string.autobackup_error), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun disableAutoBackup() = AutoBackup.disable()
 
     // ---- Export M3U
 

@@ -122,6 +122,11 @@
     <string name="scrobble_lb_token">Jeton</string>
     <string name="scrobble_connect_action">Connecter</string>
     <string name="scrobble_connected_ok">Compte connecté</string>
+    <string name="autobackup_enable">Sauvegarde automatique chaque semaine…</string>
+    <string name="autobackup_on">Sauvegarde auto : dernière le %1$s</string>
+    <string name="autobackup_disable">Arrêter la sauvegarde automatique</string>
+    <string name="autobackup_done">Sauvegarde automatique activée (les 4 dernières sont gardées)</string>
+    <string name="autobackup_error">Impossible d\'écrire dans ce dossier.</string>
     <string name="m3u_export">Exporter en M3U</string>
     <string name="m3u_export_all">Exporter les playlists en M3U</string>
     <string name="m3u_error">Export impossible.</string>

@@ -29,6 +29,7 @@ import coil3.request.crossfade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
@@ -114,6 +115,13 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
             kotlinx.coroutines.flow.combine(library.tracks, library.loaded, prefs.normalizeVolume) { t, loaded, on ->
                 Triple(t, loaded, on)
             }.collect { (t, loaded, on) -> if (on && loaded) loudness.scan(t) }
+        }
+
+        // Sauvegarde automatique hebdomadaire (si un dossier a été choisi), une fois la bibliothèque lue
+        scope.launch {
+            library.loaded.first { it }
+            kotlinx.coroutines.delay(20_000)
+            app.melo.data.AutoBackup.runIfDue()
         }
 
         createChannels()

@@ -82,6 +82,11 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> if (uri != null) vm.exportBackup(uri) }
+    val autoBackupDir by vm.prefs.autoBackupDir.collectAsStateWithLifecycle()
+    val lastAutoBackup by vm.prefs.lastAutoBackup.collectAsStateWithLifecycle()
+    val autoBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> if (uri != null) vm.enableAutoBackup(uri) }
     val m3uAllLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { uri -> if (uri != null) vm.exportAllM3u(uri) }
@@ -300,6 +305,13 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                 Action(stringResource(R.string.backup_export), c.accent, last = false) {
                     val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
                     exportLauncher.launch("MeloDyx-sauvegarde-$date.json")
+                }
+                if (autoBackupDir == null) {
+                    Action(stringResource(R.string.autobackup_enable), c.accent, last = false) { autoBackupLauncher.launch(null) }
+                } else {
+                    val last = if (lastAutoBackup > 0) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(lastAutoBackup)) else "—"
+                    Action(stringResource(R.string.autobackup_on, last), null, last = false) {}
+                    Action(stringResource(R.string.autobackup_disable), c.accent, last = false) { vm.disableAutoBackup() }
                 }
                 Action(stringResource(R.string.m3u_export_all), c.accent, last = false) { m3uAllLauncher.launch(null) }
                 Action(stringResource(R.string.backup_restore), c.accent, last = true) {
