@@ -73,6 +73,11 @@ class Prefs(context: Context) {
     val crossfadeSec: StateFlow<Int> = _crossfade.asStateFlow()
     fun setCrossfadeSec(s: Int) { sp.edit { putInt(KEY_CROSSFADE, s) }; _crossfade.value = s }
 
+    /** Nombre de téléchargements menés en même temps. */
+    private val _parallel = MutableStateFlow(sp.getInt(KEY_PARALLEL, 3).coerceIn(1, MAX_PARALLEL))
+    val parallelDownloads: StateFlow<Int> = _parallel.asStateFlow()
+    fun setParallelDownloads(n: Int) { val v = n.coerceIn(1, MAX_PARALLEL); sp.edit { putInt(KEY_PARALLEL, v) }; _parallel.value = v }
+
     /** Enchaîner des recommandations quand la file d'attente se termine. */
     private val _autoplay = MutableStateFlow(sp.getBoolean(KEY_AUTOPLAY, true))
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
@@ -108,6 +113,7 @@ class Prefs(context: Context) {
     fun exportJson(): org.json.JSONObject = org.json.JSONObject().apply {
         put("format", _format.value.name); put("theme", _theme.value.name); put("searchMode", _mode.value.name)
         put("sort", _sort.value.name); put("albumSort", _albumSort.value.name); put("crossfade", _crossfade.value)
+        put("parallel", _parallel.value)
         put("autoplay", _autoplay.value); put("lyrics", _lyrics.value); put("normalize", _normalize.value)
         put("autoEngine", _autoUpdate.value); put("autoApp", _autoCheckApp.value)
         put("pins", org.json.JSONArray(_pins.value))
@@ -121,6 +127,7 @@ class Prefs(context: Context) {
         enumOf(LibrarySort.entries.toTypedArray(), o.optString("sort"))?.let(::setLibrarySort)
         enumOf(AlbumSort.entries.toTypedArray(), o.optString("albumSort"))?.let(::setAlbumSort)
         if (o.has("crossfade")) setCrossfadeSec(o.optInt("crossfade").coerceIn(0, 12))
+        if (o.has("parallel")) setParallelDownloads(o.optInt("parallel"))
         if (o.has("autoplay")) setAutoplay(o.optBoolean("autoplay"))
         if (o.has("lyrics")) setLyricsEnabled(o.optBoolean("lyrics"))
         if (o.has("normalize")) setNormalizeVolume(o.optBoolean("normalize"))
@@ -161,6 +168,8 @@ class Prefs(context: Context) {
         const val KEY_LYRICS = "lyrics_enabled"
         const val KEY_SORT = "library_sort"
         const val KEY_CROSSFADE = "crossfade_sec"
+        const val KEY_PARALLEL = "parallel_downloads"
+        const val MAX_PARALLEL = 6
         const val KEY_AUTOPLAY = "autoplay"
         const val KEY_ALBUM_SORT = "album_sort"
         const val KEY_NORMALIZE = "normalize_volume"

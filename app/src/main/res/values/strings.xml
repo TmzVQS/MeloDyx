@@ -98,6 +98,8 @@
     <string name="player_saved">Enregistré</string>
 
     <!-- Réglages -->
+    <string name="set_parallel">Téléchargements simultanés</string>
+    <string name="parallel_footer">Plus il y en a, plus une longue liste avance vite, mais plus YouTube risque de bloquer temporairement (« confirme que tu n\'es pas un robot »). 3 est un bon équilibre ; en MP3, la conversion sollicite aussi davantage le téléphone.</string>
     <string name="set_format">Format des fichiers</string>
     <string name="set_format_footer">Opus et M4A gardent le son d\'origine de YouTube, sans aucune perte. Le MP3 est une conversion : plus lourd, un peu moins bon, mais lisible partout.</string>
     <string name="format_opus">Opus (recommandé)</string>

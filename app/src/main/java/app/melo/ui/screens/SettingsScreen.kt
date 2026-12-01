@@ -62,6 +62,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     val autoApp by vm.prefs.autoCheckAppUpdates.collectAsStateWithLifecycle()
     val lyricsOn by vm.prefs.lyricsEnabled.collectAsStateWithLifecycle()
     val crossfade by vm.prefs.crossfadeSec.collectAsStateWithLifecycle()
+    val parallel by vm.prefs.parallelDownloads.collectAsStateWithLifecycle()
     val autoplay by vm.prefs.autoplay.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
     val mismatch by vm.formatMismatch.collectAsStateWithLifecycle()
@@ -133,6 +134,21 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                         AudioFormat.MP3 -> R.string.format_mp3 to R.string.format_mp3_sub
                     }
                     Choice(stringResource(title), stringResource(sub), f == format, last = i == AudioFormat.entries.lastIndex) { vm.prefs.setFormat(f) }
+                }
+            }
+            Group(stringResource(R.string.set_parallel), stringResource(R.string.parallel_footer)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    listOf(1, 2, 3, 4, 6).forEach { n ->
+                        val on = n == parallel
+                        Box(
+                            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp))
+                                .background(if (on) c.accent else c.background)
+                                .clickable { vm.prefs.setParallelDownloads(n) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("$n", color = if (on) c.onAccent else c.text, fontSize = 14.sp)
+                        }
+                    }
                 }
             }
             // Des morceaux existent dans un autre format : on propose de les remplacer

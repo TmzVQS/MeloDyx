@@ -32,6 +32,7 @@ class DownloadService : Service() {
     private var lastStartId = 0
 
     private val downloads get() = (application as MeloApp).downloads
+    private val prefs get() = (application as MeloApp).prefs
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,15 +42,19 @@ class DownloadService : Service() {
             this, NOTIF_ID, buildNotification(getString(R.string.dl_notif_preparing), null),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
-        if (notifier?.isActive != true) notifier = scope.launch { showProgress() }
+        if (notifier?.isActive != true) notifier = scope.launch {
+            launch { showProgress() }
+            // Réglage augmenté en cours de route : on ajoute aussitôt des téléchargements
+            prefs.parallelDownloads.collect { if (workers.isNotEmpty()) fillWorkers() }
+        }
         fillWorkers()
         return START_NOT_STICKY
     }
 
-    /** Complète jusqu'à [PARALLEL] téléchargements simultanés. */
+    /** Complète jusqu'au nombre de téléchargements simultanés choisi dans les réglages. */
     private fun fillWorkers() {
         workers.removeAll { !it.isActive }
-        repeat(PARALLEL - workers.size) {
+        repeat(prefs.parallelDownloads.value - workers.size) {
             // Dispatchers.Main (et non immediate) : le travail démarre après cette boucle
             workers += scope.launch(Dispatchers.Main) { work() }
         }
@@ -57,6 +62,8 @@ class DownloadService : Service() {
 
     private suspend fun work() {
         while (true) {
+            // Réglage baissé : les téléchargements en trop s'arrêtent après leur titre en cours
+            if (workers.count { it.isActive } > prefs.parallelDownloads.value) break
             val next = downloads.claimNext() ?: break
             downloads.process(next)
         }
@@ -123,7 +130,5 @@ class DownloadService : Service() {
 
     private companion object {
         const val NOTIF_ID = 42
-        /** 3 à la fois : bien plus rapide, sans trop solliciter YouTube (risque de blocage « robot »). */
-        const val PARALLEL = 3
     }
 }
