@@ -78,6 +78,16 @@ class Prefs(context: Context) {
     val parallelDownloads: StateFlow<Int> = _parallel.asStateFlow()
     fun setParallelDownloads(n: Int) { val v = n.coerceIn(1, MAX_PARALLEL); sp.edit { putInt(KEY_PARALLEL, v) }; _parallel.value = v }
 
+    /** Onglet de la bibliothèque à l'ouverture : SONGS, ALBUMS, ARTISTS, PLAYLISTS, ou LAST (le dernier ouvert). */
+    private val _libraryStartTab = MutableStateFlow(sp.getString(KEY_LIB_START, "SONGS") ?: "SONGS")
+    val libraryStartTab: StateFlow<String> = _libraryStartTab.asStateFlow()
+    fun setLibraryStartTab(v: String) { sp.edit { putString(KEY_LIB_START, v) }; _libraryStartTab.value = v }
+
+    /** Dernier onglet ouvert dans la bibliothèque (pour « le dernier ouvert »). */
+    var libraryLastTab: String
+        get() = sp.getString(KEY_LIB_LAST, "SONGS") ?: "SONGS"
+        set(value) = sp.edit { putString(KEY_LIB_LAST, value) }
+
     /** Télécharger seulement sur un réseau non facturé (Wi-Fi). */
     private val _wifiOnly = MutableStateFlow(sp.getBoolean(KEY_WIFI_ONLY, false))
     val wifiOnly: StateFlow<Boolean> = _wifiOnly.asStateFlow()
@@ -187,7 +197,7 @@ class Prefs(context: Context) {
         put("format", _format.value.name); put("theme", _theme.value.name); put("searchMode", _mode.value.name)
         put("sort", _sort.value.name); put("albumSort", _albumSort.value.name); put("crossfade", _crossfade.value)
         put("parallel", _parallel.value)
-        put("wifiOnly", _wifiOnly.value); put("dynamicColor", _dynamicColor.value)
+        put("wifiOnly", _wifiOnly.value); put("dynamicColor", _dynamicColor.value); put("libStart", _libraryStartTab.value)
         put("eqOn", _eqEnabled.value); put("eqPreset", _eqPreset.value); put("eqCustom", org.json.JSONArray(_eqCustom.value)); put("bass", _bassBoost.value)
         put("autoplay", _autoplay.value); put("lyrics", _lyrics.value); put("normalize", _normalize.value)
         put("autoEngine", _autoUpdate.value); put("autoApp", _autoCheckApp.value)
@@ -204,6 +214,7 @@ class Prefs(context: Context) {
         if (o.has("crossfade")) setCrossfadeSec(o.optInt("crossfade").coerceIn(0, 12))
         if (o.has("parallel")) setParallelDownloads(o.optInt("parallel"))
         if (o.has("wifiOnly")) setWifiOnly(o.optBoolean("wifiOnly"))
+        if (o.has("libStart")) setLibraryStartTab(o.optString("libStart").ifBlank { "SONGS" })
         if (o.has("dynamicColor")) setDynamicColor(o.optBoolean("dynamicColor"))
         if (o.has("eqOn")) setEqEnabled(o.optBoolean("eqOn"))
         if (o.has("eqPreset")) setEqPreset(o.optString("eqPreset").ifBlank { "FLAT" })
@@ -256,6 +267,8 @@ class Prefs(context: Context) {
         const val KEY_NORMALIZE = "normalize_volume"
         const val KEY_PINS = "pins"
         const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_LIB_START = "library_start_tab"
+        const val KEY_LIB_LAST = "library_last_tab"
         const val KEY_DL_PAUSED = "downloads_paused"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_EQ_ON = "eq_enabled"

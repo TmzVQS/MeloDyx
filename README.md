@@ -27,7 +27,7 @@
 | ▶️ **Écoute sans pub** | Avant de télécharger, en arrière-plan, sur l'écran verrouillé. |
 | ⬇️ **Téléchargement** | Opus (par défaut), M4A ou MP3, avec titre, artiste, album et pochette carrée intégrés. Jusqu'à 6 titres à la fois, seulement en Wi-Fi si tu veux, pause et reprise de toute la file. |
 | 📴 **Hors ligne** | Bibliothèque dans `Musique/MéloDyx`, visible des autres lecteurs et conservée si l'appli est désinstallée. |
-| 📚 **Bibliothèque** | Morceaux, Albums (année, disques, durée), Artistes, Playlists ; tris, filtre, éléments épinglés. |
+| 📚 **Bibliothèque** | Morceaux, Albums (année, disques, durée), Artistes, Playlists ; tris, filtre, éléments épinglés ; onglet d'ouverture au choix. |
 | 🧭 **Parcourir** | Genres, décennies, humeurs, classements et tendances (playlists YouTube Music à écouter, enregistrer ou télécharger). |
 | 🎶 **Playlists** | Crée-les, renomme-les, réordonne par glisser-déposer, ajoute ou retire des titres. Une playlist importée (YouTube, Apple Music, lien, liste) reste modifiable. |
 | ✨ **Playlists intelligentes** | Se remplissent toutes seules selon des règles (artiste, album, année, écoutes, favoris, format…). Playlists automatiques « Écoutés récemment », « Les plus écoutés », « Ajoutés récemment ». |
@@ -44,7 +44,7 @@
 | ✅ **Pas de doublons** | Les titres déjà présents sont marqués ✓. « Télécharger les manquants » ne prend que ce qui manque. |
 | 🎤 **Paroles synchronisées** | La ligne en cours suit la musique, aussi hors ligne ; plein écran (karaoké), toucher une ligne pour y aller. |
 | 🕘 **Historique** | Compteur d'écoutes, gardé uniquement sur le téléphone. |
-| 📊 **Ton récap** | Ce mois-ci, cette année ou depuis toujours : écoutes, temps d'écoute, artistes, titres et albums préférés, heures d'écoute. |
+| 📊 **Ton récap** | Ce mois-ci, cette année ou depuis toujours : écoutes, temps d'écoute, jours, série record, artistes, titres et albums préférés, découvertes, décennies, mois par mois, jours de la semaine et heures d'écoute (l'historique d'avant la 1.2.4 est estimé). |
 | 🆕 **Nouveautés de tes artistes** | Sur l'accueil, les sorties des derniers mois des artistes que tu écoutes (dates via l'API publique de Deezer), à écouter ou télécharger. |
 | 🎧 **Last.fm et ListenBrainz** | Envoi des écoutes à ton compte (facultatif), même après une période hors ligne. |
 | 🧭 **Recommandations** | « Dans le même esprit » sous la file d'attente (radio YouTube Music du titre en cours) et lecture automatique ∞ quand la file se termine : du metal appelle du metal, du rock 80s appelle du rock 80s. |

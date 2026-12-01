@@ -431,8 +431,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         recapJob?.cancel()
         recapJob = viewModelScope.launch {
             val r = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                val log = app.history.listens(RecapCalculator.startOf(period))
-                RecapCalculator.compute(period, log, app.history.stats.value.values, library.tracks.value) { downloads.idOf(it.uri) }
+                // Tout le journal : il sert aussi à estimer les écoutes plus anciennes
+                val log = app.history.listens()
+                RecapCalculator.compute(period, log, app.history.stats.value.values, library.tracks.value, idOfLocal = { downloads.idOf(it.uri) })
             }
             _recap.value = r
         }
@@ -811,7 +812,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 clusters.filter { it.size > 1 }
             }
-            .map { g -> DuplicateGroup(g.sortedByDescending(::score), g.maxBy(::score)) }
+            .map { g ->
+                // À égalité (fichiers identiques) : le nom le plus court (sans « (copie) », « (1) »…), puis le plus ancien
+                val order = compareByDescending<LocalTrack>(::score).thenBy { it.displayName.length }.thenBy { it.dateAdded }
+                val sorted = g.sortedWith(order)
+                DuplicateGroup(sorted, sorted.first())
+            }
             .sortedBy { it.keep.title.lowercase() }
     }
 

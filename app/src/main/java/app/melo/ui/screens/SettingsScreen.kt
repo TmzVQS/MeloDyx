@@ -290,6 +290,17 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
         }
 
         item {
+            val startTab by vm.prefs.libraryStartTab.collectAsStateWithLifecycle()
+            Group(stringResource(R.string.set_library_start), null) {
+                val options = listOf("SONGS" to R.string.lib_songs_short, "ALBUMS" to R.string.lib_albums_short,
+                    "ARTISTS" to R.string.lib_artists_short, "PLAYLISTS" to R.string.lib_playlists_short, "LAST" to R.string.library_start_last)
+                options.forEachIndexed { i, (key, label) ->
+                    Choice(stringResource(label), null, startTab == key, last = i == options.lastIndex) { vm.prefs.setLibraryStartTab(key) }
+                }
+            }
+        }
+
+        item {
             Group(stringResource(R.string.set_tidy), stringResource(R.string.tidy_footer)) {
                 Action(stringResource(R.string.dupes_title), c.accent, last = false) { vm.open(app.melo.ui.Route.Duplicates) }
                 Action(stringResource(R.string.cleanup_title), c.accent, last = true) { vm.open(app.melo.ui.Route.Cleanup) }

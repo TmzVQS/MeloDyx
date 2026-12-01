@@ -1,5 +1,14 @@
 package app.melo.ui.components
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -291,9 +300,23 @@ fun SearchField(
     modifier: Modifier = Modifier,
 ) {
     val c = Melo.colors
+    // Le champ ne prend la main qu'après un vrai toucher : au retour dans l'appli, Android redonne la main
+    // à la fenêtre et Compose la passerait sinon au premier champ venu, ce qui rouvrirait le clavier tout seul
+    var allowFocus by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(allowFocus, focused) {
+        // Toucher sans entrer dans le champ (défilement) : on referme la porte peu après
+        if (allowFocus && !focused) { kotlinx.coroutines.delay(1_500); if (!focused) allowFocus = false }
+    }
     Row(
         modifier.fillMaxWidth().padding(horizontal = 20.dp).height(42.dp).clip(RoundedCornerShape(12.dp))
-            .background(c.surface).padding(horizontal = 12.dp),
+            .background(c.surface).padding(horizontal = 12.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    allowFocus = true
+                }
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Search, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
@@ -308,7 +331,12 @@ fun SearchField(
                 cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder }
+                    .focusProperties { canFocus = allowFocus }
+                    .onFocusChanged { f ->
+                        focused = f.isFocused
+                        if (!f.isFocused) allowFocus = false
+                    },
             )
         }
         if (value.isNotEmpty()) {

@@ -114,23 +114,37 @@ class PlayerConnection(private val context: Context) {
             transitions.value++
             listenedId = mediaItem?.mediaId
             // « Fin du morceau » : on s'arrête dès que le suivant démarre tout seul
-            if (_sleep.value == SleepTimer.EndOfTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            // (y compris en répétition : le même titre qui recommence compte comme « morceau suivant »)
+            if (_sleep.value == SleepTimer.EndOfTrack &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) {
                 controller?.pause()
                 controller?.seekTo(0)
                 cancelSleepTimer()
             }
+        }
+        override fun onPlaybackStateChanged(state: Int) {
+            // Fin de la file atteinte : la minuterie « fin du morceau » a fait son travail
+            if (state == Player.STATE_ENDED && _sleep.value == SleepTimer.EndOfTrack) cancelSleepTimer()
         }
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             _error.value = error.errorCodeName
         }
     }
 
+    /** Connexion en cours (elle arrive un peu plus tard) ; compteur d'écoutes déjà lancé. */
+    private var connecting = false
+    private var trackerStarted = false
+
     fun connect() {
-        if (controller != null) return
-        startListenTracker()
+        // L'écran et le service de lecture appellent tous deux connect() : une seule connexion et
+        // un seul compteur d'écoutes, sinon chaque écoute serait comptée deux fois (historique, récap, Last.fm)
+        if (controller != null || connecting) return
+        connecting = true
+        if (!trackerStarted) { trackerStarted = true; startListenTracker() }
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         future.addListener({
+            connecting = false
             runCatching { future.get() }.getOrNull()?.let { c ->
                 controller = c
                 c.addListener(listener)

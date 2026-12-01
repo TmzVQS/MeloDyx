@@ -72,6 +72,20 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
 
     fun submit(q: String = query) { keyboard?.hide(); focus.clearFocus(); vm.submitSearch(q) }
 
+    // Appli quittée : le champ perd la main, sinon Android rouvre le clavier au retour
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) { keyboard?.hide(); focus.clearFocus() }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    // On fait défiler les résultats : le clavier se range
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) { keyboard?.hide(); focus.clearFocus() }
+    }
+
     // Chargement automatique de la page suivante en fin de liste
     val nearEnd by remember { derivedStateOf {
         val info = listState.layoutInfo

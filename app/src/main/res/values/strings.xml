@@ -142,6 +142,8 @@
         <item quantity="one">%1$d playlist exportée</item>
         <item quantity="other">%1$d playlists exportées</item>
     </plurals>
+    <string name="set_library_start">Bibliothèque : onglet à l\'ouverture</string>
+    <string name="library_start_last">Le dernier ouvert</string>
     <string name="set_tidy">Ranger la bibliothèque</string>
     <string name="tidy_footer">Repère les titres en double et ceux que tu n\'écoutes plus, pour libérer de la place. Rien n\'est effacé sans ta confirmation.</string>
     <string name="dupes_title">Doublons</string>
@@ -170,9 +172,44 @@
     <string name="recap_month">Ce mois-ci</string>
     <string name="recap_year">Cette année</string>
     <string name="recap_all">Depuis toujours</string>
-    <string name="recap_empty">Pas encore d\'écoute sur cette période. Les écoutes sont datées depuis la version 1.2.4.</string>
+    <string name="recap_empty">Pas encore d\'écoute sur cette période.</string>
     <string name="recap_empty_all">Pas encore d\'écoute. Une écoute compte après 30 secondes.</string>
-    <string name="recap_dated_since">Jours et heures d\'écoute connus depuis le %1$s.</string>
+    <string name="recap_dated_since">Chaque écoute est datée depuis le %1$s ; avant, l\'historique ne gardait que la première et la dernière écoute de chaque titre.</string>
+    <string name="recap_estimated">Une partie de ces écoutes est estimée : avant la version 1.2.4, seules la première et la dernière date d\'écoute de chaque titre étaient gardées, les autres sont réparties entre les deux.</string>
+    <string name="recap_highlights">En bref</string>
+    <string name="recap_fact_artist">Ton artiste n° 1 : %1$s (%2$s)</string>
+    <string name="recap_fact_track">Ton titre n° 1 : %1$s (%2$s)</string>
+    <string name="recap_fact_best_day">Ton plus gros jour : le %1$s (%2$s)</string>
+    <string name="recap_fact_weekday">Ton jour préféré pour écouter : le %1$s</string>
+    <string name="recap_moment_morning">Tu écoutes surtout le matin</string>
+    <string name="recap_moment_afternoon">Tu écoutes surtout l\'après-midi</string>
+    <string name="recap_moment_evening">Tu écoutes surtout le soir</string>
+    <string name="recap_moment_night">Tu écoutes surtout la nuit</string>
+    <plurals name="recap_fact_streak">
+        <item quantity="one">Ta plus longue série : %1$d jour d\'affilée</item>
+        <item quantity="other">Ta plus longue série : %1$d jours d\'affilée</item>
+    </plurals>
+    <string name="recap_fact_local">%1$d %% de tes écoutes depuis les fichiers du téléphone</string>
+    <string name="recap_fact_decade">Ta décennie préférée : les années %1$d</string>
+    <string name="recap_new_artists">Découvertes</string>
+    <string name="recap_decades">Décennies</string>
+    <string name="recap_decade_label">%1$d</string>
+    <string name="recap_by_month">Mois par mois</string>
+    <string name="recap_last_12_months">Les 12 derniers mois</string>
+    <string name="recap_weekdays">Jours de la semaine</string>
+    <string name="recap_streak_unit">jours d\'affilée (record)</string>
+    <plurals name="recap_listens_unit">
+        <item quantity="one">écoute</item>
+        <item quantity="other">écoutes</item>
+    </plurals>
+    <plurals name="recap_unique_tracks">
+        <item quantity="one">titre différent</item>
+        <item quantity="other">titres différents</item>
+    </plurals>
+    <plurals name="recap_unique_artists">
+        <item quantity="one">artiste</item>
+        <item quantity="other">artistes</item>
+    </plurals>
     <string name="recap_top_artists">Artistes</string>
     <string name="recap_top_tracks">Titres</string>
     <string name="recap_top_albums">Albums</string>

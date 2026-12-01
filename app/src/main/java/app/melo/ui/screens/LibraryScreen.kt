@@ -132,7 +132,12 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     val albumSort by vm.prefs.albumSort.collectAsStateWithLifecycle()
     val autoLists by vm.autoPlaylists.collectAsStateWithLifecycle()
     val pins by vm.pins.collectAsStateWithLifecycle()
-    var view by rememberSaveable { mutableStateOf(LibView.SONGS) }
+    // Onglet d'ouverture choisi dans les réglages (ou le dernier ouvert)
+    var view by rememberSaveable {
+        val start = vm.prefs.libraryStartTab.value.let { if (it == "LAST") vm.prefs.libraryLastTab else it }
+        mutableStateOf(LibView.entries.firstOrNull { it.name == start } ?: LibView.SONGS)
+    }
+    LaunchedEffect(view) { vm.prefs.libraryLastTab = view.name }
     var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var creatingSmart by remember { mutableStateOf(false) }
     var showTrash by remember { mutableStateOf(false) }

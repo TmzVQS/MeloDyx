@@ -452,7 +452,16 @@ class Downloads(
             else setStatus(track.id, Status.CANCELED)
         } catch (t: Throwable) {
             requeue.remove(track.id)
-            update(track.id) { it.copy(status = Status.FAILED, error = friendlyError(t)) }
+            // Coupé par la perte du Wi-Fi (option « Seulement en Wi-Fi ») ou par la pause : pas un échec, il attendra
+            val wifiLost = prefs.wifiOnly.value && !currentlyUnmetered()
+            if (_blocked.value != null || wifiLost) {
+                // Wi-Fi perdu avant que le système ne l'ait signalé : la file se bloque tout de suite
+                // (sinon ce titre serait repris aussitôt et échouerait en boucle)
+                if (wifiLost) _unmetered.value = false
+                update(track.id) { it.copy(status = Status.QUEUED, progress = 0f, error = null) }
+            } else {
+                update(track.id) { it.copy(status = Status.FAILED, error = friendlyError(t)) }
+            }
         } finally {
             requeue.remove(track.id)
             work.deleteRecursively()
