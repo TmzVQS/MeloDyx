@@ -152,7 +152,8 @@ fun rowStateOf(item: Downloads.Item?, alreadyOnPhone: Boolean): RowState = when 
     item == null -> RowState.NEW
     item.status == Downloads.Status.QUEUED -> RowState.QUEUED
     item.status == Downloads.Status.DOWNLOADING || item.status == Downloads.Status.CONVERTING -> RowState.LOADING
-    item.status == Downloads.Status.DONE -> RowState.DONE
+    // Téléchargé puis supprimé du téléphone : on repropose le téléchargement
+    item.status == Downloads.Status.DONE -> RowState.NEW
     item.status == Downloads.Status.FAILED -> RowState.FAILED
     else -> RowState.NEW
 }

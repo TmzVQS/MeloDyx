@@ -3,6 +3,7 @@ package app.melo.ui.screens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.melo.R
 import app.melo.download.Downloads.Status
 import app.melo.download.Engine
+import app.melo.data.label
 import app.melo.ui.AppViewModel
 import app.melo.ui.components.EmptyState
 import app.melo.ui.components.LargeTitle
@@ -39,6 +41,11 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
     val c = Melo.colors
     val list by vm.downloads.items.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
+    val oldFiles by vm.downloads.oldFilesToDelete.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val deleteLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { r -> if (r.resultCode == android.app.Activity.RESULT_OK) vm.downloads.clearOldFiles() }
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item {
@@ -55,6 +62,23 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                     modifier = Modifier.padding(horizontal = 20.dp))
             }
         }
+        if (oldFiles.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            item {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text(
+                        context.resources.getQuantityString(R.plurals.old_files, oldFiles.size, oldFiles.size),
+                        color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = {
+                        val sender = android.provider.MediaStore.createDeleteRequest(context.contentResolver, oldFiles).intentSender
+                        deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
+                    }) { Text(stringResource(R.string.delete), color = c.accent) }
+                }
+            }
+        }
         if (list.isEmpty()) {
             item { EmptyState(Icons.Rounded.DownloadDone, stringResource(R.string.downloads_empty_title), stringResource(R.string.downloads_empty_body)) }
         }
@@ -63,14 +87,15 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                 Status.QUEUED -> stringResource(R.string.status_queued)
                 Status.DOWNLOADING -> stringResource(R.string.status_downloading, (item.progress * 100).toInt())
                 Status.CONVERTING -> stringResource(R.string.status_converting)
-                Status.DONE -> stringResource(R.string.status_done)
+                Status.DONE -> item.note ?: stringResource(R.string.status_done)
                 Status.FAILED -> item.error ?: stringResource(R.string.err_unknown)
                 Status.CANCELED -> stringResource(R.string.status_canceled)
             }
             Column {
+                val kind = if (item.replaceUri != null) stringResource(R.string.status_replace, item.format.label) else item.format.label
                 TrackRow(
                     title = item.track.title,
-                    subtitle = status,
+                    subtitle = "$status · $kind",
                     artwork = { RemoteArtwork(item.track.thumbnailUrl, 48.dp) },
                     playing = false,
                     onClick = {},

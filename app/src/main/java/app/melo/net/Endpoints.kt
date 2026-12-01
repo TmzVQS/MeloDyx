@@ -37,6 +37,10 @@ object Endpoints {
     /** Hôte des liens de playlists Apple Music partagés (import des titres uniquement). */
     const val APPLE_MUSIC_HOST = "music.apple.com"
 
+    /** Paroles (LRCLIB, base libre) : seuls titre, artiste et durée sont envoyés. */
+    const val LYRICS_GET = "https://lrclib.net/api/get"
+    const val LYRICS_SEARCH = "https://lrclib.net/api/search"
+
     /** Dernière release publiée d'un dépôt public (mises à jour de l'appli). */
     fun latestRelease(repo: String) = "https://api.github.com/repos/$repo/releases/latest"
 

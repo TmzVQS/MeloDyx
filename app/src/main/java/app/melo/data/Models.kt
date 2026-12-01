@@ -27,7 +27,7 @@ data class Track(
     }
 }
 
-/** Un MP3 présent sur le téléphone. */
+/** Un morceau présent sur le téléphone (dossier Musique/Mélo). */
 data class LocalTrack(
     val id: Long,
     val uri: Uri,
@@ -36,7 +36,35 @@ data class LocalTrack(
     val durationMs: Long,
     val dateAdded: Long,
     val sizeBytes: Long,
-)
+    val displayName: String = "",
+) {
+    /** Format déduit de l'extension du fichier (null si inconnu). */
+    val format: AudioFormat?
+        get() = displayName.substringAfterLast('.', "").lowercase().let { ext ->
+            AudioFormat.entries.firstOrNull { it.matches(ext) }
+        }
+}
+
+/** Libellé court du format : « Opus », « M4A », « MP3 ». */
+val AudioFormat.label: String
+    get() = when (this) {
+        AudioFormat.OPUS -> "Opus"
+        AudioFormat.M4A -> "M4A"
+        AudioFormat.MP3 -> "MP3"
+    }
+
+/**
+ * Répare un texte UTF-8 lu à tort en Windows-1252 par l'indexeur d'Android
+ * (« Lâ€™enfer » → « L’enfer »). Ne touche à rien si le texte est déjà correct.
+ */
+fun fixMojibake(s: String): String {
+    if (s.none { it in "ÃÂâ€" }) return s
+    return runCatching {
+        val bytes = s.toByteArray(charset("windows-1252"))
+        val decoded = String(bytes, Charsets.UTF_8)
+        if ('\uFFFD' in decoded) s else decoded
+    }.getOrDefault(s)
+}
 
 enum class SearchMode { MUSIC, VIDEOS }
 

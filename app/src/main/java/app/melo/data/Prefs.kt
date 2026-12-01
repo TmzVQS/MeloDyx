@@ -17,12 +17,24 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class AudioFormat(
     val ytdlpSelector: String,
     val ytdlpAudioFormat: String,
+    /** Extension produite par yt-dlp. */
     val extension: String,
     val mimeType: String,
+    /** Autres extensions reconnues comme ce format. */
+    val aliases: Set<String> = emptySet(),
 ) {
-    OPUS("bestaudio[acodec=opus]/bestaudio", "opus", "opus", "audio/ogg"),
+    OPUS("bestaudio[acodec=opus]/bestaudio", "opus", "opus", "audio/ogg", setOf("ogg")),
     M4A("bestaudio[ext=m4a]/bestaudio", "m4a", "m4a", "audio/mp4"),
-    MP3("bestaudio/best", "mp3", "mp3", "audio/mpeg"),
+    MP3("bestaudio/best", "mp3", "mp3", "audio/mpeg");
+
+    /**
+     * Extension du fichier rangé dans la bibliothèque. Avant Android 10, l'indexeur
+     * ne connaît pas « .opus » : on enregistre alors le même flux en « .ogg ».
+     */
+    val storedExtension: String
+        get() = if (this == OPUS && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) "ogg" else extension
+
+    fun matches(ext: String) = ext == extension || ext in aliases
 }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -45,6 +57,10 @@ class Prefs(context: Context) {
 
     private val _mode = MutableStateFlow(readEnum(KEY_MODE, SearchMode.MUSIC))
     val searchMode: StateFlow<SearchMode> = _mode.asStateFlow()
+
+    private val _lyrics = MutableStateFlow(sp.getBoolean(KEY_LYRICS, true))
+    val lyricsEnabled: StateFlow<Boolean> = _lyrics.asStateFlow()
+    fun setLyricsEnabled(on: Boolean) { sp.edit { putBoolean(KEY_LYRICS, on) }; _lyrics.value = on }
 
     private val _autoCheckApp = MutableStateFlow(sp.getBoolean(KEY_AUTO_APP, true))
     val autoCheckAppUpdates: StateFlow<Boolean> = _autoCheckApp.asStateFlow()
@@ -71,5 +87,6 @@ class Prefs(context: Context) {
         const val KEY_LAST_UPDATE = "last_engine_update_check"
         const val KEY_ASKED_PERM = "asked_permissions"
         const val KEY_AUTO_APP = "auto_check_app_updates"
+        const val KEY_LYRICS = "lyrics_enabled"
     }
 }

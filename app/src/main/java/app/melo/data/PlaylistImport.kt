@@ -54,14 +54,23 @@ object PlaylistImport {
             ?.substringBefore(" - ")?.trim().orEmpty()
 
         // 1) Données complètes de la page (liste des titres avec artiste)
-        val fromServerData = scriptJson(html, """id="serialized-server-data"""")
+        val withIds = scriptJson(html, """id="serialized-server-data"""")
             ?.let { collectSongs(it) }.orEmpty()
+        val fromServerData = withIds.map { it.second }
         // 2) Repli : balisage schema.org
         val fromLd = Regex("""<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
             .findAll(html).flatMap { m -> parseJson(m.groupValues[1])?.let { collectLdTracks(it) }.orEmpty() }
             .toList()
 
-        val songs = (fromServerData.ifEmpty { fromLd }).distinct()
+        var songs = (fromServerData.ifEmpty { fromLd }).distinct()
+        // Lien vers un seul titre : la page contient tout l'album, on ne garde que ce titre.
+        val trackId = Regex("""[?&]i=(\d+)""").find(url)?.groupValues?.get(1)
+        if (trackId != null) {
+            // Les titres de la page portent l'identifiant « track-lockup - <album> - <titre> »
+            songs = withIds.filter { (id, _) -> id.endsWith(" - $trackId") || id == trackId }.map { it.second }.distinct()
+        } else if (url.contains("/song/")) {
+            songs = (fromLd.firstOrNull() ?: songs.firstOrNull())?.let { listOf(it) } ?: emptyList()
+        }
         if (songs.isEmpty()) throw ImportException("empty")
         ImportedPlaylist(name, songs)
     }
@@ -131,14 +140,17 @@ object PlaylistImport {
         if (t.startsWith("[")) JSONArray(t) else JSONObject(t)
     }.getOrNull()
 
-    /** Parcourt tout le JSON et garde les objets « titre + nom d'artiste ». */
-    private fun collectSongs(node: Any?, out: MutableList<SongRef> = mutableListOf()): List<SongRef> {
+    /** Parcourt tout le JSON et garde les objets « titre + nom d'artiste » (avec leur identifiant). */
+    private fun collectSongs(
+        node: Any?,
+        out: MutableList<Pair<String, SongRef>> = mutableListOf(),
+    ): List<Pair<String, SongRef>> {
         when (node) {
             is JSONObject -> {
                 val title = node.optString("title")
                 val artist = node.optString("artistName")
                 if (title.isNotBlank() && artist.isNotBlank() && node.has("duration")) {
-                    out += SongRef(title, artist)
+                    out += node.optString("id") to SongRef(title, artist)
                 }
                 node.keys().forEach { collectSongs(node.opt(it), out) }
             }

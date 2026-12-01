@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -32,11 +33,22 @@ class Downloads(
     data class Item(
         val track: Track,
         val status: Status,
+        /** Format choisi au moment de la demande (un changement de réglage n'affecte pas la file). */
+        val format: AudioFormat,
+        /** Fichier existant à remplacer une fois le nouveau enregistré (changement de format). */
+        val replaceUri: Uri? = null,
         val progress: Float = 0f,
         val error: String? = null,
+        /** Remarque non bloquante (ex. ancien fichier conservé). */
+        val note: String? = null,
     ) {
         val isActive get() = status == Status.QUEUED || status == Status.DOWNLOADING || status == Status.CONVERTING
     }
+
+    private val _oldFiles = MutableStateFlow<List<Uri>>(emptyList())
+    /** Anciens fichiers qu'Android n'a pas laissé supprimer sans confirmation. */
+    val oldFilesToDelete: StateFlow<List<Uri>> = _oldFiles.asStateFlow()
+    fun clearOldFiles() { _oldFiles.value = emptyList(); library.refresh() }
 
     private val _items = MutableStateFlow<List<Item>>(emptyList())
     val items: StateFlow<List<Item>> = _items.asStateFlow()
@@ -46,14 +58,15 @@ class Downloads(
     private val _downloaded = MutableStateFlow(indexPrefs.all.keys.toSet())
     val downloadedIds: StateFlow<Set<String>> = _downloaded.asStateFlow()
 
-    fun enqueue(track: Track) {
+    fun enqueue(track: Track, replace: Uri? = null, format: AudioFormat = prefs.format.value) {
         var added = false
+        val fresh = Item(track, Status.QUEUED, format, replace)
         _items.update { list ->
             val existing = list.firstOrNull { it.track.id == track.id }
             when {
-                existing == null -> { added = true; list + Item(track, Status.QUEUED) }
+                existing == null -> { added = true; list + fresh }
                 existing.isActive -> list
-                else -> { added = true; list.map { if (it.track.id == track.id) Item(track, Status.QUEUED) else it } }
+                else -> { added = true; list.map { if (it.track.id == track.id) fresh else it } }
             }
         }
         if (added) {
@@ -61,7 +74,7 @@ class Downloads(
         }
     }
 
-    fun enqueueAll(tracks: List<Track>) = tracks.forEach(::enqueue)
+    fun enqueueAll(tracks: List<Track>) = tracks.forEach { enqueue(it) }
 
     fun cancel(id: String) {
         val item = _items.value.firstOrNull { it.track.id == id } ?: return
@@ -73,25 +86,56 @@ class Downloads(
     }
 
     fun retry(id: String) {
-        _items.value.firstOrNull { it.track.id == id }?.let { enqueue(it.track) }
+        _items.value.firstOrNull { it.track.id == id }?.let { enqueue(it.track, it.replaceUri, it.format) }
     }
 
     fun clearFinished() = _items.update { list -> list.filter { it.isActive } }
 
+    init {
+        // Anciennes entrées enregistrées avec « external_primary » : remises dans la forme unique
+        val fix = indexPrefs.all.mapNotNull { (k, v) ->
+            (v as? String)?.let { val n = LibraryRepo.normalize(it); if (n != it) k to n else null }
+        }
+        if (fix.isNotEmpty()) indexPrefs.edit { fix.forEach { (k, v) -> putString(k, v) } }
+    }
+
     /** Oublie qu'un morceau a été téléchargé (après suppression du fichier). */
     fun forget(uri: Uri) {
-        val key = indexPrefs.all.entries.firstOrNull { it.value == uri.toString() }?.key ?: return
+        val target = LibraryRepo.normalize(uri).toString()
+        val key = indexPrefs.all.entries.firstOrNull { it.value == target }?.key ?: return
         indexPrefs.edit { remove(key) }
         _downloaded.value = _downloaded.value - key
     }
 
-    /** Supprime de l'index les morceaux dont le fichier n'existe plus. */
+    /** Supprime de l'index les morceaux dont le fichier n'existe vraiment plus. */
     fun pruneIndex(existing: Set<Uri>) {
-        val stale = indexPrefs.all.filter { (_, v) -> (v as? String)?.toUri() !in existing }.keys
+        val stale = indexPrefs.all.filter { (_, v) ->
+            val uri = (v as? String)?.toUri() ?: return@filter true
+            // Vérification directe : la liste de la bibliothèque peut être en retard d'un rafraîchissement
+            uri !in existing && !exists(uri)
+        }.keys
         if (stale.isEmpty()) return
         indexPrefs.edit { stale.forEach { remove(it) } }
         _downloaded.value = _downloaded.value - stale
     }
+
+    private fun exists(uri: Uri): Boolean = runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.BaseColumns._ID), null, null, null)
+            ?.use { it.count > 0 } ?: false
+    }.getOrDefault(true) // en cas de doute, on garde l'entrée
+
+    /** Fichier local d'un morceau téléchargé, d'après son identifiant YouTube. */
+    fun uriOf(id: String): Uri? = (indexPrefs.getString(id, null))?.toUri()
+
+    /** Identifiant YouTube d'un fichier téléchargé par Mélo (null si inconnu). */
+    fun idOf(uri: Uri): String? {
+        val target = LibraryRepo.normalize(uri).toString()
+        return indexPrefs.all.entries.firstOrNull { it.value == target }?.key
+    }
+
+    /** Index inversé fichier → identifiant YouTube, pour les traitements en lot. */
+    fun idsByUri(): Map<String, String> =
+        indexPrefs.all.entries.mapNotNull { (k, v) -> (v as? String)?.let { it to k } }.toMap()
 
     internal fun nextQueued(): Item? = _items.value.firstOrNull { it.status == Status.QUEUED }
 
@@ -107,7 +151,7 @@ class Downloads(
             work.deleteRecursively()
             work.mkdirs()
 
-            val format = prefs.format.value
+            val format = item.format
             val request = YoutubeDLRequest(track.url).apply {
                 addOption("--no-playlist")
                 addOption("-f", format.ytdlpSelector)
@@ -151,10 +195,26 @@ class Downloads(
             val output = work.listFiles()?.firstOrNull { it.extension.equals(format.extension, true) }
                 ?: error(context.getString(R.string.err_no_output))
             update(track.id) { it.copy(status = Status.CONVERTING, progress = 1f) }
-            val uri = library.importAudio(output, track.fileName(format.extension), format.mimeType)
+            val uri = library.importAudio(output, track.fileName(format.storedExtension), format.mimeType)
             indexPrefs.edit { putString(track.id, uri.toString()) }
             _downloaded.value = _downloaded.value + track.id
-            update(track.id) { it.copy(status = Status.DONE, progress = 1f) }
+            // Remplacement : on ne supprime l'ancien fichier qu'une fois le nouveau bien enregistré
+            var note: String? = null
+            item.replaceUri?.takeIf { it != uri }?.let { old ->
+                val deleted = runCatching { context.contentResolver.delete(old, null, null) > 0 }.getOrDefault(false)
+                if (!deleted) {
+                    note = context.getString(R.string.replace_kept_old)
+                    _oldFiles.update { (it + old).distinct() }
+                }
+                library.refresh()
+            }
+            update(track.id) { it.copy(status = Status.DONE, progress = 1f, note = note) }
+            // Paroles récupérées dès maintenant pour qu'elles marchent hors ligne
+            app.melo.MeloApp.instance.let { app ->
+                if (app.prefs.lyricsEnabled.value) app.scope.launch {
+                    app.lyrics.get(track.title, track.artist, track.durationSec, allowNetwork = true)
+                }
+            }
         } catch (_: YoutubeDL.CanceledException) {
             setStatus(track.id, Status.CANCELED)
         } catch (t: Throwable) {
@@ -174,6 +234,7 @@ class Downloads(
             raw.contains("Video unavailable", true) || raw.contains("Private video", true) ->
                 context.getString(R.string.err_unavailable)
             raw.contains("age", true) && raw.contains("confirm", true) -> context.getString(R.string.err_age)
+            raw.contains("No space left", true) || raw.contains("ENOSPC", true) -> context.getString(R.string.err_no_space)
             else -> raw.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("ERROR") }
                 ?.removePrefix("ERROR:")?.trim()?.take(200)
                 ?: raw.lineSequence().lastOrNull { it.isNotBlank() }?.take(200)

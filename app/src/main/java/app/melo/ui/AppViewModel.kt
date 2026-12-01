@@ -11,10 +11,12 @@ import app.melo.data.LocalTrack
 import app.melo.data.Match
 import app.melo.data.PlaylistImport
 import app.melo.data.SearchMode
+import app.melo.data.SongRef
 import app.melo.data.Track
 import app.melo.data.UnsupportedLinkException
 import app.melo.data.YouTubeRepo
 import app.melo.download.Engine
+import app.melo.net.Endpoints
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,7 +49,17 @@ sealed interface ListState {
         /** Titres importés introuvables sur YouTube Music. */
         val notFound: List<String> = emptyList(),
         val isCollection: Boolean = false,
+        /** Source de la collection, pour l'enregistrer comme playlist (et la resynchroniser). */
+        val sourceKey: String? = null,
     ) : ListState
+}
+
+data class ResolvedEntry(val entry: app.melo.data.PlaylistEntry, val local: LocalTrack?)
+
+data class ResolvedPlaylist(val playlist: app.melo.data.LocalPlaylist, val items: List<ResolvedEntry>) {
+    val localTracks: List<LocalTrack> get() = items.mapNotNull { it.local }
+    val sizeBytes: Long get() = items.sumOf { it.local?.sizeBytes ?: 0L }
+    val missing: List<app.melo.data.Track> get() = items.filter { it.local == null }.map { it.entry.toTrack() }
 }
 
 /** Savoir si un morceau est déjà sur le téléphone (par identifiant, ou par titre + artiste). */
@@ -100,10 +113,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var searchResults: YouTubeRepo.Results? = null
     private var searchJob: Job? = null
+    @Volatile private var lastSubmitted: String? = null
 
     init {
         _query.debounce(250).distinctUntilChanged().onEach { q ->
-            _suggestions.value = if (q.length < 2) emptyList() else YouTubeRepo.suggestions(q)
+            // Pas de suggestions pour une recherche qui vient d'être lancée
+            val list = if (q.length < 2 || q == lastSubmitted) emptyList() else YouTubeRepo.suggestions(q)
+            _suggestions.value = if (_query.value == lastSubmitted) emptyList() else list
         }.launchIn(viewModelScope)
     }
 
@@ -115,6 +131,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearSearch() {
         searchJob?.cancel()
+        lastSubmitted = null
         _query.value = ""
         _suggestions.value = emptyList()
         _search.value = ListState.Idle
@@ -123,6 +140,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun submitSearch(text: String = _query.value) {
         val q = text.trim()
         if (q.isEmpty()) return
+        lastSubmitted = q
         _query.value = q
         _suggestions.value = emptyList()
         searchJob?.cancel()
@@ -136,9 +154,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val r = YouTubeRepo.search(q, prefs.searchMode.value)
                 searchResults = r
+                val collection = link != null && r.tracks.size > 1
                 _search.value = ListState.Ready(
-                    title = "", tracks = r.tracks, hasMore = r.hasMore,
-                    isCollection = link != null && r.tracks.size > 1,
+                    title = r.name, tracks = r.tracks, hasMore = r.hasMore,
+                    isCollection = collection, sourceKey = if (collection) link else null,
                 )
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
@@ -195,7 +214,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _detail.value = ListState.Loading()
         viewModelScope.launch {
             _detail.value = try {
-                ListState.Ready(p.title, account.playlistTracks(p.id), isCollection = true)
+                ListState.Ready(p.title, account.playlistTracks(p.id), isCollection = true, sourceKey = "yt-playlist:${p.id}")
             } catch (t: Throwable) {
                 ListState.Error(describe(t))
             }
@@ -206,17 +225,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { importApple(link.trim(), _detail) }
     }
 
-    fun importFromText(text: String) {
+    fun importFromText(text: String, name: String) {
         val playlist = PlaylistImport.fromText(text)
         if (playlist.songs.isEmpty()) return
-        viewModelScope.launch { matchInto(playlist.name.ifBlank { str(R.string.import_text_title) }, playlist.songs, _detail) }
+        viewModelScope.launch {
+            val key = if (name.isBlank()) "text:${System.currentTimeMillis()}" else "text:" + PlaylistImport.norm(name)
+            matchInto(name.ifBlank { str(R.string.import_text_title) }, playlist.songs, _detail, key)
+        }
     }
 
     private suspend fun importApple(link: String, into: MutableStateFlow<ListState>) {
         into.value = ListState.Loading()
         try {
             val p = PlaylistImport.fromAppleMusic(link)
-            matchInto(p.name.ifBlank { str(R.string.import_apple_title) }, p.songs, into)
+            matchInto(p.name.ifBlank { str(R.string.import_apple_title) }, p.songs, into, link)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             into.value = ListState.Error(
@@ -225,7 +247,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun matchInto(title: String, songs: List<app.melo.data.SongRef>, into: MutableStateFlow<ListState>) {
+    private suspend fun matchInto(
+        title: String, songs: List<app.melo.data.SongRef>, into: MutableStateFlow<ListState>, sourceKey: String?,
+    ) {
         into.value = ListState.Loading(0, songs.size)
         val matches: List<Match> = PlaylistImport.match(songs) { done -> into.value = ListState.Loading(done, songs.size) }
         into.value = ListState.Ready(
@@ -235,6 +259,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 listOf(m.ref.artist, m.ref.title).filter { it.isNotBlank() }.joinToString(" - ")
             },
             isCollection = true,
+            sourceKey = sourceKey,
         )
     }
 
@@ -246,6 +271,130 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         account.logout()
         _playlists.value = null
     }
+
+    // ------------------------------------------------------------ Playlists de la bibliothèque
+
+    val playlistsStore = app.playlists
+
+    val savedSources: StateFlow<Set<String>> = app.playlists.all
+        .map { list -> list.mapNotNullTo(HashSet()) { it.sourceKey } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Playlists avec, pour chaque titre, le fichier local s'il est déjà téléchargé. */
+    val localPlaylists: StateFlow<List<ResolvedPlaylist>> =
+        combine(app.playlists.all, library.tracks, downloads.downloadedIds) { lists, local, _ ->
+            val byUri = local.associateBy { it.uri }
+            val byKey = HashMap<String, LocalTrack>().apply {
+                local.forEach { t ->
+                    putIfAbsent(DownloadedIndex.key(t.title, t.artist), t)
+                    putIfAbsent(DownloadedIndex.key(t.title, ""), t)
+                }
+            }
+            lists.map { p ->
+                ResolvedPlaylist(p, p.entries.map { e ->
+                    val file = downloads.uriOf(e.id)?.let(byUri::get)
+                        ?: byKey[DownloadedIndex.key(e.title, e.artist)] ?: byKey[DownloadedIndex.key(e.title, "")]
+                    ResolvedEntry(e, file)
+                })
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Enregistre la collection affichée comme playlist de la bibliothèque. */
+    fun saveCollection(s: ListState.Ready) {
+        playlistsStore.save(s.title.ifBlank { str(R.string.import_apple_title) }, s.sourceKey, s.tracks)
+    }
+
+    fun saveAndDownloadMissing(s: ListState.Ready) {
+        saveCollection(s)
+        downloadMissing(s.tracks)
+    }
+
+    fun deletePlaylist(id: String) = playlistsStore.delete(id)
+    fun renamePlaylist(id: String, name: String) { if (name.isNotBlank()) playlistsStore.rename(id, name.trim()) }
+
+    // ------------------------------------------------------------ Paroles
+
+    suspend fun lyricsFor(title: String, artist: String, durationSec: Long): app.melo.data.Lyrics? =
+        app.lyrics.get(title, artist, durationSec, allowNetwork = prefs.lyricsEnabled.value)
+
+    // ------------------------------------------------------------ Stockage
+
+    data class FormatStat(val format: app.melo.data.AudioFormat?, val count: Int, val bytes: Long)
+    data class Storage(val tracks: Int, val bytes: Long, val freeBytes: Long, val byFormat: List<FormatStat> = emptyList())
+
+    val storage: StateFlow<Storage> = library.tracks.map { list ->
+        val free = runCatching {
+            android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path).availableBytes
+        }.getOrDefault(0L)
+        val byFormat = list.groupBy { it.format }
+            .map { (f, l) -> FormatStat(f, l.size, l.sumOf { it.sizeBytes }) }
+            .sortedByDescending { it.count }
+        Storage(list.size, list.sumOf { it.sizeBytes }, free, byFormat)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, Storage(0, 0, 0))
+
+    // ------------------------------------------------------------ Changement de format
+
+    /**
+     * Morceaux qui ne sont pas au format choisi.
+     * - [replaceable] : téléchargés par Mélo (lien YouTube connu) → re-téléchargeables au bon format ;
+     * - [notReplaceable] : origine inconnue (ex. installation précédente) → laissés tels quels.
+     */
+    data class FormatMismatch(val replaceable: List<Pair<LocalTrack, String>>, val orphans: List<LocalTrack>) {
+        val notReplaceable get() = orphans.size
+    }
+
+    val formatMismatch: StateFlow<FormatMismatch> =
+        combine(library.tracks, prefs.format, downloads.downloadedIds) { list, target, _ ->
+            val others = list.filter { it.format != target }
+            val ids = downloads.idsByUri()
+            val withId = others.mapNotNull { t -> ids[t.uri.toString()]?.let { t to it } }
+            val known = withId.mapTo(HashSet()) { it.first.id }
+            FormatMismatch(withId, others.filter { it.id !in known })
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, FormatMismatch(emptyList(), emptyList()))
+
+    private val _rematch = MutableStateFlow<ListState.Loading?>(null)
+    /** Progression de la recherche des morceaux sans lien YouTube connu. */
+    val rematch: StateFlow<ListState.Loading?> = _rematch.asStateFlow()
+
+    /**
+     * Morceaux d'origine inconnue : on les retrouve sur YouTube Music par titre et
+     * artiste (comme un import), puis on les remplace au format choisi.
+     * Renvoie le nombre de morceaux introuvables.
+     */
+    fun rematchAndReplaceOrphans() {
+        val orphans = formatMismatch.value.orphans
+        if (orphans.isEmpty() || _rematch.value != null) return
+        viewModelScope.launch {
+            _rematch.value = ListState.Loading(0, orphans.size)
+            val refs = orphans.map { SongRef(it.title, it.artist) }
+            val matches = PlaylistImport.match(refs) { done -> _rematch.value = ListState.Loading(done, orphans.size) }
+            matches.forEachIndexed { i, m ->
+                val local = orphans[i]
+                m.track?.let { downloads.enqueue(it, replace = local.uri) }
+            }
+            _rematch.value = null
+            _rematchMissed.value = matches.count { it.track == null }
+        }
+    }
+
+    private val _rematchMissed = MutableStateFlow<Int?>(null)
+    val rematchMissed: StateFlow<Int?> = _rematchMissed.asStateFlow()
+
+    /** Identifiant YouTube d'un morceau local, s'il a été téléchargé par Mélo. */
+    fun youtubeIdOf(t: LocalTrack): String? = downloads.idOf(t.uri)
+
+    /** Re-télécharge un morceau au format choisi ; l'ancien fichier est supprimé ensuite. */
+    fun replaceWithCurrentFormat(t: LocalTrack) {
+        val id = downloads.idOf(t.uri) ?: return
+        downloads.enqueue(localToTrack(t, id), replace = t.uri)
+    }
+
+    fun replaceAllWithCurrentFormat() {
+        formatMismatch.value.replaceable.forEach { (t, id) -> downloads.enqueue(localToTrack(t, id), replace = t.uri) }
+    }
+
+    private fun localToTrack(t: LocalTrack, id: String) =
+        Track(id, Endpoints.watch(id), t.title, t.artist, t.durationMs / 1000, null)
 
     // ------------------------------------------------------------ Actions
 

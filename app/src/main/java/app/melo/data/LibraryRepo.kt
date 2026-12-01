@@ -60,6 +60,7 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DISPLAY_NAME,
         )
         val (selection, args) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?" to arrayOf("$RELATIVE_DIR/%")
@@ -79,17 +80,19 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
             val iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val iDate = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
             val iSize = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+            val iName = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             while (c.moveToNext()) {
                 val id = c.getLong(iId)
                 val artist = c.getString(iArtist)
                 out += LocalTrack(
                     id = id,
                     uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
-                    title = c.getString(iTitle) ?: "",
-                    artist = if (artist == null || artist == MediaStore.UNKNOWN_STRING) "" else artist,
+                    title = fixMojibake(c.getString(iTitle) ?: ""),
+                    artist = if (artist == null || artist == MediaStore.UNKNOWN_STRING) "" else fixMojibake(artist),
                     durationMs = c.getLong(iDur),
                     dateAdded = c.getLong(iDate),
                     sizeBytes = c.getLong(iSize),
+                    displayName = c.getString(iName) ?: "",
                 )
             }
         }
@@ -104,7 +107,7 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
             importLegacy(source, displayName, mimeType)
         }
         refresh()
-        uri
+        normalize(uri)
     }
 
     private fun importScoped(source: File, displayName: String, mimeType: String): Uri {
@@ -154,6 +157,18 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
 
     companion object {
         const val APP_DIR = "Mélo"
+
+        /**
+         * Forme unique d'une adresse MediaStore : Android renvoie « external_primary »
+         * à l'insertion mais « external » à la lecture, pour le même fichier.
+         */
+        fun normalize(uri: Uri): Uri {
+            if (uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY) return uri
+            val id = runCatching { ContentUris.parseId(uri) }.getOrNull()?.takeIf { it >= 0 } ?: return uri
+            return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+        }
+
+        fun normalize(uri: String): String = normalize(Uri.parse(uri)).toString()
         val RELATIVE_DIR = "${Environment.DIRECTORY_MUSIC}/$APP_DIR"
     }
 }

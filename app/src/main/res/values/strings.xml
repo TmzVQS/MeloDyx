@@ -57,6 +57,9 @@
     <string name="import_text_action">Liste de titres</string>
     <string name="import_text_title">Importer une liste</string>
     <string name="import_text_body">Un titre par ligne, au format « Artiste - Titre ».</string>
+    <string name="playlist_name">Nom de la playlist</string>
+    <string name="rename_playlist">Renommer</string>
+    <string name="save">OK</string>
     <string name="import_text_placeholder">Daft Punk - One More Time</string>
     <string name="import_apple_title">Playlist importée</string>
     <string name="import_matching">Recherche des titres… %1$d / %2$d</string>
@@ -129,11 +132,73 @@
     <string name="update_footer">Les nouvelles versions viennent des releases GitHub du projet. Android demande une confirmation avant d\'installer.</string>
     <string name="update_banner">Mélo %1$s est disponible</string>
 
+    <!-- Playlists de la bibliothèque -->
+    <string name="lib_playlists">Playlists · %1$d</string>
+    <string name="lib_playlists_empty_title">Aucune playlist</string>
+    <string name="lib_playlists_empty_body">Ouvre une playlist (Apple Music, YouTube ou un lien), puis « Télécharger les manquants » ou « Enregistrer la playlist ».</string>
+    <string name="playlist_counts">%1$d titres · %2$d sur le téléphone</string>
+    <string name="playlist_page_counts">%1$d titres · %2$d sur le téléphone · %3$s</string>
+    <string name="download_missing_long">Télécharger les %1$d manquants</string>
+    <string name="not_on_phone">%1$s · pas encore téléchargé</string>
+    <string name="delete_playlist">Supprimer la playlist (pas les morceaux)</string>
+    <string name="save_playlist">Enregistrer</string>
+    <string name="in_library">Dans la bibliothèque</string>
+
+    <!-- Paroles -->
+    <string name="cd_lyrics">Paroles</string>
+    <string name="lyrics_none">Pas de paroles pour ce titre</string>
+    <string name="lyrics_not_synced">Paroles non synchronisées</string>
+    <string name="set_lyrics">Paroles</string>
+    <string name="lyrics_toggle">Paroles synchronisées</string>
+    <string name="lyrics_footer">Fournies par LRCLIB, une base libre. Seuls le titre, l\'artiste et la durée sont envoyés ; les paroles sont gardées sur le téléphone pour l\'écoute hors ligne.</string>
+
+    <!-- Stockage -->
+    <string name="storage_summary">%1$d morceaux · %2$s · %3$s libres</string>
+    <string name="set_storage">Stockage</string>
+    <string name="storage_used">Musique Mélo</string>
+    <string name="storage_used_value">%1$s · %2$d morceaux</string>
+    <string name="storage_free">Libre sur le téléphone</string>
+    <string name="storage_footer">Les morceaux sont dans le dossier Musique/Mélo du téléphone.</string>
+
+    <!-- Formats -->
+    <string name="set_other_formats">Morceaux dans un autre format</string>
+    <string name="other_formats_footer">Les nouveaux téléchargements sont en %1$s. Les morceaux déjà présents dans un autre format sont gardés et comptent comme « déjà sur le téléphone » : rien n\'est téléchargé en double tant que tu ne demandes pas de les remplacer.</string>
+    <string name="replace_with_format">Passer en %1$s</string>
+    <string name="replace_confirm_body">Chaque morceau est re-téléchargé en %1$s, puis l\'ancien fichier est supprimé. Il faut Internet. Si un téléchargement échoue, l\'ancien fichier est conservé.</string>
+    <string name="replace_confirm_ok">Remplacer</string>
+    <string name="replace_kept_old">Enregistré, mais l\'ancien fichier n\'a pas pu être supprimé</string>
+    <string name="status_replace">remplacement en %1$s</string>
+    <string name="format_other">Autre</string>
+
+    <plurals name="replace_all">
+        <item quantity="one">Passer %1$d morceau en %2$s</item>
+        <item quantity="other">Passer %1$d morceaux en %2$s</item>
+    </plurals>
+    <plurals name="replace_confirm_title">
+        <item quantity="one">Passer %1$d morceau en %2$s ?</item>
+        <item quantity="other">Passer %1$d morceaux en %2$s ?</item>
+    </plurals>
+    <plurals name="rematch_all">
+        <item quantity="one">Retrouver et passer en %2$s %1$d morceau sans lien YouTube</item>
+        <item quantity="other">Retrouver et passer en %2$s %1$d morceaux sans lien YouTube</item>
+    </plurals>
+    <plurals name="rematch_missed">
+        <item quantity="one">%1$d morceau introuvable sur YouTube Music : il est conservé tel quel.</item>
+        <item quantity="other">%1$d morceaux introuvables sur YouTube Music : ils sont conservés tels quels.</item>
+    </plurals>
+    <plurals name="old_files">
+        <item quantity="one">%1$d ancien fichier à supprimer (remplacé)</item>
+        <item quantity="other">%1$d anciens fichiers à supprimer (remplacés)</item>
+    </plurals>
+    <string name="delete">Supprimer</string>
+    <string name="rematch_body">Mélo ne connaît pas l\'origine de ces morceaux (téléchargés avant une réinstallation ou une mise à jour). Il va les rechercher sur YouTube Music par titre et artiste, les re-télécharger en %1$s, puis supprimer les anciens fichiers. Une correspondance peut parfois tomber sur une autre version du titre.</string>
+
     <!-- Erreurs -->
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>
     <string name="err_network">Pas de connexion Internet.</string>
     <string name="err_unavailable">Ce contenu n\'est pas disponible.</string>
     <string name="err_age">Contenu soumis à une limite d\'âge.</string>
+    <string name="err_no_space">Plus d\'espace sur le téléphone.</string>
     <string name="err_unknown">Erreur inconnue.</string>
     <string name="err_no_output">Aucun fichier produit.</string>
     <string name="err_unsupported_link">Ce lien n\'est pas pris en charge (vidéo ou playlist uniquement).</string>

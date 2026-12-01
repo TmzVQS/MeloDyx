@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity() {
                     downloadProgress = item?.progress ?: 0f,
                     onDownload = { online?.let(vm::download) },
                     onClose = { openPlayer.value = false },
+                    loadLyrics = vm::lyricsFor,
                 )
             }
         }

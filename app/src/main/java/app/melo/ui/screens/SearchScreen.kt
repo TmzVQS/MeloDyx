@@ -18,7 +18,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -61,6 +63,7 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
     val index by vm.downloaded.collectAsStateWithLifecycle()
     val dl by vm.downloads.items.collectAsStateWithLifecycle()
     val now by vm.player.now.collectAsStateWithLifecycle()
+    val saved by vm.savedSources.collectAsStateWithLifecycle()
     val items = remember(dl) { dl.associateBy { it.track.id } }
     val focus = LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -141,8 +144,10 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
                             CollectionActions(
                                 total = s.tracks.size,
                                 missing = s.tracks.count { !index.contains(it) },
+                                saved = s.sourceKey in saved,
                                 onPlay = { vm.play(s.tracks, 0) },
-                                onDownloadMissing = { vm.downloadMissing(s.tracks) },
+                                onDownloadMissing = { vm.saveAndDownloadMissing(s) },
+                                onSave = { vm.saveCollection(s) },
                             )
                         }
                     }
@@ -164,9 +169,20 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
     }
 }
 
-/** « 24 titres · 18 déjà sur le téléphone » + Écouter / Télécharger les manquants. */
+/**
+ * « 24 titres · 18 déjà sur le téléphone » + Écouter / bouton principal :
+ * télécharger les manquants (et enregistrer la playlist), enregistrer la playlist,
+ * ou indiquer qu'elle est déjà dans la bibliothèque.
+ */
 @Composable
-fun CollectionActions(total: Int, missing: Int, onPlay: () -> Unit, onDownloadMissing: () -> Unit) {
+fun CollectionActions(
+    total: Int,
+    missing: Int,
+    saved: Boolean,
+    onPlay: () -> Unit,
+    onDownloadMissing: () -> Unit,
+    onSave: (() -> Unit)? = null,
+) {
     val c = Melo.colors
     androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(
@@ -176,10 +192,14 @@ fun CollectionActions(total: Int, missing: Int, onPlay: () -> Unit, onDownloadMi
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PillButton(stringResource(R.string.listen_no_ads), Icons.Rounded.PlayArrow, onPlay, Modifier.weight(1f))
-            PillButton(
-                if (missing == 0) stringResource(R.string.all_on_phone) else stringResource(R.string.download_missing, missing),
-                Icons.Rounded.Download, onDownloadMissing, Modifier.weight(1f), filled = true, enabled = missing > 0,
-            )
+            when {
+                missing > 0 -> PillButton(stringResource(R.string.download_missing, missing), Icons.Rounded.Download,
+                    onDownloadMissing, Modifier.weight(1f), filled = true)
+                !saved && onSave != null -> PillButton(stringResource(R.string.save_playlist), Icons.Rounded.LibraryAdd,
+                    onSave, Modifier.weight(1f), filled = true)
+                else -> PillButton(stringResource(R.string.in_library), Icons.Rounded.Check, {}, Modifier.weight(1f),
+                    filled = true, enabled = false)
+            }
         }
     }
 }

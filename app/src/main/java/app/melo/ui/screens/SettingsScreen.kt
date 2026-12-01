@@ -27,6 +27,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.melo.BuildConfig
 import app.melo.R
 import app.melo.data.AudioFormat
+import app.melo.data.label
 import app.melo.data.ThemeMode
 import app.melo.download.Engine
 import app.melo.ui.AppViewModel
@@ -57,6 +59,16 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     val engineMsg by vm.engineMessage.collectAsStateWithLifecycle()
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val autoApp by vm.prefs.autoCheckAppUpdates.collectAsStateWithLifecycle()
+    val lyricsOn by vm.prefs.lyricsEnabled.collectAsStateWithLifecycle()
+    val storage by vm.storage.collectAsStateWithLifecycle()
+    val mismatch by vm.formatMismatch.collectAsStateWithLifecycle()
+    val rematch by vm.rematch.collectAsStateWithLifecycle()
+    val rematchMissed by vm.rematchMissed.collectAsStateWithLifecycle()
+    var confirmRematch by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    var confirmReplace by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun size(b: Long) = android.text.format.Formatter.formatShortFileSize(context, b)
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item {
@@ -107,6 +119,64 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                         AudioFormat.MP3 -> R.string.format_mp3 to R.string.format_mp3_sub
                     }
                     Choice(stringResource(title), stringResource(sub), f == format, last = i == AudioFormat.entries.lastIndex) { vm.prefs.setFormat(f) }
+                }
+            }
+            // Des morceaux existent dans un autre format : on propose de les remplacer
+            val n = mismatch.replaceable.size
+            if (n > 0 || mismatch.notReplaceable > 0) {
+                Group(stringResource(R.string.set_other_formats), stringResource(R.string.other_formats_footer, format.label)) {
+                    if (n > 0) {
+                        Action(res.getQuantityString(R.plurals.replace_all, n, n, format.label), c.accent, last = mismatch.notReplaceable == 0) {
+                            confirmReplace = true
+                        }
+                    }
+                    val o = mismatch.notReplaceable
+                    if (o > 0) {
+                        val progress = rematch
+                        if (progress != null) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(stringResource(R.string.import_matching, progress.done, progress.total), color = c.textSecondary, fontSize = 14.sp)
+                            }
+                        } else {
+                            Action(res.getQuantityString(R.plurals.rematch_all, o, o, format.label), c.accent, last = true) { confirmRematch = true }
+                        }
+                    }
+                    rematchMissed?.takeIf { it > 0 }?.let { missed ->
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Text(res.getQuantityString(R.plurals.rematch_missed, missed, missed), color = c.textSecondary, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Group(stringResource(R.string.set_storage), stringResource(R.string.storage_footer)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.storage_used), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.storage_used_value, size(storage.bytes), storage.tracks), color = c.textSecondary, fontSize = 15.sp)
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                storage.byFormat.forEach { st ->
+                    Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(st.format?.label ?: stringResource(R.string.format_other), color = c.textSecondary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Text(stringResource(R.string.storage_used_value, size(st.bytes), st.count), color = c.textSecondary, fontSize = 14.sp)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.storage_free), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Text(size(storage.freeBytes), color = c.textSecondary, fontSize = 15.sp)
+                }
+            }
+        }
+
+        item {
+            Group(stringResource(R.string.set_lyrics), stringResource(R.string.lyrics_footer)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.lyrics_toggle), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Switch(lyricsOn, vm.prefs::setLyricsEnabled,
+                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
                 }
             }
         }
@@ -169,6 +239,35 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
     }
+
+    if (confirmRematch) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmRematch = false },
+            title = { Text(res.getQuantityString(R.plurals.rematch_all, mismatch.notReplaceable, mismatch.notReplaceable, format.label) + " ?") },
+            text = { Text(stringResource(R.string.rematch_body, format.label)) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmRematch = false; vm.rematchAndReplaceOrphans() }) {
+                Text(stringResource(R.string.replace_confirm_ok)) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRematch = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (confirmReplace) {
+        ReplaceDialog(mismatch.replaceable.size, format,
+            onConfirm = { confirmReplace = false; vm.replaceAllWithCurrentFormat() },
+            onDismiss = { confirmReplace = false })
+    }
+}
+
+@Composable
+private fun ReplaceDialog(count: Int, format: AudioFormat, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(androidx.compose.ui.platform.LocalContext.current.resources
+            .getQuantityString(R.plurals.replace_confirm_title, count, count, format.label)) },
+        text = { Text(stringResource(R.string.replace_confirm_body, format.label)) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onConfirm) { Text(stringResource(R.string.replace_confirm_ok)) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable

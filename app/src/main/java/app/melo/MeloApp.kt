@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import androidx.core.content.getSystemService
 import app.melo.account.Account
 import app.melo.data.LibraryRepo
+import app.melo.data.LocalPlaylists
+import app.melo.data.LyricsRepo
 import app.melo.data.Prefs
 import app.melo.download.Downloads
 import app.melo.download.Engine
@@ -39,6 +41,8 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var account: Account; private set
     lateinit var player: PlayerConnection; private set
     lateinit var updater: Updater; private set
+    lateinit var playlists: LocalPlaylists; private set
+    lateinit var lyrics: LyricsRepo; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -59,8 +63,16 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         account = Account(this)
         player = PlayerConnection(this)
         updater = Updater(this)
+        playlists = LocalPlaylists(this)
+        lyrics = LyricsRepo(this)
 
         createChannels()
+
+        // Restes d'un téléchargement interrompu (la file repart vide à chaque lancement)
+        scope.launch(Dispatchers.IO) {
+            java.io.File(cacheDir, "dl").deleteRecursively()
+            java.io.File(cacheDir, "update").deleteRecursively()
+        }
 
         // Nouvelle version de Mélo ? (une requête à l'ouverture, si l'option est active)
         scope.launch {

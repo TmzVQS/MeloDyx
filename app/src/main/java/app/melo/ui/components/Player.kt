@@ -67,6 +67,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import app.melo.R
+import app.melo.data.Lyrics
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.melo.data.formatDuration
 import app.melo.player.NowPlaying
 import app.melo.player.PlayerConnection
@@ -128,6 +135,7 @@ fun FullPlayer(
     downloadProgress: Float,
     onDownload: () -> Unit,
     onClose: () -> Unit,
+    loadLyrics: suspend (title: String, artist: String, durationSec: Long) -> Lyrics?,
 ) {
     val playing by player.isPlaying.collectAsStateCompat()
     val shuffle by player.shuffle.collectAsStateCompat()
@@ -137,11 +145,21 @@ fun FullPlayer(
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(now.mediaId) {
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var lyrics by remember(now.mediaId) { mutableStateOf<Lyrics?>(null) }
+    var lyricsLoading by remember(now.mediaId) { mutableStateOf(false) }
+    LaunchedEffect(now.mediaId, showLyrics) {
         while (true) {
             if (!dragging) position = player.position()
             duration = player.duration()
-            delay(500)
+            delay(if (showLyrics) 150 else 500)
+        }
+    }
+    LaunchedEffect(now.mediaId, showLyrics, duration > 0) {
+        if (showLyrics && lyrics == null && duration > 0 && !lyricsLoading) {
+            lyricsLoading = true
+            lyrics = loadLyrics(now.title, now.artist, duration / 1000) ?: Lyrics(null, null)
+            lyricsLoading = false
         }
     }
 
@@ -161,7 +179,7 @@ fun FullPlayer(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             NowArtwork(now, Modifier.fillMaxSize().blur(90.dp))
         }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (showLyrics) 0.62f else 0.45f)))
 
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 30.dp),
@@ -171,12 +189,20 @@ fun FullPlayer(
                 Modifier.padding(top = 10.dp).size(width = 40.dp, height = 5.dp).clip(RoundedCornerShape(3.dp))
                     .background(white.copy(alpha = 0.4f)).clickable(onClick = onClose)
             )
-            Spacer(Modifier.weight(0.6f))
-            NowArtwork(
-                now,
-                Modifier.fillMaxWidth().aspectRatio(1f).shadow(30.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)),
-            )
-            Spacer(Modifier.weight(0.5f))
+            if (showLyrics) {
+                LyricsPane(
+                    lyrics = lyrics, loading = lyricsLoading, positionMs = position,
+                    onSeek = { player.seekTo(it); position = it },
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
+                )
+            } else {
+                Spacer(Modifier.weight(0.6f))
+                NowArtwork(
+                    now,
+                    Modifier.fillMaxWidth().aspectRatio(1f).shadow(30.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)),
+                )
+                Spacer(Modifier.weight(0.5f))
+            }
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -245,7 +271,7 @@ fun FullPlayer(
                 Text("-" + formatDuration(((duration - shown).coerceAtLeast(0)) / 1000).ifEmpty { "0:00" }, color = dim, fontSize = 12.sp)
             }
 
-            Spacer(Modifier.weight(0.4f))
+            Spacer(if (showLyrics) Modifier.height(8.dp) else Modifier.weight(0.4f))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = player::toggleShuffle) {
                     Icon(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle), tint = if (shuffle) white else dim.copy(alpha = 0.5f))
@@ -265,7 +291,53 @@ fun FullPlayer(
                         stringResource(R.string.cd_repeat), tint = if (repeat != Player.REPEAT_MODE_OFF) white else dim.copy(alpha = 0.5f))
                 }
             }
-            Spacer(Modifier.weight(0.7f))
+            Spacer(if (showLyrics) Modifier.height(4.dp) else Modifier.weight(0.3f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                IconButton(onClick = { showLyrics = !showLyrics }) {
+                    Icon(Icons.Rounded.FormatQuote, stringResource(R.string.cd_lyrics),
+                        tint = if (showLyrics) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+                }
+            }
+            Spacer(if (showLyrics) Modifier.height(12.dp) else Modifier.weight(0.3f))
+        }
+    }
+}
+
+/** Paroles synchronisées : la ligne en cours est mise en avant et reste au centre. */
+@Composable
+private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, positionMs: Long, onSeek: (Long) -> Unit, modifier: Modifier) {
+    val white = Color.White
+    Box(modifier, contentAlignment = Alignment.Center) {
+        when {
+            loading || lyrics == null -> CircularProgressIndicator(color = white, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+            lyrics.isEmpty -> Text(stringResource(R.string.lyrics_none), color = white.copy(alpha = 0.7f), fontSize = 17.sp)
+            lyrics.synced != null -> {
+                val lines = lyrics.synced
+                val current = lines.indexOfLast { it.timeMs <= positionMs + 250 }
+                val state = rememberLazyListState()
+                LaunchedEffect(current) {
+                    if (current >= 0) state.animateScrollToItem(current, scrollOffset = -state.layoutInfo.viewportSize.height / 4)
+                }
+                LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 40.dp, bottom = 240.dp)) {
+                    itemsIndexed(lines) { i, line ->
+                        val active = i == current
+                        Text(
+                            line.text.ifBlank { "♪" },
+                            color = white.copy(alpha = if (active) 1f else if (i < current) 0.4f else 0.6f),
+                            fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth().clickable { onSeek(line.timeMs) }.padding(vertical = 9.dp),
+                        )
+                    }
+                }
+            }
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                item {
+                    Text(lyrics.plain.orEmpty(), color = white.copy(alpha = 0.9f), fontSize = 22.sp, lineHeight = 30.sp,
+                        fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(R.string.lyrics_not_synced), color = white.copy(alpha = 0.5f), fontSize = 13.sp)
+                }
+            }
         }
     }
 }

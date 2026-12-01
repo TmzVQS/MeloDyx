@@ -36,6 +36,8 @@ object YouTubeRepo {
         val tracks: List<Track>,
         internal val next: Page?,
         internal val source: Source,
+        /** Nom de la playlist quand le lien en est une. */
+        val name: String = "",
     ) {
         val hasMore: Boolean get() = next != null
     }
@@ -96,7 +98,7 @@ object YouTubeRepo {
         }
         StreamingService.LinkType.PLAYLIST -> {
             val info = PlaylistInfo.getInfo(yt, url)
-            Results(info.relatedItems.toTracks(), info.nextPage, Source.Playlist(url))
+            Results(info.relatedItems.toTracks(), info.nextPage, Source.Playlist(url), info.name.orEmpty())
         }
         else -> throw UnsupportedLinkException()
     }

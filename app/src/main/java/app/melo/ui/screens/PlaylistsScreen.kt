@@ -144,9 +144,9 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit) {
         }
     }
 
-    if (showTextImport) TextImportDialog(onDismiss = { showTextImport = false }) { text ->
+    if (showTextImport) TextImportDialog(onDismiss = { showTextImport = false }) { text, name ->
         showTextImport = false
-        vm.importFromText(text)
+        vm.importFromText(text, name)
     }
 }
 
@@ -179,6 +179,7 @@ private fun PlaylistDetail(vm: AppViewModel, state: ListState, bottomPadding: Dp
     val index by vm.downloaded.collectAsStateWithLifecycle()
     val dl by vm.downloads.items.collectAsStateWithLifecycle()
     val now by vm.player.now.collectAsStateWithLifecycle()
+    val saved by vm.savedSources.collectAsStateWithLifecycle()
     val items = remember(dl) { dl.associateBy { it.track.id } }
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
@@ -215,8 +216,10 @@ private fun PlaylistDetail(vm: AppViewModel, state: ListState, bottomPadding: Dp
                     CollectionActions(
                         total = state.tracks.size,
                         missing = state.tracks.count { !index.contains(it) },
+                        saved = state.sourceKey in saved,
                         onPlay = { vm.play(state.tracks, 0) },
-                        onDownloadMissing = { vm.downloadMissing(state.tracks) },
+                        onDownloadMissing = { vm.saveAndDownloadMissing(state) },
+                        onSave = { vm.saveCollection(state) },
                     )
                 }
                 if (state.tracks.isEmpty()) item {
@@ -235,13 +238,19 @@ private fun PlaylistDetail(vm: AppViewModel, state: ListState, bottomPadding: Dp
 }
 
 @Composable
-private fun TextImportDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
+private fun TextImportDialog(onDismiss: () -> Unit, onImport: (String, String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.import_text_title)) },
         text = {
             Column {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it }, singleLine = true,
+                    label = { Text(stringResource(R.string.playlist_name)) }, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.import_text_body), fontSize = 14.sp)
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
@@ -251,7 +260,7 @@ private fun TextImportDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) 
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onImport(text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.import_action)) } },
+        confirmButton = { TextButton(onClick = { onImport(text, name) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.import_action)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
