@@ -6,6 +6,14 @@ import androidx.lifecycle.viewModelScope
 import app.melo.MeloApp
 import app.melo.R
 import app.melo.account.AccountPlaylist
+import app.melo.data.PlayStat
+import app.melo.data.Backup
+import app.melo.data.PlaylistSync
+import app.melo.data.SimilarArtist
+import app.melo.data.SmartPlaylists
+import app.melo.data.TrackEdit
+import app.melo.data.SmartRules
+import app.melo.download.Downloads
 import app.melo.data.ImportException
 import app.melo.data.LocalTrack
 import app.melo.data.Match
@@ -77,8 +85,19 @@ data class ResolvedPlaylist(val playlist: LocalPlaylist, val items: List<Resolve
 /** Pages de découverte, empilées (Artiste → Album → retour à l'artiste). */
 sealed interface Route {
     data class Artist(val name: String) : Route
-    /** Album connu en ligne, ou à retrouver d'après un album de la bibliothèque. */
-    data class Album(val album: OnlineAlbum?, val artist: String, val name: String) : Route
+    /**
+     * Album connu en ligne, ou à retrouver d'après un album de la bibliothèque.
+     * [isPlaylist] : playlist YouTube Music (Parcourir), qu'on peut enregistrer.
+     */
+    data class Album(val album: OnlineAlbum?, val artist: String, val name: String, val isPlaylist: Boolean = false) : Route
+    /** Playlists YouTube Music d'un genre, d'une humeur ou d'un classement. */
+    data class Browse(val title: String, val query: String) : Route
+    /** Tendances musicales du moment. */
+    data object Trending : Route
+    /** Playlist de la bibliothèque (y compris automatique), ouverte depuis l'accueil. */
+    data class Playlist(val id: String) : Route
+    /** Album de la bibliothèque. */
+    data class LocalAlbum(val key: String) : Route
 }
 
 /** État d'un chargement en ligne. */
@@ -306,26 +325,175 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .map { list -> list.mapNotNullTo(HashSet()) { it.sourceKey } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    /** Correspondance titre de playlist → fichier du téléphone. */
+    private class Resolver(local: List<LocalTrack>, private val downloads: Downloads) {
+        private val byUri = local.associateBy { it.uri }
+        private val byMediaId = local.associateBy { it.id }
+        private val byKey = HashMap<String, LocalTrack>().apply {
+            local.forEach { t ->
+                putIfAbsent(DownloadedIndex.key(t.title, t.artist), t)
+                putIfAbsent(DownloadedIndex.key(t.title, ""), t)
+            }
+        }
+        fun resolve(e: PlaylistEntry): LocalTrack? = e.localMediaId?.let(byMediaId::get)
+            ?: (if (e.isLocalOnly) null else downloads.uriOf(e.id)?.let(byUri::get))
+            ?: byKey[DownloadedIndex.key(e.title, e.artist)] ?: byKey[DownloadedIndex.key(e.title, "")]
+    }
+
+    /** Identifiant d'historique et de favori d'un fichier (lien YouTube connu, sinon « local:… »). */
+    private fun entryIdOf(t: LocalTrack) = downloads.idOf(t.uri) ?: "${PlaylistEntry.LOCAL_PREFIX}${t.id}"
+
+    /** Écoutes d'un fichier (par son lien YouTube ou son identifiant local). */
+    private fun statOf(t: LocalTrack, stats: Map<String, PlayStat>): PlayStat? =
+        stats[entryIdOf(t)] ?: stats["${PlaylistEntry.LOCAL_PREFIX}${t.id}"]
+
     /** Playlists avec, pour chaque titre, le fichier local s'il est déjà téléchargé. */
     val localPlaylists: StateFlow<List<ResolvedPlaylist>> =
-        combine(app.playlists.all, library.tracks, downloads.downloadedIds) { lists, local, _ ->
-            val byUri = local.associateBy { it.uri }
-            val byMediaId = local.associateBy { it.id }
-            val byKey = HashMap<String, LocalTrack>().apply {
-                local.forEach { t ->
-                    putIfAbsent(DownloadedIndex.key(t.title, t.artist), t)
-                    putIfAbsent(DownloadedIndex.key(t.title, ""), t)
+        combine(app.playlists.all, library.tracks, downloads.downloadedIds, app.history.stats) { lists, local, _, stats ->
+            val r = Resolver(local, downloads)
+            val favs = lists.firstOrNull { it.isFavorites }?.entries?.mapTo(HashSet()) { it.id } ?: emptySet()
+            lists.map { p ->
+                val smart = p.smart
+                if (smart != null) {
+                    val tracks = SmartPlaylists.evaluate(smart, local, statOf = { statOf(it, stats) },
+                        isFavorite = { entryIdOf(it) in favs || "${PlaylistEntry.LOCAL_PREFIX}${it.id}" in favs })
+                    // Deux fichiers du même titre (ex. Opus + MP3) : une seule ligne
+                    ResolvedPlaylist(p, tracks.map { ResolvedEntry(entryOf(it), it) }.distinctBy { it.entry.id })
+                } else {
+                    ResolvedPlaylist(p, p.entries.map { e -> ResolvedEntry(e, r.resolve(e)) })
                 }
             }
-            lists.map { p ->
-                ResolvedPlaylist(p, p.entries.map { e ->
-                    val file = e.localMediaId?.let(byMediaId::get)
-                        ?: (if (e.isLocalOnly) null else downloads.uriOf(e.id)?.let(byUri::get))
-                        ?: byKey[DownloadedIndex.key(e.title, e.artist)] ?: byKey[DownloadedIndex.key(e.title, "")]
-                    ResolvedEntry(e, file)
-                })
-            }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Playlists automatiques : écoutés récemment, les plus écoutés, ajoutés récemment. */
+    val autoPlaylists: StateFlow<List<ResolvedPlaylist>> =
+        combine(library.tracks, downloads.downloadedIds, app.history.stats) { local, _, stats ->
+            val r = Resolver(local, downloads)
+            val size = SmartPlaylists.AUTO_SIZE
+            fun fromStats(list: List<PlayStat>) = list.map { ResolvedEntry(it.entry, r.resolve(it.entry)) }
+                // Titres sans fichier ni lien (fichier supprimé, origine inconnue) : inutiles ici
+                .filter { it.local != null || it.entry.toTrack() != null }
+            val values = stats.values
+            listOf(
+                ResolvedPlaylist(LocalPlaylist(SmartPlaylists.AUTO_RECENT, str(R.string.auto_recent), null, emptyList(), 0),
+                    fromStats(values.sortedByDescending { it.lastPlayed }.take(size * 2))),
+                ResolvedPlaylist(LocalPlaylist(SmartPlaylists.AUTO_TOP, str(R.string.auto_top), null, emptyList(), 0),
+                    fromStats(values.sortedWith(compareByDescending<PlayStat> { it.count }.thenByDescending { it.lastPlayed }).take(size))),
+                ResolvedPlaylist(LocalPlaylist(SmartPlaylists.AUTO_ADDED, str(R.string.auto_added), null, emptyList(), 0),
+                    local.sortedByDescending { it.dateAdded }.map { ResolvedEntry(entryOf(it), it) }.distinctBy { it.entry.id }.take(size)),
+            )
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Nombre d'écoutes de chaque fichier du téléphone (pour l'affichage). */
+    fun playCount(t: LocalTrack): Int = statOf(t, app.history.stats.value)?.count ?: 0
+
+    val historyStats = app.history.stats
+    fun clearHistory() = app.history.clear()
+
+    /** Artistes les plus écoutés (pour les mix de l'accueil). */
+    val topArtists: StateFlow<List<String>> = app.history.stats.map { stats ->
+        stats.values.filter { it.entry.artist.isNotBlank() }
+            .groupBy { PlaylistImport.norm(LyricsRepo.mainArtist(it.entry.artist)) }
+            .values.map { g -> LyricsRepo.mainArtist(g.first().entry.artist) to g.sumOf { it.count } }
+            .sortedByDescending { it.second }.take(8).map { it.first }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // ---- Épinglés et dossiers
+
+    val pins = prefs.pins
+    fun togglePin(key: String) = prefs.togglePin(key)
+
+    fun setFolder(playlistId: String, folder: String?) = playlistsStore.setFolder(playlistId, folder)
+    fun renameFolder(from: String, to: String) = playlistsStore.renameFolder(from, to)
+    fun removeFolder(name: String) = playlistsStore.removeFolder(name)
+
+    // ---- Playlists intelligentes
+
+    fun createSmartPlaylist(name: String, rules: SmartRules): String = playlistsStore.createSmart(name, rules).id
+    fun updateSmartPlaylist(id: String, rules: SmartRules) = playlistsStore.updateSmart(id, rules)
+
+    // ---- Synchronisation
+
+    private val _syncing = MutableStateFlow<Set<String>>(emptySet())
+    /** Playlists en cours de synchronisation. */
+    val syncing: StateFlow<Set<String>> = _syncing.asStateFlow()
+
+    fun setSyncOptions(id: String, autoSync: Boolean, autoDownload: Boolean) {
+        playlistsStore.setSyncOptions(id, autoSync, autoDownload)
+        // Téléchargement automatique activé : on complète tout de suite
+        if (autoDownload) playlistsStore.all.value.firstOrNull { it.id == id }?.let { p ->
+            if (!p.isSmart) downloadMissing(p.entries.mapNotNull { it.toTrack() })
+        }
+    }
+
+    fun syncPlaylist(id: String) {
+        val p = playlistsStore.all.value.firstOrNull { it.id == id } ?: return
+        if (id in _syncing.value) return
+        _syncing.value = _syncing.value + id
+        viewModelScope.launch {
+            val msg = when (val r = PlaylistSync.sync(p) { downloaded.value.contains(it) }) {
+                is PlaylistSync.Result.Done ->
+                    if (r.added == 0) str(R.string.sync_up_to_date)
+                    else app.resources.getQuantityString(R.plurals.sync_added, r.added, r.added)
+                PlaylistSync.Result.NeedsLogin -> str(R.string.sync_needs_login)
+                PlaylistSync.Result.NotSyncable -> str(R.string.sync_not_possible)
+                is PlaylistSync.Result.Failed -> describe(r.error)
+            }
+            _syncing.value = _syncing.value - id
+            android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Appelé quand l'appli revient au premier plan : synchro des playlists dont c'est l'heure. */
+    fun syncDuePlaylists() {
+        viewModelScope.launch {
+            runCatching { PlaylistSync.syncDue { downloaded.value.contains(it) } }
+        }
+    }
+
+    // ---- Sauvegarde
+
+    fun exportBackup(target: android.net.Uri) {
+        viewModelScope.launch {
+            val ok = runCatching { Backup.export(target) }.isSuccess
+            android.widget.Toast.makeText(app, str(if (ok) R.string.backup_done else R.string.backup_failed), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun restoreBackup(source: android.net.Uri) {
+        viewModelScope.launch {
+            val msg = try {
+                val r = Backup.restore(source)
+                str(R.string.restore_done, r.playlists, r.favorites, r.history, r.relinked)
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                str(if (t is Backup.InvalidBackupException) R.string.restore_invalid else R.string.restore_failed)
+            }
+            android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ---- Infos des morceaux
+
+    /** Valeurs d'origine du fichier (avant les corrections). */
+    fun originalOf(t: LocalTrack): LocalTrack = library.original(t.id) ?: t
+
+    fun saveTrackEdit(t: LocalTrack, edit: TrackEdit) = app.edits.set(t.displayName, edit)
+    fun resetTrackEdit(t: LocalTrack) = app.edits.reset(t.displayName)
+    val trackCoverVersions = app.edits.coverVersions
+    fun trackCover(t: LocalTrack) = app.edits.coverFile(t.displayName)
+    fun setTrackCover(t: LocalTrack, image: android.net.Uri) {
+        viewModelScope.launch {
+            if (!app.edits.setCover(t.displayName, image)) {
+                android.widget.Toast.makeText(app, str(R.string.cover_error), android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    fun removeTrackCover(t: LocalTrack) = app.edits.removeCover(t.displayName)
+
+    // ---- Égaliseur de volume
+
+    val loudnessPending = app.loudness.pending
 
     /** Enregistre la collection affichée comme playlist de la bibliothèque. */
     fun saveCollection(s: ListState.Ready) {
@@ -333,8 +501,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveAndDownloadMissing(s: ListState.Ready) {
-        saveCollection(s)
+        // Télécharger toute la playlist : les titres ajoutés plus tard le seront aussi
+        playlistsStore.saveImported(s.title.ifBlank { str(R.string.import_apple_title) }, s.sourceKey, s.tracks, autoDownload = true)
         downloadMissing(s.tracks)
+    }
+
+    /** Enregistre une playlist YouTube Music ouverte depuis Parcourir. */
+    fun saveOnlinePlaylist(album: OnlineAlbum, tracks: List<Track>, download: Boolean) {
+        playlistsStore.saveImported(album.name, album.url, tracks, autoDownload = download)
+        if (download) downloadMissing(tracks)
     }
 
     fun deletePlaylist(id: String) { playlistsStore.delete(id); app.covers.remove(id) }
@@ -424,7 +599,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val formatMismatch: StateFlow<FormatMismatch> =
         combine(library.tracks, prefs.format, downloads.downloadedIds) { list, target, _ ->
-            val others = list.filter { it.format != target }
+            // Les fichiers ajoutés à la main (FLAC, WAV, ALAC…) ne sont jamais proposés au remplacement
+            val others = list.filter { it.format != null && it.format != target && !it.isLossless }
             val ids = downloads.idsByUri()
             val withId = others.mapNotNull { t -> ids[t.uri.toString()]?.let { t to it } }
             val known = withId.mapTo(HashSet()) { it.first.id }
@@ -596,6 +772,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         Remote.Failed(if (t is AlbumNotFoundException) str(R.string.album_not_found) else describe(t))
     }
 
+    suspend fun topSongs(artist: String): Remote<List<Track>> = remote { Discover.topSongs(artist) }
+
+    suspend fun similarArtists(artist: String, seeds: List<Track>): Remote<List<SimilarArtist>> =
+        remote { Discover.similarArtists(artist, seeds) }
+
+    suspend fun browsePlaylists(query: String): Remote<List<OnlineAlbum>> = remote { Discover.browsePlaylists(query) }
+
+    suspend fun trendingMusic(): Remote<List<Track>> = remote { Discover.trendingMusic() }
+
+    private suspend fun <T> remote(block: suspend () -> T): Remote<T> = try {
+        Remote.Ready(block())
+    } catch (t: Throwable) {
+        if (t is kotlinx.coroutines.CancellationException) throw t
+        Remote.Failed(describe(t))
+    }
+
     /** Radio d'un artiste : son titre le plus connu puis la sélection qui le prolonge. */
     fun playArtistRadio(artist: String) {
         viewModelScope.launch {
@@ -629,6 +821,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playLocal(list: List<LocalTrack>, index: Int, shuffle: Boolean = false) = player.playLocal(list, index, shuffle)
+
+    /**
+     * Lit des titres de playlist ou d'historique : fichier du téléphone si présent,
+     * sinon en ligne. Les titres sans fichier ni lien sont sautés.
+     */
+    fun playResolved(items: List<ResolvedEntry>, index: Int, shuffle: Boolean = false) {
+        val sources = ArrayList<PlayerConnection.Source>()
+        var start = 0
+        items.forEachIndexed { i, e ->
+            val s = e.local?.let { PlayerConnection.Source.Local(it) } ?: e.entry.toTrack()?.let { PlayerConnection.Source.Online(it) }
+            if (s != null) {
+                if (i == index) start = sources.size
+                sources += s
+            } else if (i == index) start = sources.size
+        }
+        if (sources.isEmpty()) return
+        player.playSources(sources, start.coerceAtMost(sources.lastIndex), shuffle)
+    }
 
     // ------------------------------------------------------------ Mises à jour de Mélo
 

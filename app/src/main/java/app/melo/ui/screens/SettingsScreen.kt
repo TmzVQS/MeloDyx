@@ -72,6 +72,17 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     var confirmReplace by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun size(b: Long) = android.text.format.Formatter.formatShortFileSize(context, b)
+    val normalize by vm.prefs.normalizeVolume.collectAsStateWithLifecycle()
+    val loudnessPending by vm.loudnessPending.collectAsStateWithLifecycle()
+    val history by vm.historyStats.collectAsStateWithLifecycle()
+    var confirmClearHistory by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var pendingRestore by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null) }
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) vm.exportBackup(uri) }
+    val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) pendingRestore = uri }
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item {
@@ -202,6 +213,19 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                         colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
                 }
                 HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.normalize), color = c.text, fontSize = 17.sp)
+                        Text(
+                            if (normalize && loudnessPending > 0) res.getQuantityString(R.plurals.normalize_pending, loudnessPending, loudnessPending)
+                            else stringResource(R.string.normalize_sub),
+                            color = c.textSecondary, fontSize = 13.sp,
+                        )
+                    }
+                    Switch(normalize, vm.prefs::setNormalizeVolume,
+                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
                 Action(stringResource(R.string.equalizer), c.accent, last = true) {
                     // Égaliseur du téléphone, attaché à la session audio de Mélo
                     val intent = android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
@@ -215,6 +239,35 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                     }
                 }
             }
+        }
+
+        item {
+            Group(stringResource(R.string.set_history), stringResource(R.string.history_footer)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(res.getQuantityString(R.plurals.history_summary, history.size, history.size), color = c.text, fontSize = 17.sp,
+                        modifier = Modifier.weight(1f))
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                Action(stringResource(R.string.history_clear), if (history.isEmpty()) c.iconMuted else c.accent, last = true) {
+                    if (history.isNotEmpty()) confirmClearHistory = true
+                }
+            }
+        }
+
+        item {
+            Group(stringResource(R.string.set_backup), stringResource(R.string.backup_footer)) {
+                Action(stringResource(R.string.backup_export), c.accent, last = false) {
+                    val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
+                    exportLauncher.launch("MeloDyx-sauvegarde-$date.json")
+                }
+                Action(stringResource(R.string.backup_restore), c.accent, last = true) {
+                    restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"))
+                }
+            }
+        }
+
+        item {
+            Group(stringResource(R.string.set_car), stringResource(R.string.car_footer)) {}
         }
 
         item {
@@ -294,6 +347,27 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmRematch = false; vm.rematchAndReplaceOrphans() }) {
                 Text(stringResource(R.string.replace_confirm_ok)) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRematch = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (confirmClearHistory) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text(stringResource(R.string.history_clear_confirm)) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmClearHistory = false; vm.clearHistory() }) {
+                Text(stringResource(R.string.history_clear), color = c.accent) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmClearHistory = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    pendingRestore?.let { uri ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text(stringResource(R.string.restore_confirm_title)) },
+            text = { Text(stringResource(R.string.restore_confirm_body)) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { pendingRestore = null; vm.restoreBackup(uri) }) {
+                Text(stringResource(R.string.restore_ok)) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingRestore = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 

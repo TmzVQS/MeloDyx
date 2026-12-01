@@ -301,6 +301,162 @@
     <string name="autoplay_sub">Enchaîner des titres similaires à la fin de la file (avec Internet)</string>
     <string name="playback_footer">Le fondu enchaîné mélange la fin d\'un morceau et le début du suivant. Il ne s\'applique pas en répétition d\'un titre ni avec la minuterie « fin du morceau ».</string>
 
+    <!-- Accueil -->
+    <string name="tab_home">Accueil</string>
+    <string name="home_continue">Reprendre</string>
+    <string name="home_recent">Écoutés récemment</string>
+    <string name="home_top">Tes titres les plus écoutés</string>
+    <string name="home_mixes">Mix d\'après tes écoutes</string>
+    <string name="mix_of">Mix %1$s</string>
+    <string name="mix_sub">Radio de l\'artiste</string>
+    <string name="home_added">Ajoutés récemment</string>
+    <string name="home_pinned">Épinglés</string>
+    <string name="home_empty_title">Bienvenue</string>
+    <string name="home_empty_body">Écoute quelques titres : MéloDyx retient tes préférés (sur le téléphone uniquement) et te propose des mix.</string>
+    <string name="see_all">Tout voir</string>
+
+    <!-- Playlists automatiques et intelligentes -->
+    <string name="auto_recent">Écoutés récemment</string>
+    <string name="auto_top">Les plus écoutés</string>
+    <string name="auto_added">Ajoutés récemment</string>
+    <string name="auto_badge">Automatique</string>
+    <string name="smart_badge">Intelligente</string>
+    <string name="auto_section">Automatiques</string>
+    <string name="new_smart_playlist">Nouvelle playlist intelligente</string>
+    <string name="smart_edit">Modifier les règles</string>
+    <string name="smart_title">Playlist intelligente</string>
+    <string name="smart_hint">La playlist se remplit toute seule avec les morceaux du téléphone qui respectent toutes ces règles. Laisse vide ce qui t\'est égal.</string>
+    <string name="smart_artist">Artiste contient</string>
+    <string name="smart_album">Album contient</string>
+    <string name="smart_title_contains">Titre contient</string>
+    <string name="smart_favorites">Favoris uniquement</string>
+    <string name="smart_min_plays">Écouté au moins (fois)</string>
+    <string name="smart_added_days">Ajouté depuis moins de (jours)</string>
+    <string name="smart_not_played">Pas écouté depuis (jours)</string>
+    <string name="smart_year_from">Année, de</string>
+    <string name="smart_year_to">à</string>
+    <string name="smart_format">Format</string>
+    <string name="smart_format_any">Tous</string>
+    <string name="smart_sort">Trier par</string>
+    <string name="smart_limit">Nombre maximum (0 = sans limite)</string>
+    <string name="sort_most_played">Les plus écoutés</string>
+    <string name="sort_recently_played">Écoutés récemment</string>
+    <string name="sort_year">Année</string>
+    <string name="smart_empty">Aucun morceau ne correspond pour l\'instant.</string>
+    <string name="auto_empty">Rien pour l\'instant : écoute quelques titres.</string>
+    <plurals name="n_plays">
+        <item quantity="one">%1$d écoute</item>
+        <item quantity="other">%1$d écoutes</item>
+    </plurals>
+
+    <!-- Épinglés et dossiers -->
+    <string name="pin">Épingler</string>
+    <string name="unpin">Désépingler</string>
+    <string name="move_to_folder">Ranger dans un dossier…</string>
+    <string name="new_folder">Nouveau dossier…</string>
+    <string name="folder_name">Nom du dossier</string>
+    <string name="no_folder">Aucun dossier</string>
+    <string name="rename_folder">Renommer le dossier</string>
+    <string name="remove_folder">Supprimer le dossier (les playlists sont gardées)</string>
+    <plurals name="n_playlists">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlists</item>
+    </plurals>
+
+    <!-- Synchronisation -->
+    <string name="sync_now">Synchroniser maintenant</string>
+    <string name="sync_auto">Synchronisation automatique</string>
+    <string name="sync_auto_download">Télécharger les nouveaux titres</string>
+    <string name="sync_title">Synchronisation</string>
+    <string name="sync_footer">Les titres ajoutés à la playlist d\'origine arrivent ici (vérification au plus toutes les 6 heures, quand tu ouvres MéloDyx). Rien n\'est jamais retiré.</string>
+    <string name="sync_last">Dernière synchro : %1$s</string>
+    <string name="sync_up_to_date">Playlist déjà à jour.</string>
+    <string name="sync_needs_login">Connecte-toi à YouTube pour synchroniser cette playlist.</string>
+    <string name="sync_not_possible">Cette playlist ne peut pas être synchronisée.</string>
+    <string name="sync_running">Synchronisation…</string>
+    <plurals name="sync_added">
+        <item quantity="one">%1$d nouveau titre ajouté</item>
+        <item quantity="other">%1$d nouveaux titres ajoutés</item>
+    </plurals>
+
+    <!-- Sauvegarde -->
+    <string name="set_backup">Sauvegarde</string>
+    <string name="backup_export">Exporter une sauvegarde</string>
+    <string name="backup_restore">Restaurer une sauvegarde</string>
+    <string name="backup_footer">Playlists, dossiers, favoris, historique, réglages, infos corrigées et pochettes, dans un fichier à garder où tu veux. Les morceaux eux-mêmes restent dans Musique/MéloDyx : copie ce dossier sur le nouveau téléphone, puis restaure.</string>
+    <string name="backup_done">Sauvegarde enregistrée.</string>
+    <string name="backup_failed">Sauvegarde impossible.</string>
+    <string name="restore_done">Restauré : %1$d playlists, %2$d favoris, %3$d titres d\'historique, %4$d morceaux reliés à YouTube.</string>
+    <string name="restore_invalid">Ce fichier n\'est pas une sauvegarde MéloDyx.</string>
+    <string name="restore_failed">Restauration impossible.</string>
+    <string name="restore_confirm_title">Restaurer cette sauvegarde ?</string>
+    <string name="restore_confirm_body">Les playlists de la sauvegarde remplacent celles du même nom d\'origine, les autres sont gardées. Les favoris et l\'historique sont fusionnés. Les réglages sont remplacés.</string>
+    <string name="restore_ok">Restaurer</string>
+
+    <!-- Historique -->
+    <string name="set_history">Historique d\'écoute</string>
+    <string name="history_clear">Effacer l\'historique</string>
+    <string name="history_footer">Gardé uniquement sur ce téléphone. Il sert aux playlists « Écoutés récemment » et « Les plus écoutés », et aux mix de l\'accueil.</string>
+    <string name="history_clear_confirm">Effacer tout l\'historique d\'écoute ?</string>
+    <plurals name="history_summary">
+        <item quantity="one">%1$d titre écouté</item>
+        <item quantity="other">%1$d titres écoutés</item>
+    </plurals>
+
+    <!-- Égaliseur de volume -->
+    <string name="normalize">Égaliseur de volume</string>
+    <string name="normalize_sub">Tous les morceaux du téléphone au même niveau sonore</string>
+    <plurals name="normalize_pending">
+        <item quantity="one">Analyse en cours : %1$d morceau restant</item>
+        <item quantity="other">Analyse en cours : %1$d morceaux restants</item>
+    </plurals>
+
+    <!-- Android Auto et widget -->
+    <string name="set_car">Voiture et widget</string>
+    <string name="car_footer">MéloDyx apparaît dans Android Auto (Récents, Favoris, Playlists, Albums, Artistes) et accepte la recherche vocale. Installée hors du Play Store, l\'appli doit être autorisée une fois : Android Auto › Réglages › touche 10 fois « Version » › menu ⋮ › Paramètres pour les développeurs › Sources inconnues. Le widget s\'ajoute par un appui long sur l\'écran d\'accueil › Widgets › MéloDyx.</string>
+    <string name="widget_idle">Touche ▶ pour reprendre</string>
+    <string name="widget_description">Titre en cours et commandes</string>
+
+    <!-- Infos des morceaux -->
+    <string name="edit_info">Modifier les infos</string>
+    <string name="edit_title_label">Titre</string>
+    <string name="edit_artist">Artiste</string>
+    <string name="edit_album">Album</string>
+    <string name="edit_year">Année</string>
+    <string name="edit_cover">Changer la pochette</string>
+    <string name="edit_cover_remove">Retirer la pochette choisie</string>
+    <string name="edit_reset">Revenir aux infos d\'origine</string>
+    <string name="edit_footer">Les changements sont gardés par MéloDyx (et dans la sauvegarde) ; le fichier audio n\'est pas modifié.</string>
+    <string name="edited_badge">modifié</string>
+
+    <!-- Albums -->
+    <string name="disc_n">Disque %1$d</string>
+    <string name="sort_album_title">Titre</string>
+    <string name="sort_album_artist">Artiste</string>
+    <string name="sort_album_year">Année</string>
+    <string name="sort_album_added">Ajoutés récemment</string>
+    <string name="album_duration">%1$d min</string>
+
+    <!-- Artiste -->
+    <string name="top_songs">Titres populaires</string>
+    <string name="similar_artists">Artistes similaires</string>
+
+    <!-- Parcourir -->
+    <string name="browse_title">Parcourir</string>
+    <string name="browse_trending">Tendances</string>
+    <string name="browse_charts">Classements</string>
+    <string name="browse_new">Nouveautés</string>
+    <string name="browse_error_title">Indisponible</string>
+    <string name="browse_none">Rien trouvé.</string>
+    <string name="save_to_library">Enregistrer</string>
+    <string name="save_and_download">Tout télécharger</string>
+
+    <!-- Lecteur -->
+    <string name="cd_lyrics_fullscreen">Paroles en plein écran</string>
+    <string name="cd_close">Fermer</string>
+    <string name="cd_speed">Vitesse de lecture</string>
+    <string name="speed_normal">Normale</string>
+
     <!-- Erreurs -->
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>
     <string name="err_network">Pas de connexion Internet.</string>

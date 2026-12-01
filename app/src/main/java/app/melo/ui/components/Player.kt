@@ -89,6 +89,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.melo.data.formatDuration
 import app.melo.player.NowPlaying
@@ -106,6 +108,11 @@ private fun NowArtwork(now: NowPlaying, modifier: Modifier, contentScale: Conten
         when {
             bitmap != null -> Image(bitmap, null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
             now.artworkUri != null -> AsyncImage(now.artworkUri, null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
+            // File restaurée, pas encore chargée : pochette lue directement dans le fichier
+            now.mediaId.startsWith("local:") -> now.mediaId.removePrefix("local:").toLongOrNull()?.let { id ->
+                LocalArtwork(android.content.ContentUris.withAppendedId(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                    300.dp, corner = 0.dp, modifier = Modifier.fillMaxSize(), maxPx = 700)
+            }
             else -> Icon(Icons.Rounded.MusicNote, null, tint = Melo.colors.iconMuted, modifier = Modifier.fillMaxSize(0.4f))
         }
     }
@@ -171,17 +178,25 @@ fun FullPlayer(
     var panel by rememberSaveable { mutableIntStateOf(0) }
     val showLyrics = panel == 1
     val expanded = panel != 0
+    var lyricsFullscreen by rememberSaveable { mutableStateOf(false) }
     var lyrics by remember(now.mediaId) { mutableStateOf<Lyrics?>(null) }
     var lyricsLoading by remember(now.mediaId) { mutableStateOf(false) }
-    LaunchedEffect(now.mediaId, showLyrics) {
+    LaunchedEffect(now.mediaId, showLyrics, lyricsFullscreen) {
         while (true) {
             if (!dragging) position = player.position()
             duration = player.duration()
-            delay(if (showLyrics) 150 else 500)
+            delay(if (showLyrics || lyricsFullscreen) 150 else 500)
         }
     }
-    LaunchedEffect(now.mediaId, showLyrics, duration > 0) {
-        if (showLyrics && lyrics == null && duration > 0 && !lyricsLoading) {
+
+    if (lyricsFullscreen) {
+        androidx.activity.compose.BackHandler { lyricsFullscreen = false }
+        FullscreenLyrics(now, player, lyrics, lyricsLoading, position, onSeek = { player.seekTo(it); position = it },
+            onClose = { lyricsFullscreen = false })
+        return
+    }
+    LaunchedEffect(now.mediaId, showLyrics || lyricsFullscreen, duration > 0) {
+        if ((showLyrics || lyricsFullscreen) && lyrics == null && duration > 0 && !lyricsLoading) {
             lyricsLoading = true
             lyrics = loadLyrics(now.title, now.artist, duration / 1000) ?: Lyrics(null, null)
             lyricsLoading = false
@@ -215,11 +230,16 @@ fun FullPlayer(
                     .background(white.copy(alpha = 0.4f)).clickable(onClick = onClose)
             )
             if (showLyrics) {
-                LyricsPane(
-                    lyrics = lyrics, loading = lyricsLoading, positionMs = position,
-                    onSeek = { player.seekTo(it); position = it },
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
-                )
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LyricsPane(
+                        lyrics = lyrics, loading = lyricsLoading, positionMs = position,
+                        onSeek = { player.seekTo(it); position = it },
+                        modifier = Modifier.fillMaxSize().padding(vertical = 12.dp),
+                    )
+                    IconButton(onClick = { lyricsFullscreen = true }, modifier = Modifier.align(Alignment.TopEnd)) {
+                        Icon(Icons.Rounded.OpenInFull, stringResource(R.string.cd_lyrics_fullscreen), tint = white.copy(alpha = 0.8f))
+                    }
+                }
             } else if (panel == 2) {
                 QueuePane(player, recos, Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp))
             } else {
@@ -346,6 +366,7 @@ fun FullPlayer(
                         tint = if (panel == 1) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
                 }
                 SleepTimerButton(player, white, dim)
+                SpeedButton(player, white, dim)
                 IconButton(onClick = { panel = if (panel == 2) 0 else 2 }) {
                     Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.cd_queue),
                         tint = if (panel == 2) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
@@ -389,6 +410,71 @@ private fun SleepTimerButton(player: PlayerConnection, white: Color, dim: Color)
             if (timer != SleepTimer.Off) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.sleep_off)) }, onClick = { menu = false; player.cancelSleepTimer() })
             }
+        }
+    }
+}
+
+/** Vitesse de lecture (podcasts, conférences) : 0,5× à 2×, hauteur du son conservée. */
+@Composable
+private fun SpeedButton(player: PlayerConnection, white: Color, dim: Color) {
+    val speed by player.speed.collectAsStateCompat()
+    var menu by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.cd_speed)
+    Box {
+        Box(Modifier.clip(RoundedCornerShape(18.dp)).clickable { menu = true }.padding(horizontal = 10.dp, vertical = 8.dp)
+            .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+            Text(formatSpeed(speed), color = if (speed != 1f) white else dim.copy(alpha = 0.6f), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
+                DropdownMenuItem(
+                    text = { Text(if (s == 1f) stringResource(R.string.speed_normal) + " (1×)" else formatSpeed(s)) },
+                    onClick = { menu = false; player.setSpeed(s) },
+                )
+            }
+        }
+    }
+}
+
+private fun formatSpeed(s: Float): String =
+    (if (s == s.toInt().toFloat()) "${s.toInt()}" else "%.2f".format(java.util.Locale.FRANCE, s).trimEnd('0').trimEnd(',')) + "×"
+
+/** Paroles en plein écran (karaoké) : grandes lignes, toucher une ligne pour y aller. */
+@Composable
+private fun FullscreenLyrics(
+    now: NowPlaying, player: PlayerConnection, lyrics: Lyrics?, loading: Boolean, position: Long,
+    onSeek: (Long) -> Unit, onClose: () -> Unit,
+) {
+    val white = Color.White
+    val playing by player.isPlaying.collectAsStateCompat()
+    // L'écran reste allumé pendant qu'on lit les paroles
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    Box(Modifier.fillMaxSize().background(Color(0xFF15151B))) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            NowArtwork(now, Modifier.fillMaxSize().blur(110.dp))
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                NowArtwork(now, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(now.title, color = white, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(now.artist, color = white.copy(alpha = 0.7f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = player::togglePlay) {
+                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        stringResource(if (playing) R.string.cd_pause else R.string.cd_play), tint = white, modifier = Modifier.size(32.dp))
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Rounded.CloseFullscreen, stringResource(R.string.cd_close), tint = white)
+                }
+            }
+            LyricsPane(lyrics, loading, position, onSeek, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), big = true)
         }
     }
 }
@@ -537,7 +623,7 @@ private fun stableKeys(list: List<QueueItem>): List<String> {
 
 /** Paroles synchronisées : la ligne en cours est mise en avant et reste au centre. */
 @Composable
-private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, positionMs: Long, onSeek: (Long) -> Unit, modifier: Modifier) {
+private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, positionMs: Long, onSeek: (Long) -> Unit, modifier: Modifier, big: Boolean = false) {
     val white = Color.White
     Box(modifier, contentAlignment = Alignment.Center) {
         when {
@@ -556,7 +642,7 @@ private fun LyricsPane(lyrics: Lyrics?, loading: Boolean, positionMs: Long, onSe
                         Text(
                             line.text.ifBlank { "♪" },
                             color = white.copy(alpha = if (active) 1f else if (i < current) 0.4f else 0.6f),
-                            fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
+                            fontSize = if (big) 34.sp else 27.sp, lineHeight = if (big) 42.sp else 34.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.fillMaxWidth().clickable { onSeek(line.timeMs) }.padding(vertical = 9.dp),
                         )
                     }

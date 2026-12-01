@@ -22,22 +22,34 @@
 
 | | |
 |---|---|
+| 🏠 **Accueil** | Écoutés récemment, mix d'après tes artistes préférés, tes titres les plus écoutés, derniers ajouts, éléments épinglés. |
 | 🔎 **Recherche** | Musique (YouTube Music) ou vidéos YouTube, suggestions, liens collés ou partagés depuis une autre appli. |
 | ▶️ **Écoute sans pub** | Avant de télécharger, en arrière-plan, sur l'écran verrouillé. |
 | ⬇️ **Téléchargement** | Opus (par défaut), M4A ou MP3, avec titre, artiste, album et pochette carrée intégrés. |
 | 📴 **Hors ligne** | Bibliothèque dans `Musique/MéloDyx`, visible des autres lecteurs et conservée si l'appli est désinstallée. |
-| 📚 **Bibliothèque** | Morceaux, Albums, Artistes, Playlists ; tri par date d'ajout, titre ou artiste ; filtre. |
+| 📚 **Bibliothèque** | Morceaux, Albums (année, disques, durée), Artistes, Playlists ; tris, filtre, éléments épinglés. |
+| 🧭 **Parcourir** | Genres, décennies, humeurs, classements et tendances (playlists YouTube Music à écouter, enregistrer ou télécharger). |
 | 🎶 **Playlists** | Crée-les, renomme-les, réordonne par glisser-déposer, ajoute ou retire des titres. Une playlist importée (YouTube, Apple Music, lien, liste) reste modifiable. |
+| ✨ **Playlists intelligentes** | Se remplissent toutes seules selon des règles (artiste, album, année, écoutes, favoris, format…). Playlists automatiques « Écoutés récemment », « Les plus écoutés », « Ajoutés récemment ». |
+| 📁 **Dossiers** | Range tes playlists dans des dossiers. |
+| 🔁 **Playlists synchronisées** | Une playlist importée (YouTube, lien, Apple Music) reçoit les nouveaux titres de la source, et peut les télécharger toute seule. |
 | ❤️ **Favoris** | Un cœur dans le lecteur et le menu de chaque morceau ; playlist « Favoris » automatique. |
 | ☑️ **Sélection multiple** | Appui long : sélectionne plusieurs morceaux pour les ajouter à une playlist, les lire ensuite ou les supprimer d'un coup. |
 | ⏭️ **File d'attente** | « Lire ensuite », « Ajouter à la file », file visible dans le lecteur : saut, retrait, réordonnancement. |
 | 🍎 **Import Apple Music** | Colle le lien d'une playlist partagée : MéloDyx retrouve chaque titre sur YouTube Music. |
 | ✅ **Pas de doublons** | Les titres déjà présents sont marqués ✓. « Télécharger les manquants » ne prend que ce qui manque. |
-| 🎤 **Paroles synchronisées** | La ligne en cours suit la musique, aussi hors ligne. |
+| 🎤 **Paroles synchronisées** | La ligne en cours suit la musique, aussi hors ligne ; plein écran (karaoké), toucher une ligne pour y aller. |
+| 🕘 **Historique** | Compteur d'écoutes, gardé uniquement sur le téléphone. |
 | 🧭 **Recommandations** | « Dans le même esprit » sous la file d'attente (radio YouTube Music du titre en cours) et lecture automatique ∞ quand la file se termine : du metal appelle du metal, du rock 80s appelle du rock 80s. |
-| 👤 **Pages Artiste** | Touche l'artiste dans le lecteur (ou Bibliothèque › Artistes) : ses titres sur le téléphone, sa radio, et tous ses albums en ligne, avec ce que tu as déjà. |
+| 👤 **Pages Artiste** | Touche l'artiste dans le lecteur (ou Bibliothèque › Artistes) : titres populaires, ses titres sur le téléphone, sa radio, tous ses albums en ligne et des artistes similaires. |
 | 💿 **Albums complets** | Ouvre un album en ligne : écoute-le (fichiers du téléphone en priorité) et télécharge seulement les titres manquants pour le compléter hors ligne. |
 | 🔀 **Fondu enchaîné** | 3 à 12 s entre deux morceaux (Réglages › Lecture). |
+| 🔊 **Égaliseur de volume** | Chaque morceau est mesuré une fois (norme EBU R128) puis ramené au même niveau sonore, comme « Sound Check ». |
+| ⏩ **Vitesse de lecture** | 0,5× à 2×, sans changer la hauteur de la voix. |
+| ▶️ **Reprise** | La file d'attente est gardée : MéloDyx reprend là où tu t'étais arrêté, même après un redémarrage. |
+| 🚗 **Android Auto et widget** | Bibliothèque et recherche vocale dans la voiture ; widget d'écran d'accueil avec pochette et commandes. |
+| ✏️ **Infos modifiables** | Corrige titre, artiste, album, année et pochette d'un morceau. |
+| 💼 **Sauvegarde** | Exporte et restaure playlists, favoris, historique, réglages et corrections dans un fichier. |
 | 🖼️ **Pochette de playlist** | Choisis une image de ta galerie (menu ⋮ de la playlist). |
 | 🌙 **Minuterie de sommeil** | 15, 30, 45, 60 min ou fin du morceau. |
 | 🎚️ **Égaliseur** | Celui du téléphone, attaché à MéloDyx. |
@@ -57,6 +69,18 @@
 <img src="docs/screenshots/11-artiste.png" width="200" alt="Page artiste" />
 <img src="docs/screenshots/12-album-en-ligne.png" width="200" alt="Album en ligne à compléter" />
 <img src="docs/screenshots/13-recommandations.png" width="200" alt="Recommandations et lecture automatique" />
+</div>
+
+<div align="center">
+<img src="docs/screenshots/14-accueil.png" width="200" alt="Accueil" />
+<img src="docs/screenshots/18-playlists-auto.png" width="200" alt="Playlists automatiques et intelligentes" />
+<img src="docs/screenshots/16-parcourir.png" width="200" alt="Parcourir" />
+<img src="docs/screenshots/17-artistes-similaires.png" width="200" alt="Artistes similaires" />
+</div>
+
+<div align="center">
+<img src="docs/screenshots/19-paroles-plein-ecran.png" width="200" alt="Paroles en plein écran" />
+<img src="docs/screenshots/15-widget.png" width="200" alt="Widget" />
 </div>
 
 <div align="center">
@@ -88,6 +112,18 @@ télécharge et propose de l'installer (Réglages › Mises à jour de MéloDyx)
 Changer de format ne touche pas aux morceaux déjà présents : ils restent comptés comme « déjà sur le
 téléphone ». Réglages › Morceaux dans un autre format permet de les **passer au nouveau format**
 (re-téléchargement, puis suppression de l'ancien fichier seulement si le nouveau est bien enregistré).
+
+### Android Auto
+
+MéloDyx apparaît dans Android Auto. Comme l'appli ne vient pas du Play Store, il faut l'autoriser
+une fois : Android Auto › Réglages › toucher 10 fois « Version » › menu ⋮ › Paramètres pour les
+développeurs › cocher « Sources inconnues ».
+
+### Sans perte (FLAC) et Dolby Atmos
+
+YouTube ne diffuse ni en sans perte ni en Dolby Atmos (Opus ~160 kbit/s au mieux). Les fichiers
+FLAC achetés ailleurs (Qobuz, Bandcamp…) et copiés dans `Musique/MéloDyx` sont lus normalement et
+ne sont jamais proposés au remplacement par un format compressé.
 
 ## 🔒 Confidentialité
 
@@ -121,7 +157,7 @@ keyPassword=…
 ### Publier une version
 
 ```sh
-scripts/release.sh 1.1.3 "Ce qui change"
+scripts/release.sh 1.1.4 "Ce qui change"
 ```
 
 Le script compile et signe localement (la clé ne quitte jamais la machine), met à jour la version,

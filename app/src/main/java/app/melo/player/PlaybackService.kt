@@ -3,9 +3,12 @@ package app.melo.player
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
@@ -13,26 +16,39 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
-import androidx.core.net.toUri
 import app.melo.MainActivity
+import app.melo.MeloApp
+import app.melo.data.SearchMode
 import app.melo.data.YouTubeRepo
 import app.melo.net.Endpoints
 import app.melo.net.Http
 import app.melo.net.UserAgents
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
+import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Lecture en arrière-plan, notification et écran verrouillé (Media3). */
+/**
+ * Lecture en arrière-plan, notification, écran verrouillé, widget, casque et
+ * Android Auto (Media3). La file d'attente est gardée pour reprendre plus tard.
+ */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
     private lateinit var dataSources: DefaultDataSource.Factory
     private val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
@@ -40,6 +56,8 @@ class PlaybackService : MediaSessionService() {
         .build()
     private val scope = kotlinx.coroutines.MainScope()
     private var crossfade: Crossfade? = null
+    private val app get() = MeloApp.instance
+    private var positionSaver: Job? = null
 
     /** Un lecteur configuré à l'identique (le fondu enchaîné en utilise deux à la fois). */
     private fun buildPlayer(handleAudioFocus: Boolean): ExoPlayer = ExoPlayer.Builder(this)
@@ -59,10 +77,70 @@ class PlaybackService : MediaSessionService() {
         })
     }
 
+    // ---------------------------------------------------------------- Égaliseur de volume
+
+    /** Volume du morceau en cours d'un lecteur (1 = inchangé). */
+    private fun baseVolume(p: Player): Float {
+        if (!app.prefs.normalizeVolume.value) return 1f
+        val id = p.currentMediaItem?.mediaId?.removePrefix("local:")?.toLongOrNull() ?: return 1f
+        val t = app.library.tracks.value.firstOrNull { it.id == id } ?: return 1f
+        return app.loudness.volumeFor(t)
+    }
+
+    private fun applyVolume() {
+        val p = session?.player as? ExoPlayer ?: return
+        if (crossfadeRunning()) return // le fondu règle lui-même les volumes
+        p.volume = baseVolume(p)
+    }
+
+    private fun crossfadeRunning() = crossfade?.running == true
+
+    /** Suit le lecteur de la session : volume, file sauvegardée, widget. */
+    private val sessionListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) applyVolume()
+            if (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) saveQueue(player)
+            if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
+                savePosition(player)
+                if (player.isPlaying) startPositionSaver() else positionSaver?.cancel()
+            }
+            if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                PlayerWidget.update(this@PlaybackService, player)
+            }
+        }
+    }
+
+    private fun saveQueue(p: Player) {
+        val items = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }
+        if (items.isEmpty()) return
+        val index = p.currentMediaItemIndex
+        val pos = p.currentPosition
+        scope.launch(Dispatchers.IO) { app.queueStore.save(items, index, pos) }
+    }
+
+    private fun savePosition(p: Player) {
+        if (p.mediaItemCount == 0) return
+        val index = p.currentMediaItemIndex
+        val pos = p.currentPosition
+        scope.launch(Dispatchers.IO) { app.queueStore.savePosition(index, pos) }
+    }
+
+    private fun startPositionSaver() {
+        positionSaver?.cancel()
+        positionSaver = scope.launch {
+            while (isActive) {
+                delay(15_000)
+                session?.player?.let(::savePosition)
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         dataSources = DefaultDataSource.Factory(this, youtubeAwareHttp())
         val player = buildPlayer(handleAudioFocus = true)
+        player.addListener(sessionListener)
         announceAudioSession(player.audioSessionId)
 
         val open = PendingIntent.getActivity(
@@ -70,32 +148,28 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_PLAYER, true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, player)
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setSessionActivity(open)
-            .setCallback(object : MediaSession.Callback {
-                // Les MediaItem perdent leur URI en passant par la session :
-                // on la restaure depuis requestMetadata.
-                override fun onAddMediaItems(
-                    mediaSession: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    mediaItems: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    mediaItems.map { item ->
-                        if (item.localConfiguration != null) item
-                        else item.buildUpon().setUri(item.requestMetadata.mediaUri).build()
-                    }.toMutableList()
-                )
-            })
             .build()
 
         crossfade = Crossfade(
             scope = scope,
-            durationMs = { app.melo.MeloApp.instance.prefs.crossfadeSec.value * 1000L },
+            durationMs = { app.prefs.crossfadeSec.value * 1000L },
             blocked = { PlaybackFlags.stopAtEndOfTrack },
             current = { session?.player as? ExoPlayer },
             newPlayer = { buildPlayer(handleAudioFocus = false) },
             swap = ::swapTo,
+            baseVolume = ::baseVolume,
         ).also { it.start() }
+
+        // L'historique d'écoute suit la lecture même quand l'appli est fermée (widget, voiture)
+        app.player.connect()
+
+        // Réglage changé, ou mesure du morceau en cours terminée : volume à jour
+        scope.launch {
+            combine(app.prefs.normalizeVolume, app.loudness.values) { _, _ -> }.collect { applyVolume() }
+        }
+        PlayerWidget.update(this, player)
     }
 
     /**
@@ -105,13 +179,149 @@ class PlaybackService : MediaSessionService() {
     private fun swapTo(incoming: ExoPlayer) {
         val s = session ?: return
         val old = s.player as ExoPlayer
+        old.removeListener(sessionListener)
         old.setAudioAttributes(audioAttributes, false)
         s.player = incoming
         incoming.setAudioAttributes(audioAttributes, true)
-        incoming.volume = 1f
+        incoming.addListener(sessionListener)
+        incoming.volume = baseVolume(incoming)
         old.stop()
         old.release()
         announceAudioSession(incoming.audioSessionId)
+        saveQueue(incoming)
+        PlayerWidget.update(this, incoming)
+    }
+
+    // ---------------------------------------------------------------- Session, bibliothèque, Android Auto
+
+    private inner class LibraryCallback : MediaLibrarySession.Callback {
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(LibraryResult.ofItem(LibraryBrowser.root(), params))
+
+        override fun onGetChildren(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
+            page: Int, pageSize: Int, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val all = runCatching { LibraryBrowser.children(parentId) }.getOrDefault(emptyList())
+            val from = (page.toLong() * pageSize).coerceAtMost(all.size.toLong()).toInt()
+            val to = (from.toLong() + pageSize).coerceAtMost(all.size.toLong()).toInt()
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params))
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val item = LibraryBrowser.itemFor(mediaId)
+            return Futures.immediateFuture(
+                if (item != null) LibraryResult.ofItem(item, null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            )
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            val count = LibraryBrowser.search(query).size
+            session.notifySearchResultChanged(browser, query, count, params)
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
+            page: Int, pageSize: Int, params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val all = LibraryBrowser.searchResults(query)
+            val from = (page.toLong() * pageSize).coerceAtMost(all.size.toLong()).toInt()
+            val to = (from.toLong() + pageSize).coerceAtMost(all.size.toLong()).toInt()
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params))
+        }
+
+        /**
+         * Éléments venant de l'interface (adresse déjà connue), d'Android Auto ou d'une
+         * autre appli (identifiant seulement) : on retrouve l'adresse à jouer.
+         */
+        override fun onAddMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
+            mediaItems.flatMap { item -> resolve(item) }.toMutableList()
+        )
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
+            startIndex: Int, startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // Un seul élément parcouru dans la voiture : on joue tout son dossier à partir de lui
+            if (mediaItems.size == 1) {
+                val only = mediaItems[0]
+                LibraryBrowser.expand(only.mediaId)?.let { (list, index) ->
+                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(
+                        list.map(LibraryBrowser::itemFor), index, C.TIME_UNSET))
+                }
+                LibraryBrowser.playFolder(only.mediaId)?.let { list ->
+                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(
+                        list.map(LibraryBrowser::itemFor), 0, C.TIME_UNSET))
+                }
+                // Recherche vocale (« Mets Queen sur MéloDyx »)
+                val query = only.requestMetadata.searchQuery
+                if (only.localConfiguration == null && only.requestMetadata.mediaUri == null && !query.isNullOrBlank()) {
+                    return voiceSearch(query)
+                }
+            }
+            val resolved = mediaItems.flatMap { resolve(it) }
+            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(
+                resolved, if (resolved.size == mediaItems.size) startIndex else 0,
+                if (resolved.size == mediaItems.size) startPositionMs else C.TIME_UNSET))
+        }
+
+        /** Reprise après un redémarrage (casque, widget, voiture) : la dernière file. */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            scope.launch(Dispatchers.IO) {
+                val saved = app.queueStore.load()
+                val items = saved?.items?.filter(Items::localExists).orEmpty()
+                if (saved == null || items.isEmpty()) {
+                    future.setException(UnsupportedOperationException("Rien à reprendre"))
+                } else {
+                    val same = items.size == saved.items.size
+                    future.set(MediaSession.MediaItemsWithStartPosition(items,
+                        if (same) saved.index else 0, if (same) saved.positionMs else 0L))
+                }
+            }
+            return future
+        }
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = onPlaybackResumption(mediaSession, controller)
+    }
+
+    private fun resolve(item: MediaItem): List<MediaItem> {
+        if (item.localConfiguration != null) return listOf(item)
+        // Les MediaItem perdent leur URI en passant par la session : on la restaure
+        item.requestMetadata.mediaUri?.let { return listOf(item.buildUpon().setUri(it).build()) }
+        LibraryBrowser.itemFor(item.mediaId)?.let { return listOf(it) }
+        LibraryBrowser.expand(item.mediaId)?.let { (list, index) -> return listOf(LibraryBrowser.itemFor(list[index])) }
+        LibraryBrowser.playFolder(item.mediaId)?.let { list -> return list.map(LibraryBrowser::itemFor) }
+        return emptyList()
+    }
+
+    /** Recherche vocale : d'abord le téléphone, sinon YouTube Music (avec Internet). */
+    private fun voiceSearch(query: String): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+        val local = LibraryBrowser.search(query)
+        if (local.isNotEmpty()) {
+            future.set(MediaSession.MediaItemsWithStartPosition(local.map(LibraryBrowser::itemFor), 0, C.TIME_UNSET))
+            return future
+        }
+        scope.launch(Dispatchers.IO) {
+            val online = runCatching { YouTubeRepo.search(query, SearchMode.MUSIC).tracks }.getOrDefault(emptyList())
+            if (online.isEmpty()) future.setException(IllegalStateException("Aucun résultat"))
+            else future.set(MediaSession.MediaItemsWithStartPosition(online.take(1).map(Items::online), 0, C.TIME_UNSET))
+        }
+        return future
     }
 
     /**
@@ -162,7 +372,7 @@ class PlaybackService : MediaSessionService() {
             private set
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
@@ -170,17 +380,25 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        // Écriture directe : la portée des tâches est arrêtée juste après
+        session?.player?.let { p ->
+            val items = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }
+            runCatching { app.queueStore.save(items, p.currentMediaItemIndex, p.currentPosition) }
+        }
         sendBroadcast(Intent(android.media.audiofx.AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
             putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
             putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
         })
         crossfade?.cancel()
+        positionSaver?.cancel()
         scope.cancel()
         session?.run {
+            player.removeListener(sessionListener)
             player.release()
             release()
         }
         session = null
+        PlayerWidget.showStopped(this)
         super.onDestroy()
     }
 }

@@ -68,6 +68,7 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
     val focus = LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
+    val tiles = browseTiles()
 
     fun submit(q: String = query) { keyboard?.hide(); focus.clearFocus(); vm.submitSearch(q) }
 
@@ -110,15 +111,23 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
         }
 
         when (val s = state) {
-            ListState.Idle -> item {
-                Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(c.surface).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Link, null, tint = c.accent, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.search_hint_links), color = c.textSecondary, fontSize = 13.sp)
+            ListState.Idle -> {
+                item {
+                    Row(
+                        Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(c.surface).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Link, null, tint = c.accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.search_hint_links), color = c.textSecondary, fontSize = 13.sp)
+                    }
+                }
+                // Parcourir : genres, humeurs, classements (comme l'onglet Rechercher d'Apple Music)
+                item { app.melo.ui.components.SectionTitle(stringResource(R.string.browse_title)) }
+                browseGrid(tiles) { t ->
+                    if (t.query == null) vm.open(app.melo.ui.Route.Trending)
+                    else vm.open(app.melo.ui.Route.Browse(t.label, t.query))
                 }
             }
             is ListState.Loading -> item {

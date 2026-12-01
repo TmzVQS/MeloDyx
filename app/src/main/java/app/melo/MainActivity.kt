@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Badge
@@ -72,7 +73,7 @@ import app.melo.ui.theme.Melo
 import app.melo.ui.theme.MeloTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
-enum class Tab { LIBRARY, SEARCH, PLAYLISTS, DOWNLOADS }
+enum class Tab { HOME, LIBRARY, SEARCH, PLAYLISTS, DOWNLOADS }
 
 class MainActivity : ComponentActivity() {
 
@@ -89,6 +90,12 @@ class MainActivity : ComponentActivity() {
             val theme by vm.prefs.theme.collectAsStateWithLifecycle()
             MeloTheme(theme) { Root() }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Playlists synchronisées : nouveaux titres de la source (au plus toutes les 6 h)
+        vm.syncDuePlaylists()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -110,7 +117,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Root() {
         val c = Melo.colors
-        var tab by rememberSaveable { mutableStateOf(Tab.LIBRARY) }
+        var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
         var settings by rememberSaveable { mutableStateOf(false) }
         val playerOpen by openPlayer.collectAsStateWithLifecycle()
         val jump by jumpToSearch.collectAsStateWithLifecycle()
@@ -123,6 +130,8 @@ class MainActivity : ComponentActivity() {
         val recos by vm.recommendations.collectAsStateWithLifecycle()
         val autoplay by vm.prefs.autoplay.collectAsStateWithLifecycle()
         val libraryTracks by vm.library.tracks.collectAsStateWithLifecycle() // pour retrouver le morceau local en cours
+        val localLists by vm.localPlaylists.collectAsStateWithLifecycle()
+        val autoLists by vm.autoPlaylists.collectAsStateWithLifecycle()
 
         LaunchedEffect(jump) { if (jump) { tab = Tab.SEARCH; settings = false; jumpToSearch.value = false } }
 
@@ -161,11 +170,25 @@ class MainActivity : ComponentActivity() {
                     when (top) {
                         is app.melo.ui.Route.Artist -> app.melo.ui.screens.ArtistPage(vm, top.name, contentBottom, onBack = vm::back)
                         is app.melo.ui.Route.Album -> app.melo.ui.screens.OnlineAlbumPage(vm, top, contentBottom, onBack = vm::back)
+                        is app.melo.ui.Route.Browse -> app.melo.ui.screens.BrowsePage(vm, top, contentBottom, onBack = vm::back)
+                        app.melo.ui.Route.Trending -> app.melo.ui.screens.TrendingPage(vm, contentBottom, onBack = vm::back)
+                        is app.melo.ui.Route.Playlist -> {
+                            val p = (localLists + autoLists).firstOrNull { it.playlist.id == top.id }
+                            // Playlist supprimée pendant qu'elle était ouverte : on revient en arrière
+                            if (p == null) LaunchedEffect(top) { vm.back() }
+                            else app.melo.ui.screens.PlaylistPage(vm, p, contentBottom, onBack = vm::back)
+                        }
+                        is app.melo.ui.Route.LocalAlbum -> {
+                            val a = app.melo.ui.screens.albumsOf(libraryTracks).firstOrNull { it.key == top.key }
+                            if (a == null) LaunchedEffect(top) { vm.back() }
+                            else app.melo.ui.screens.AlbumPage(vm, a, contentBottom, onBack = vm::back)
+                        }
                     }
                 } else if (settings) {
                     SettingsScreen(vm, contentBottom, onBack = { settings = false }, onLogin = login)
                 } else {
                     when (tab) {
+                        Tab.HOME -> app.melo.ui.screens.HomeScreen(vm, contentBottom, onOpenSettings = { settings = true }, onGoSearch = { tab = Tab.SEARCH })
                         Tab.LIBRARY -> LibraryScreen(vm, contentBottom, onOpenSettings = { settings = true }, onGoSearch = { tab = Tab.SEARCH })
                         Tab.SEARCH -> SearchScreen(vm, contentBottom)
                         Tab.PLAYLISTS -> PlaylistsScreen(vm, contentBottom, onLogin = login)
@@ -210,8 +233,9 @@ class MainActivity : ComponentActivity() {
                     onToggleFavorite = vm.entryOfNowPlaying(n)?.let { e -> { vm.toggleFavorite(e) } },
                     onOpenArtist = { name -> openPlayer.value = false; vm.open(app.melo.ui.Route.Artist(name)) },
                     albumName = vm.localNowPlaying(n)?.album?.takeIf { it.isNotBlank() },
+                    // Album de la bibliothèque (de là, « Album complet » mène à l'album en ligne)
                     onOpenAlbum = vm.localNowPlaying(n)?.takeIf { it.album.isNotBlank() }?.let { lt ->
-                        { openPlayer.value = false; vm.open(app.melo.ui.Route.Album(null, lt.artist, lt.album)) }
+                        { openPlayer.value = false; vm.open(app.melo.ui.Route.LocalAlbum(lt.album.lowercase())) }
                     },
                     recos = app.melo.ui.components.RecoUi(
                         state = recos,
@@ -231,6 +255,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxWidth().background(c.background)) {
             HorizontalDivider(thickness = 0.5.dp, color = c.separator)
             Row(Modifier.fillMaxWidth().height(58.dp)) {
+                TabItem(Tab.HOME, tab, Icons.Rounded.Home, stringResource(R.string.tab_home), 0, onSelect)
                 TabItem(Tab.LIBRARY, tab, Icons.Rounded.LibraryMusic, stringResource(R.string.tab_library), 0, onSelect)
                 TabItem(Tab.SEARCH, tab, Icons.Rounded.Search, stringResource(R.string.tab_search), 0, onSelect)
                 TabItem(Tab.PLAYLISTS, tab, Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.tab_playlists), 0, onSelect)
@@ -253,7 +278,8 @@ class MainActivity : ComponentActivity() {
             BadgedBox(badge = { if (badge > 0) Badge(containerColor = c.accent, contentColor = c.onAccent) { Text("$badge") } }) {
                 Icon(icon, null, tint = color, modifier = Modifier.size(26.dp))
             }
-            Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp))
+            Text(label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+                modifier = Modifier.padding(top = 2.dp))
         }
     }
 

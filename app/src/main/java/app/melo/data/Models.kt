@@ -40,12 +40,36 @@ data class LocalTrack(
     val album: String = "",
     /** Numéro de piste dans l'album (0 si inconnu). */
     val trackNumber: Int = 0,
+    /** Numéro de disque (0 si inconnu). */
+    val discNumber: Int = 0,
+    /** Année de sortie (0 si inconnue). */
+    val year: Int = 0,
+    /** Débit moyen en kbit/s (0 si inconnu). */
+    val bitrateKbps: Int = 0,
+    /** Infos modifiées dans MéloDyx (le fichier, lui, n'est pas réécrit). */
+    val edited: Boolean = false,
 ) {
     /** Format déduit de l'extension du fichier (null si inconnu). */
     val format: AudioFormat?
         get() = displayName.substringAfterLast('.', "").lowercase().let { ext ->
             AudioFormat.entries.firstOrNull { it.matches(ext) }
         }
+
+    /** Extension du fichier, en minuscules. */
+    val extension: String get() = displayName.substringAfterLast('.', "").lowercase()
+
+    /** Libellé du format, y compris pour les fichiers ajoutés à la main (FLAC, WAV…). */
+    val formatLabel: String get() = format?.label ?: extension.uppercase()
+
+    /**
+     * Fichier sans perte (FLAC, WAV, ALAC…) : jamais proposé au remplacement par un
+     * format compressé. Un débit très élevé trahit aussi un fichier sans perte.
+     */
+    val isLossless: Boolean get() = extension in LOSSLESS_EXTENSIONS || bitrateKbps > 400
+
+    private companion object {
+        val LOSSLESS_EXTENSIONS = setOf("flac", "wav", "aif", "aiff", "alac", "ape", "wv", "dsf", "dff")
+    }
 }
 
 /** Libellé court du format : « Opus », « M4A », « MP3 ». */

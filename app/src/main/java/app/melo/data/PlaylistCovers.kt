@@ -17,10 +17,11 @@ import java.io.File
  * Pochettes personnalisées des playlists : l'image choisie est recadrée au carré,
  * réduite (800 px) et gardée dans les fichiers privés de l'appli.
  */
-class PlaylistCovers(context: Context) {
+class PlaylistCovers(context: Context, private val dir: File = File(context.filesDir, "covers")) {
 
     private val resolver = context.contentResolver
-    private val dir = File(context.filesDir, "covers").apply { mkdirs() }
+
+    init { dir.mkdirs() }
 
     /** Version de chaque pochette (date de modification), pour rafraîchir l'affichage. */
     private val _versions = MutableStateFlow(scan())
@@ -50,6 +51,21 @@ class PlaylistCovers(context: Context) {
             true
         }.getOrDefault(false)
     }
+
+    /** Pochette restaurée depuis une sauvegarde (image déjà recadrée). */
+    suspend fun setBytes(playlistId: String, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching false
+            val tmp = File(dir, "$playlistId.tmp")
+            tmp.writeBytes(bytes)
+            val target = File(dir, "$playlistId.jpg")
+            if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
+            _versions.value = scan()
+            true
+        }.getOrDefault(false)
+    }
+
+    fun rescan() { _versions.value = scan() }
 
     fun remove(playlistId: String) {
         File(dir, "$playlistId.jpg").delete()

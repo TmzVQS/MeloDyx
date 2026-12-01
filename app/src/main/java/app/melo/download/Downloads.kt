@@ -107,6 +107,14 @@ class Downloads(
         _downloaded.value = _downloaded.value - key
     }
 
+    /** Restauration d'une sauvegarde : liens YouTube des fichiers retrouvés sur ce téléphone. */
+    fun restoreIndex(pairs: Map<String, Uri>) {
+        val fresh = pairs.filterKeys { indexPrefs.getString(it, null) == null }
+        if (fresh.isEmpty()) return
+        indexPrefs.edit { fresh.forEach { (id, uri) -> putString(id, LibraryRepo.normalize(uri).toString()) } }
+        _downloaded.value = _downloaded.value + fresh.keys
+    }
+
     /** Supprime de l'index les morceaux dont le fichier n'existe vraiment plus. */
     fun pruneIndex(existing: Set<Uri>) {
         val stale = indexPrefs.all.filter { (_, v) ->
@@ -167,6 +175,11 @@ class Downloads(
                 addOption("--parse-metadata", ":(?P<meta_comment>)")
                 addOption("--parse-metadata", ":(?P<meta_description>)")
                 addOption("--parse-metadata", ":(?P<meta_synopsis>)")
+                // Année de sortie de l'album (et non date de mise en ligne de la vidéo) ; rien si inconnue
+                addOption("--parse-metadata", ":(?P<meta_date>)")
+                addOption("--parse-metadata", "%(release_year|)s:(?P<meta_date>\\d{4})")
+                // Android lit l'année des fichiers Opus dans « YEAR » (pas « DATE »)
+                addOption("--parse-metadata", "%(release_year|)s:(?P<meta_year>\\d{4})")
                 addOption("--embed-metadata")
                 // Pochette intégrée, recadrée au carré comme une pochette d'album
                 addOption("--embed-thumbnail")
@@ -202,8 +215,17 @@ class Downloads(
             var note: String? = null
             item.replaceUri?.takeIf { it != uri }?.let { old ->
                 // Les playlists qui pointaient vers l'ancien fichier suivent le nouveau
+                val melo = app.melo.MeloApp.instance
                 runCatching { android.content.ContentUris.parseId(old) }.getOrNull()?.let { oldId ->
-                    app.melo.MeloApp.instance.playlists.relink("${app.melo.data.PlaylistEntry.LOCAL_PREFIX}$oldId", track.id)
+                    melo.playlists.relink("${app.melo.data.PlaylistEntry.LOCAL_PREFIX}$oldId", track.id)
+                    melo.history.relink("${app.melo.data.PlaylistEntry.LOCAL_PREFIX}$oldId", track.id)
+                    // Infos corrigées dans l'appli : elles suivent le nouveau fichier
+                    val oldName = library.tracks.value.firstOrNull { it.id == oldId }?.displayName
+                    val newName = runCatching {
+                        context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    }.getOrNull()
+                    if (oldName != null && newName != null) melo.edits.rename(oldName, newName)
                 }
                 val deleted = runCatching { context.contentResolver.delete(old, null, null) > 0 }.getOrDefault(false)
                 if (!deleted) {

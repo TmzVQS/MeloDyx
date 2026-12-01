@@ -27,6 +27,14 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -41,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +68,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.melo.R
 import app.melo.data.LibrarySort
+import app.melo.data.AlbumSort
+import app.melo.data.SmartPlaylists
+import app.melo.data.SmartRules
 import app.melo.data.LocalTrack
 import app.melo.data.PlaylistEntry
 import app.melo.data.PlaylistImport
@@ -81,15 +93,28 @@ import app.melo.update.Updater
 enum class LibView { SONGS, ALBUMS, ARTISTS, PLAYLISTS }
 
 /** Un album de la bibliothèque (regroupé par nom d'album). */
-data class Album(val key: String, val name: String, val artist: String, val tracks: List<LocalTrack>)
+data class Album(val key: String, val name: String, val artist: String, val tracks: List<LocalTrack>, val year: Int = 0) {
+    val addedAt: Long get() = tracks.maxOf { it.dateAdded }
+    val discs: Int get() = tracks.map { it.discNumber }.filter { it > 0 }.distinct().size
+}
 
 fun albumsOf(all: List<LocalTrack>): List<Album> = all.filter { it.album.isNotBlank() }
     .groupBy { it.album.lowercase() }
     .map { (key, list) ->
         val artist = list.groupingBy { it.artist }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
-        Album(key, list.first().album, artist, list.sortedWith(compareBy({ it.trackNumber }, { it.title.lowercase() })))
+        val year = list.map { it.year }.filter { it > 0 }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 0
+        Album(key, list.first().album, artist,
+            list.sortedWith(compareBy({ it.discNumber }, { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }, { it.title.lowercase() })),
+            year)
     }
     .sortedBy { it.name.lowercase() }
+
+fun sortAlbums(list: List<Album>, sort: AlbumSort): List<Album> = when (sort) {
+    AlbumSort.TITLE -> list.sortedBy { it.name.lowercase() }
+    AlbumSort.ARTIST -> list.sortedWith(compareBy({ it.artist.lowercase() }, { if (it.year > 0) it.year else Int.MAX_VALUE }, { it.name.lowercase() }))
+    AlbumSort.YEAR -> list.sortedWith(compareBy({ if (it.year > 0) it.year else Int.MAX_VALUE }, { it.name.lowercase() }))
+    AlbumSort.DATE_ADDED -> list.sortedByDescending { it.addedAt }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -103,7 +128,12 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     val playlists by vm.localPlaylists.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
     val sort by vm.prefs.librarySort.collectAsStateWithLifecycle()
+    val albumSort by vm.prefs.albumSort.collectAsStateWithLifecycle()
+    val autoLists by vm.autoPlaylists.collectAsStateWithLifecycle()
+    val pins by vm.pins.collectAsStateWithLifecycle()
     var view by rememberSaveable { mutableStateOf(LibView.SONGS) }
+    var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingSmart by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
     var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
@@ -117,17 +147,23 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     if (creating) {
         PlaylistNameDialog(stringResource(R.string.new_playlist), "", onDismiss = { creating = false }) { name ->
             creating = false
-            openPlaylist = vm.createPlaylist(name)
+            openPlaylist = vm.createPlaylist(name).also { id -> openFolder?.let { vm.setFolder(id, it) } }
+        }
+    }
+    if (creatingSmart) {
+        app.melo.ui.components.SmartPlaylistDialog(stringResource(R.string.smart_title), SmartRules(), onDismiss = { creatingSmart = false }) { name, rules ->
+            creatingSmart = false
+            openPlaylist = vm.createSmartPlaylist(name, rules).also { id -> openFolder?.let { vm.setFolder(id, it) } }
         }
     }
 
     // ---- Pages de détail
-    playlists.firstOrNull { it.playlist.id == openPlaylist }?.let { p ->
+    (playlists + autoLists).firstOrNull { it.playlist.id == openPlaylist }?.let { p ->
         BackHandler { openPlaylist = null }
         PlaylistPage(vm, p, bottomPadding, onBack = { openPlaylist = null })
         return
     }
-    val albums = remember(all) { albumsOf(all) }
+    val albums = remember(all, albumSort) { sortAlbums(albumsOf(all), albumSort) }
     albums.firstOrNull { it.key == openAlbum }?.let { a ->
         BackHandler { openAlbum = null }
         AlbumPage(vm, a, bottomPadding, onBack = { openAlbum = null })
@@ -185,6 +221,11 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
             }
         }
 
+        if (sel == null && pins.isNotEmpty()) item {
+            PinnedRow(vm, pins, playlists + autoLists, albums,
+                onPlaylist = { openPlaylist = it }, onAlbum = { openAlbum = it })
+        }
+
         (update as? Updater.State.Available)?.takeIf { sel == null }?.let { u ->
             item {
                 Row(
@@ -232,16 +273,27 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { SearchField(filter, { filter = it }, {}, { filter = "" }, stringResource(R.string.library_filter)) }
-                    if (view == LibView.SONGS) Box(Modifier.padding(end = 12.dp)) {
+                    Box(Modifier.padding(end = 12.dp)) {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.cd_sort), tint = c.accent) }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            listOf(LibrarySort.DATE_ADDED to R.string.sort_date, LibrarySort.TITLE to R.string.sort_title,
-                                LibrarySort.ARTIST to R.string.sort_artist).forEach { (s, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(label)) },
-                                    trailingIcon = { if (s == sort) Icon(Icons.Rounded.Check, null, tint = c.accent) },
-                                    onClick = { sortMenu = false; vm.prefs.setLibrarySort(s) },
-                                )
+                            if (view == LibView.SONGS) {
+                                listOf(LibrarySort.DATE_ADDED to R.string.sort_date, LibrarySort.TITLE to R.string.sort_title,
+                                    LibrarySort.ARTIST to R.string.sort_artist).forEach { (s, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(label)) },
+                                        trailingIcon = { if (s == sort) Icon(Icons.Rounded.Check, null, tint = c.accent) },
+                                        onClick = { sortMenu = false; vm.prefs.setLibrarySort(s) },
+                                    )
+                                }
+                            } else {
+                                listOf(AlbumSort.TITLE to R.string.sort_album_title, AlbumSort.ARTIST to R.string.sort_album_artist,
+                                    AlbumSort.YEAR to R.string.sort_album_year, AlbumSort.DATE_ADDED to R.string.sort_album_added).forEach { (s, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(label)) },
+                                        trailingIcon = { if (s == albumSort) Icon(Icons.Rounded.Check, null, tint = c.accent) },
+                                        onClick = { sortMenu = false; vm.prefs.setAlbumSort(s) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -300,7 +352,8 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                                     modifier = Modifier.fillMaxWidth().aspectRatio(1f))
                                 Spacer(Modifier.height(6.dp))
                                 Text(a.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(a.artist, fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(a.artist, if (a.year > 0) "${a.year}" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                                    fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -320,19 +373,146 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                 }
             }
             LibView.PLAYLISTS -> {
+                val folder = openFolder
+                val folders = playlists.mapNotNull { it.playlist.folder }.distinct().sortedBy { it.lowercase() }
                 item {
-                    Column(Modifier.fillMaxWidth().clickable { creating = true }.padding(start = 20.dp)) {
-                        Row(Modifier.height(76.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)).background(c.surface), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Add, null, tint = c.accent, modifier = Modifier.size(30.dp))
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Text(stringResource(R.string.new_playlist), color = c.accent, fontSize = 17.sp)
-                        }
-                        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+                    // Dossier vidé ou supprimé : on revient à la liste
+                    LaunchedEffect(folder, folders) { if (folder != null && folder !in folders) openFolder = null }
+                    if (folder != null) {
+                        FolderHeader(vm, folder, onBack = { openFolder = null })
+                    }
+                    ActionRow(Icons.Rounded.Add, stringResource(R.string.new_playlist)) { creating = true }
+                    ActionRow(Icons.Rounded.AutoAwesome, stringResource(R.string.new_smart_playlist)) { creatingSmart = true }
+                }
+                if (folder == null) {
+                    items(playlists.filter { it.playlist.isFavorites }, key = { it.playlist.id }) { p -> PlaylistListRow(p) { openPlaylist = p.playlist.id } }
+                    item { SectionTitle(stringResource(R.string.auto_section)) }
+                    items(autoLists, key = { it.playlist.id }) { p -> PlaylistListRow(p) { openPlaylist = p.playlist.id } }
+                    if (folders.isNotEmpty() || playlists.any { !it.playlist.isFavorites }) item { SectionTitle(stringResource(R.string.lib_playlists_short)) }
+                    items(folders, key = { "folder:$it" }) { f ->
+                        FolderListRow(f, playlists.count { it.playlist.folder == f }) { openFolder = f }
+                    }
+                    items(playlists.filter { !it.playlist.isFavorites && it.playlist.folder == null }, key = { it.playlist.id }) { p ->
+                        PlaylistListRow(p) { openPlaylist = p.playlist.id }
+                    }
+                } else {
+                    items(playlists.filter { it.playlist.folder == folder }, key = { it.playlist.id }) { p ->
+                        PlaylistListRow(p) { openPlaylist = p.playlist.id }
                     }
                 }
-                items(playlists, key = { it.playlist.id }) { p -> PlaylistListRow(p) { openPlaylist = p.playlist.id } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val c = Melo.colors
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp)) {
+        Row(Modifier.height(76.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = c.accent, modifier = Modifier.size(30.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(label, color = c.accent, fontSize = 17.sp)
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+    }
+}
+
+@Composable
+private fun FolderListRow(name: String, count: Int, onClick: () -> Unit) {
+    val c = Melo.colors
+    val res = LocalContext.current.resources
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp)) {
+        Row(Modifier.height(76.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            app.melo.ui.components.IconTile(Icons.Rounded.Folder, 60.dp, background = c.surface, tint = c.accent)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, color = c.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(res.getQuantityString(R.plurals.n_playlists, count, count), color = c.textSecondary, fontSize = 13.sp)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+    }
+}
+
+/** En-tête d'un dossier ouvert : retour, nom, renommer ou supprimer le dossier. */
+@Composable
+private fun FolderHeader(vm: AppViewModel, name: String, onBack: () -> Unit) {
+    val c = Melo.colors
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    BackHandler(onBack = onBack)
+    if (renaming) {
+        app.melo.ui.components.NameDialog(stringResource(R.string.rename_folder), name, R.string.folder_name, onDismiss = { renaming = false }) {
+            renaming = false; vm.renameFolder(name, it)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
+        Text(name, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.accent) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.rename_folder)) }, onClick = { menu = false; renaming = true })
+                DropdownMenuItem(text = { Text(stringResource(R.string.remove_folder)) }, onClick = { menu = false; vm.removeFolder(name); onBack() })
+            }
+        }
+    }
+}
+
+/** Éléments épinglés (playlists, albums, artistes) en haut de la bibliothèque et de l'accueil. */
+@Composable
+fun PinnedRow(
+    vm: AppViewModel,
+    pins: List<String>,
+    playlists: List<ResolvedPlaylist>,
+    albums: List<Album>,
+    onPlaylist: (String) -> Unit,
+    onAlbum: (String) -> Unit,
+) {
+    val c = Melo.colors
+    val shown = pins.mapNotNull { key ->
+        when {
+            key.startsWith("pl:") -> playlists.firstOrNull { it.playlist.id == key.removePrefix("pl:") }?.let { key to it }
+            key.startsWith("al:") -> albums.firstOrNull { it.key == key.removePrefix("al:") }?.let { key to it }
+            key.startsWith("ar:") -> key to key.removePrefix("ar:")
+            else -> null
+        }
+    }
+    if (shown.isEmpty()) return
+    SectionTitle(stringResource(R.string.home_pinned))
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(shown, key = { it.first }) { (key, value) ->
+            Column(Modifier.width(130.dp).clickable {
+                when (value) {
+                    is ResolvedPlaylist -> onPlaylist(value.playlist.id)
+                    is Album -> onAlbum(value.key)
+                    is String -> vm.open(app.melo.ui.Route.Artist(value))
+                }
+            }) {
+                when (value) {
+                    is ResolvedPlaylist -> PlaylistCover(value, 130.dp, corner = 10.dp)
+                    is Album -> LocalArtwork(value.tracks.first().uri, 130.dp, corner = 10.dp, maxPx = 400)
+                    is String -> {
+                        val first = vm.localTracksOf(value).firstOrNull()
+                        if (first != null) LocalArtwork(first.uri, 130.dp, corner = 65.dp, maxPx = 400)
+                        else app.melo.ui.components.IconTile(Icons.Rounded.Person, 130.dp, corner = 65.dp, background = c.surface, tint = c.iconMuted)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                val (title, sub) = when (value) {
+                    is ResolvedPlaylist -> value.playlist.name to ""
+                    is Album -> value.name to value.artist
+                    is String -> value to ""
+                    else -> "" to ""
+                }
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = if (value is String) androidx.compose.ui.text.style.TextAlign.Center else null,
+                    modifier = if (value is String) Modifier.fillMaxWidth() else Modifier)
+                if (sub.isNotBlank()) Text(sub, fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -348,10 +528,15 @@ private fun PlaylistListRow(p: ResolvedPlaylist, onClick: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(p.playlist.name, color = c.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val kind = when {
+                    p.playlist.id in SmartPlaylists.AUTO_IDS -> stringResource(R.string.auto_badge) + " · "
+                    p.playlist.isSmart -> stringResource(R.string.smart_badge) + " · "
+                    else -> ""
+                }
                 Text(
-                    res.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size) + " · " +
-                        stringResource(R.string.n_on_phone, p.localTracks.size),
-                    color = c.textSecondary, fontSize = 13.sp,
+                    kind + res.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size) +
+                        (if (p.playlist.isSmart) "" else " · " + stringResource(R.string.n_on_phone, p.localTracks.size)),
+                    color = c.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
@@ -389,6 +574,14 @@ fun PlaylistCover(p: ResolvedPlaylist, size: Dp, corner: Dp = 8.dp) {
             Icon(Icons.Rounded.Favorite, null, tint = c.onAccent, modifier = Modifier.size(size * 0.42f))
         }
         return
+    }
+    when (p.playlist.id) {
+        SmartPlaylists.AUTO_RECENT -> { app.melo.ui.components.IconTile(Icons.Rounded.History, size, corner); return }
+        SmartPlaylists.AUTO_TOP -> { app.melo.ui.components.IconTile(Icons.AutoMirrored.Rounded.TrendingUp, size, corner); return }
+        SmartPlaylists.AUTO_ADDED -> { app.melo.ui.components.IconTile(Icons.Rounded.LibraryAdd, size, corner); return }
+    }
+    if (p.playlist.isSmart && p.localTracks.isEmpty()) {
+        app.melo.ui.components.IconTile(Icons.Rounded.AutoAwesome, size, corner, background = c.surface, tint = c.accent); return
     }
     val first = p.localTracks.firstOrNull()
     when {

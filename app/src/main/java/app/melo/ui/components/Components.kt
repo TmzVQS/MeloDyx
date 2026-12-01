@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,6 +115,22 @@ private val noArt = HashSet<String>()
 @Composable
 fun LocalArtwork(uri: Uri, size: Dp, corner: Dp = 8.dp, modifier: Modifier = Modifier, maxPx: Int = 320) {
     val context = LocalContext.current
+    // Pochette choisie dans MéloDyx : prioritaire sur celle du fichier
+    val melo = app.melo.MeloApp.instance
+    val versions by melo.edits.coverVersions.collectAsStateWithLifecycle()
+    val name = melo.library.byUri[uri]?.displayName
+    val coverKey = name?.let { app.melo.data.TrackEdits.coverKey(it) }
+    val version = coverKey?.let { versions[it] }
+    val custom = if (version != null && name != null) melo.edits.coverFile(name) else null
+    if (custom != null) {
+        AsyncImage(
+            model = coil3.request.ImageRequest.Builder(context).data(custom)
+                .memoryCacheKey("trackcover-$coverKey-$version").diskCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
+            contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.surface),
+        )
+        return
+    }
     val key = "$uri@$maxPx"
     val bitmap by produceState(artCache.get(key), key) {
         if (value != null || key in noArt) return@produceState

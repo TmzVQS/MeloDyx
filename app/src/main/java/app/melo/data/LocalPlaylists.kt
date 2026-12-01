@@ -37,6 +37,33 @@ data class PlaylistEntry(
     }
 }
 
+/** Ordre des titres d'une playlist intelligente. */
+enum class SmartSort { ADDED, MOST_PLAYED, RECENTLY_PLAYED, TITLE, ARTIST, YEAR }
+
+/**
+ * Règles d'une playlist intelligente : elle se remplit toute seule avec les morceaux
+ * du téléphone qui les respectent toutes (champ vide = pas de condition).
+ */
+data class SmartRules(
+    val artist: String = "",
+    val album: String = "",
+    val title: String = "",
+    val favoritesOnly: Boolean = false,
+    /** Écoutés au moins N fois (0 = indifférent). */
+    val minPlays: Int = 0,
+    /** Ajoutés dans les N derniers jours (0 = indifférent). */
+    val addedWithinDays: Int = 0,
+    /** Pas écoutés depuis N jours, ou jamais (0 = indifférent). */
+    val notPlayedForDays: Int = 0,
+    val yearFrom: Int = 0,
+    val yearTo: Int = 0,
+    /** Format du fichier (null = tous). */
+    val format: AudioFormat? = null,
+    val sort: SmartSort = SmartSort.ADDED,
+    /** Nombre maximum de titres (0 = sans limite). */
+    val limit: Int = 0,
+)
+
 data class LocalPlaylist(
     val id: String,
     val name: String,
@@ -46,8 +73,26 @@ data class LocalPlaylist(
     val updatedAt: Long,
     /** Titres retirés à la main : une resynchronisation ne les remet pas. */
     val removed: Set<String> = emptySet(),
+    /** Dossier où la playlist est rangée (null = à la racine). */
+    val folder: String? = null,
+    /** Règles d'une playlist intelligente (null = playlist classique). */
+    val smart: SmartRules? = null,
+    /** Reprendre automatiquement les nouveaux titres de la source. */
+    val autoSync: Boolean = false,
+    /** Télécharger automatiquement les titres qui manquent. */
+    val autoDownload: Boolean = false,
+    /** Dernière synchronisation réussie (0 = jamais). */
+    val lastSync: Long = 0L,
 ) {
     val isFavorites: Boolean get() = id == LocalPlaylists.FAVORITES_ID
+    val isSmart: Boolean get() = smart != null
+
+    /** La source peut être relue (playlist YouTube, lien de playlist, Apple Music). */
+    val canSync: Boolean get() = sourceKey != null && !sourceKey.startsWith(TEXT_SOURCE_PREFIX)
+
+    companion object {
+        const val TEXT_SOURCE_PREFIX = "text:"
+    }
 }
 
 /**
@@ -80,18 +125,73 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
      * sont ajoutés à la fin, ceux qu'il a retirés ne reviennent pas.
      */
     @Synchronized
-    fun saveImported(name: String, sourceKey: String?, tracks: List<Track>): LocalPlaylist {
+    fun saveImported(name: String, sourceKey: String?, tracks: List<Track>, autoDownload: Boolean? = null): LocalPlaylist =
+        saveImportedCounting(name, sourceKey, tracks, autoDownload).first
+
+    /** Comme [saveImported], et renvoie aussi le nombre de titres réellement ajoutés. */
+    @Synchronized
+    fun saveImportedCounting(name: String, sourceKey: String?, tracks: List<Track>, autoDownload: Boolean? = null): Pair<LocalPlaylist, Int> {
         val incoming = tracks.distinctBy { it.id }.map(PlaylistEntry::of)
         val existing = sourceKey?.let { key -> _all.value.firstOrNull { it.sourceKey == key } }
+        val now = System.currentTimeMillis()
+        var addedCount: Int
         val playlist = if (existing == null) {
-            LocalPlaylist(UUID.randomUUID().toString(), name.ifBlank { "Playlist" }, sourceKey, incoming, System.currentTimeMillis())
+            addedCount = incoming.size
+            val p = LocalPlaylist(UUID.randomUUID().toString(), name.ifBlank { "Playlist" }, sourceKey, incoming, now,
+                autoDownload = autoDownload ?: false, lastSync = now)
+            // Une source relisible reste synchronisée, comme une playlist ajoutée sur Apple Music
+            p.copy(autoSync = p.canSync)
         } else {
             val known = existing.entries.mapTo(HashSet()) { it.id }
             val added = incoming.filter { it.id !in known && it.id !in existing.removed }
-            existing.copy(entries = existing.entries + added, updatedAt = System.currentTimeMillis())
+            addedCount = added.size
+            existing.copy(
+                entries = existing.entries + added,
+                updatedAt = if (added.isEmpty()) existing.updatedAt else now,
+                lastSync = now,
+                autoDownload = autoDownload ?: existing.autoDownload,
+            )
         }
         commit(listOf(playlist) + _all.value.filter { it.id != playlist.id })
-        return playlist
+        return playlist to addedCount
+    }
+
+    /** Playlist intelligente (règles), sans titres stockés. */
+    @Synchronized
+    fun createSmart(name: String, rules: SmartRules): LocalPlaylist {
+        val p = LocalPlaylist(UUID.randomUUID().toString(), name.trim().ifBlank { "Playlist" }, null, emptyList(),
+            System.currentTimeMillis(), smart = rules)
+        commit(listOf(p) + _all.value)
+        return p
+    }
+
+    @Synchronized
+    fun updateSmart(id: String, rules: SmartRules) = update(id) { if (it.isSmart) it.copy(smart = rules) else it }
+
+    /** Range une playlist dans un dossier (null = la sortir du dossier). */
+    @Synchronized
+    fun setFolder(id: String, folder: String?) {
+        if (id == FAVORITES_ID) return
+        val f = folder?.trim()?.ifBlank { null }
+        val list = _all.value
+        // Pas de changement de date : le classement ne doit pas sauter
+        commit(list.map { if (it.id == id) it.copy(folder = f) else it })
+    }
+
+    /** Renomme un dossier (toutes ses playlists suivent). */
+    @Synchronized
+    fun renameFolder(from: String, to: String) {
+        val t = to.trim().ifBlank { return }
+        commit(_all.value.map { if (it.folder == from) it.copy(folder = t) else it })
+    }
+
+    /** Supprime un dossier : ses playlists reviennent à la racine (rien n'est supprimé). */
+    @Synchronized
+    fun removeFolder(name: String) = commit(_all.value.map { if (it.folder == name) it.copy(folder = null) else it })
+
+    @Synchronized
+    fun setSyncOptions(id: String, autoSync: Boolean, autoDownload: Boolean) {
+        commit(_all.value.map { if (it.id == id) it.copy(autoSync = autoSync && it.canSync, autoDownload = autoDownload) else it })
     }
 
     // ---------------------------------------------------------------- Modification
@@ -117,6 +217,7 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
     /** Nouvel ordre complet (après glisser-déposer). Les identifiants inconnus sont ignorés. */
     @Synchronized
     fun reorder(playlistId: String, orderedIds: List<String>) = update(playlistId) { p ->
+        if (p.isSmart) return@update p
         val byId = p.entries.associateBy { it.id }
         val ordered = orderedIds.mapNotNull { byId[it] }
         val rest = p.entries.filter { it.id !in orderedIds.toSet() }
@@ -195,8 +296,32 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
         return listOf(fav.copy(name = favoritesName)) + list.filter { it.id != FAVORITES_ID }.sortedByDescending { it.updatedAt }
     }
 
-    private fun load(): List<LocalPlaylist> = runCatching {
-        val arr = JSONArray(file.readText())
+    private fun load(): List<LocalPlaylist> = runCatching { parse(file.readText()) }.getOrDefault(emptyList())
+
+    /** Toutes les playlists au format de stockage (pour la sauvegarde). */
+    fun exportJson(): JSONArray = encode(_all.value)
+
+    /**
+     * Restauration d'une sauvegarde : les playlists de la sauvegarde remplacent celles
+     * qui ont le même identifiant, les autres sont gardées. Les favoris sont fusionnés.
+     */
+    @Synchronized
+    fun importJson(arr: JSONArray) {
+        val incoming = parseArray(arr)
+        val byId = _all.value.associateBy { it.id }.toMutableMap()
+        incoming.forEach { p ->
+            if (p.id == FAVORITES_ID) {
+                val cur = byId[FAVORITES_ID]
+                val known = p.entries.mapTo(HashSet()) { it.id }
+                byId[FAVORITES_ID] = p.copy(entries = p.entries + (cur?.entries?.filter { it.id !in known } ?: emptyList()))
+            } else byId[p.id] = p
+        }
+        commit(byId.values.toList())
+    }
+
+    private fun parse(text: String): List<LocalPlaylist> = parseArray(JSONArray(text))
+
+    private fun parseArray(arr: JSONArray): List<LocalPlaylist> = run {
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val e = o.getJSONArray("entries")
@@ -212,16 +337,48 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
                         t.optLong("dur"), t.optString("thumb").ifBlank { null })
                 },
                 removed = if (r == null) emptySet() else (0 until r.length()).mapTo(HashSet()) { r.getString(it) },
+                folder = o.optString("folder").ifBlank { null },
+                smart = o.optJSONObject("smart")?.let(::decodeRules),
+                autoSync = o.optBoolean("autoSync", false),
+                autoDownload = o.optBoolean("autoDownload", false),
+                lastSync = o.optLong("lastSync", 0L),
             )
         }
-    }.getOrDefault(emptyList())
+    }
+
+    private fun decodeRules(o: JSONObject) = SmartRules(
+        artist = o.optString("artist"), album = o.optString("album"), title = o.optString("title"),
+        favoritesOnly = o.optBoolean("fav"), minPlays = o.optInt("minPlays"), addedWithinDays = o.optInt("addedDays"),
+        notPlayedForDays = o.optInt("notPlayedDays"), yearFrom = o.optInt("yearFrom"), yearTo = o.optInt("yearTo"),
+        format = runCatching { AudioFormat.valueOf(o.optString("format")) }.getOrNull(),
+        sort = runCatching { SmartSort.valueOf(o.optString("sort")) }.getOrDefault(SmartSort.ADDED),
+        limit = o.optInt("limit"),
+    )
+
+    private fun encodeRules(r: SmartRules) = JSONObject().apply {
+        put("artist", r.artist); put("album", r.album); put("title", r.title); put("fav", r.favoritesOnly)
+        put("minPlays", r.minPlays); put("addedDays", r.addedWithinDays); put("notPlayedDays", r.notPlayedForDays)
+        put("yearFrom", r.yearFrom); put("yearTo", r.yearTo); put("format", r.format?.name ?: ""); put("sort", r.sort.name)
+        put("limit", r.limit)
+    }
 
     private fun persist() {
+        val arr = encode(_all.value)
+        // Écriture atomique : jamais de fichier à moitié écrit en cas de coupure
+        val tmp = File(file.parentFile, "playlists.json.tmp")
+        tmp.writeText(arr.toString())
+        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+    }
+
+    private fun encode(list: List<LocalPlaylist>): JSONArray {
         val arr = JSONArray()
-        _all.value.forEach { p ->
+        list.forEach { p ->
             arr.put(JSONObject().apply {
                 put("id", p.id); put("name", p.name); put("source", p.sourceKey ?: ""); put("updated", p.updatedAt)
                 put("removed", JSONArray(p.removed.toList()))
+                put("folder", p.folder ?: "")
+                p.smart?.let { put("smart", encodeRules(it)) }
+                put("autoSync", p.autoSync); put("autoDownload", p.autoDownload); put("lastSync", p.lastSync)
                 put("entries", JSONArray().apply {
                     p.entries.forEach { t ->
                         put(JSONObject().apply {
@@ -232,10 +389,7 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
                 })
             })
         }
-        // Écriture atomique : jamais de fichier à moitié écrit en cas de coupure
-        val tmp = File(file.parentFile, "playlists.json.tmp")
-        tmp.writeText(arr.toString())
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        return arr
     }
 
     companion object {

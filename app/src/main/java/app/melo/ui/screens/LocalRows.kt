@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -112,16 +113,18 @@ fun LocalTrackRow(
     val c = Melo.colors
     var menu by remember { mutableStateOf(false) }
     var addTo by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
+    var editing by remember { mutableStateOf(false) }
     val target by vm.prefs.format.collectAsStateWithLifecycle()
     val favs by vm.favoriteIds.collectAsStateWithLifecycle()
     val fav = vm.isFavorite(t, favs)
     val canReplace = t.format != target && vm.youtubeIdOf(t) != null
 
     addTo?.let { AddToPlaylistDialog(vm, it) { addTo = null } }
+    if (editing) app.melo.ui.components.EditTrackDialog(vm, t) { editing = false }
 
     TrackRow(
         title = t.title,
-        subtitle = listOf(t.artist, formatDuration(t.durationMs / 1000), t.format?.label.orEmpty())
+        subtitle = listOf(t.artist, formatDuration(t.durationMs / 1000), t.formatLabel)
             .filter { it.isNotBlank() }.joinToString(" · "),
         artwork = { LocalArtwork(t.uri, 48.dp) },
         playing = playing,
@@ -143,6 +146,7 @@ fun LocalTrackRow(
                     MenuItem(stringResource(if (fav) R.string.unfavorite else R.string.favorite), Icons.Rounded.Favorite) {
                         menu = false; vm.toggleFavorite(vm.entryOf(t))
                     }
+                    MenuItem(stringResource(R.string.edit_info), Icons.Rounded.Edit) { menu = false; editing = true }
                     if (canReplace) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.replace_with_format, target.label)) },
                             onClick = { menu = false; vm.replaceWithCurrentFormat(t) })

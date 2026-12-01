@@ -4,6 +4,7 @@ import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,15 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
     val local = p.localTracks
     val missing = p.missing
     val pid = p.playlist.id
+    val isAuto = pid in app.melo.data.SmartPlaylists.AUTO_IDS
+    val isSmart = p.playlist.isSmart
+    val editable = !isAuto && !isSmart
+    val pins by vm.pins.collectAsStateWithLifecycle()
+    val pinned = "pl:$pid" in pins
+    val syncing by vm.syncing.collectAsStateWithLifecycle()
+    var editingRules by remember { mutableStateOf(false) }
+    var pickingFolder by remember { mutableStateOf(false) }
+    val allPlaylists by vm.localPlaylists.collectAsStateWithLifecycle()
 
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -115,7 +125,23 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
         }
     }
 
-    if (editing) {
+    if (editingRules) {
+        p.playlist.smart?.let { rules ->
+            app.melo.ui.components.SmartPlaylistDialog(p.playlist.name, rules, onDismiss = { editingRules = false }) { name, r ->
+                editingRules = false
+                vm.updateSmartPlaylist(pid, r)
+                if (name != p.playlist.name) vm.renamePlaylist(pid, name)
+            }
+        }
+    }
+    if (pickingFolder) {
+        app.melo.ui.components.FolderPickerDialog(
+            folders = allPlaylists.mapNotNull { it.playlist.folder }.distinct().sortedBy { it.lowercase() },
+            current = p.playlist.folder, onDismiss = { pickingFolder = false },
+        ) { pickingFolder = false; vm.setFolder(pid, it) }
+    }
+
+    if (editing && editable) {
         BackHandler { editing = false }
         PlaylistEditor(vm, p, bottomPadding, onDone = { editing = false }, onAdd = { picking = true }, onRename = { renaming = true })
         return
@@ -133,8 +159,8 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                     allSelected = sel.size == p.items.size,
                     onToggleAll = { selection = if (sel.size == p.items.size) emptySet() else p.items.mapTo(HashSet()) { it.entry.id } },
                     onClose = { selection = null },
-                    actions = listOf(
-                        stringResource(R.string.remove_short) to { vm.removeFromPlaylist(pid, sel); selection = null },
+                    actions = listOfNotNull(
+                        if (editable) stringResource(R.string.remove_short) to { vm.removeFromPlaylist(pid, sel); selection = null } else null,
                         stringResource(R.string.add_to_playlist_short) to { addTo = pickedEntries.map { it.entry } },
                         stringResource(R.string.delete) to { deleter.request(pickedLocal) },
                     ),
@@ -144,21 +170,35 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { editing = true }) { Text(stringResource(R.string.edit), color = c.accent, fontWeight = FontWeight.SemiBold) }
+                if (editable) TextButton(onClick = { editing = true }) { Text(stringResource(R.string.edit), color = c.accent, fontWeight = FontWeight.SemiBold) }
+                if (isSmart) TextButton(onClick = { editingRules = true }) { Text(stringResource(R.string.smart_edit), color = c.accent, fontWeight = FontWeight.SemiBold) }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.accent) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.change_cover)) }, onClick = {
-                            menu = false
-                            pickCover.launch(androidx.activity.result.PickVisualMediaRequest(
-                                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        })
+                        DropdownMenuItem(text = { Text(stringResource(if (pinned) R.string.unpin else R.string.pin)) },
+                            onClick = { menu = false; vm.togglePin("pl:$pid") })
+                        if (!isAuto) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.change_cover)) }, onClick = {
+                                menu = false
+                                pickCover.launch(androidx.activity.result.PickVisualMediaRequest(
+                                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            })
+                        }
                         if (hasCover) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.remove_cover)) }, onClick = { menu = false; vm.removeCover(pid) })
                         }
-                        if (!p.playlist.isFavorites) {
+                        if (p.playlist.canSync) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.sync_now)) }, enabled = pid !in syncing,
+                                onClick = { menu = false; vm.syncPlaylist(pid) })
+                        }
+                        if (!p.playlist.isFavorites && !isAuto) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.move_to_folder)) }, onClick = { menu = false; pickingFolder = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.rename_playlist)) }, onClick = { menu = false; renaming = true })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_playlist)) }, onClick = { menu = false; vm.deletePlaylist(pid); onBack() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_playlist)) }, onClick = {
+                                menu = false
+                                if (pinned) vm.togglePin("pl:$pid")
+                                vm.deletePlaylist(pid); onBack()
+                            })
                         }
                     }
                 }
@@ -168,16 +208,29 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                 Spacer(Modifier.height(16.dp))
                 Text(p.playlist.name, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
                 Text(
-                    res.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size) + " · " +
-                        stringResource(R.string.n_on_phone, local.size) + " · " + Formatter.formatShortFileSize(context, p.sizeBytes),
+                    listOfNotNull(
+                        if (isAuto) stringResource(R.string.auto_badge) else if (isSmart) stringResource(R.string.smart_badge) else null,
+                        res.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size),
+                        if (isSmart) null else stringResource(R.string.n_on_phone, local.size),
+                        Formatter.formatShortFileSize(context, p.sizeBytes),
+                    ).joinToString(" · "),
                     color = c.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center,
                 )
             }
             Spacer(Modifier.height(14.dp))
+            // Playlists automatiques : on lit aussi les titres écoutés en ligne
+            val playable = if (isAuto) p.items.isNotEmpty() else local.isNotEmpty()
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(stringResource(R.string.play), Icons.Rounded.PlayArrow, { vm.playLocal(local, 0) }, Modifier.weight(1f), enabled = local.isNotEmpty())
-                PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,
-                    { if (local.isNotEmpty()) vm.playLocal(local, local.indices.random(), shuffle = true) }, Modifier.weight(1f), enabled = local.isNotEmpty())
+                PillButton(stringResource(R.string.play), Icons.Rounded.PlayArrow,
+                    { if (isAuto) vm.playResolved(p.items, 0) else vm.playLocal(local, 0) }, Modifier.weight(1f), enabled = playable)
+                PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle, {
+                    if (isAuto) { if (p.items.isNotEmpty()) vm.playResolved(p.items, p.items.indices.random(), shuffle = true) }
+                    else if (local.isNotEmpty()) vm.playLocal(local, local.indices.random(), shuffle = true)
+                }, Modifier.weight(1f), enabled = playable)
+            }
+            if (p.playlist.canSync) {
+                Spacer(Modifier.height(12.dp))
+                SyncCard(vm, p.playlist, pid in syncing)
             }
             if (missing.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
@@ -186,11 +239,14 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
             }
             if (p.items.isEmpty()) {
                 Spacer(Modifier.height(20.dp))
-                Text(stringResource(R.string.playlist_empty_hint), color = c.textSecondary, fontSize = 14.sp, textAlign = TextAlign.Center,
+                Text(stringResource(when { isAuto -> R.string.auto_empty; isSmart -> R.string.smart_empty; else -> R.string.playlist_empty_hint }),
+                    color = c.textSecondary, fontSize = 14.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp))
-                Spacer(Modifier.height(12.dp))
-                PillButton(stringResource(R.string.add_tracks), Icons.Rounded.Add, { picking = true },
-                    Modifier.padding(horizontal = 20.dp).fillMaxWidth())
+                if (editable) {
+                    Spacer(Modifier.height(12.dp))
+                    PillButton(stringResource(R.string.add_tracks), Icons.Rounded.Add, { picking = true },
+                        Modifier.padding(horizontal = 20.dp).fillMaxWidth())
+                }
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -202,19 +258,59 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
             if (file != null) {
                 LocalTrackRow(
                     vm, file, playing = now?.mediaId == "local:${file.id}",
-                    onPlay = { if (sel != null) toggle() else vm.playLocal(local, local.indexOf(file)) },
+                    onPlay = {
+                        if (sel != null) toggle()
+                        else if (isAuto) vm.playResolved(p.items, p.items.indexOf(e))
+                        else vm.playLocal(local, local.indexOf(file))
+                    },
                     deleter = deleter,
                     selected = sel?.let { e.entry.id in it },
                     onLongClick = startSelection,
-                    extraAction = stringResource(R.string.remove_from_playlist) to { vm.removeFromPlaylist(pid, setOf(e.entry.id)) },
+                    extraAction = if (editable) stringResource(R.string.remove_from_playlist) to { vm.removeFromPlaylist(pid, setOf(e.entry.id)) } else null,
                 )
             } else {
                 MissingEntryRow(vm, e, downloadItems, now?.mediaId, sel?.let { e.entry.id in it },
-                    onClick = { if (sel != null) toggle() else e.entry.toTrack()?.let { t -> vm.play(missing, missing.indexOf(t)) } },
+                    onClick = {
+                        if (sel != null) toggle()
+                        else if (isAuto) vm.playResolved(p.items, p.items.indexOf(e))
+                        else e.entry.toTrack()?.let { t -> vm.play(missing, missing.indexOf(t)) }
+                    },
                     onLongClick = startSelection)
             }
         }
     }
+}
+
+/** Réglages de synchronisation d'une playlist importée. */
+@Composable
+private fun SyncCard(vm: AppViewModel, p: app.melo.data.LocalPlaylist, running: Boolean) {
+    val c = Melo.colors
+    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(c.surface)) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.sync_auto), color = c.text, fontSize = 16.sp)
+                val last = if (p.lastSync > 0) android.text.format.DateUtils.getRelativeTimeSpanString(p.lastSync).toString() else "—"
+                Text(if (running) stringResource(R.string.sync_running) else stringResource(R.string.sync_last, last),
+                    color = c.textSecondary, fontSize = 12.sp)
+            }
+            androidx.compose.material3.Switch(p.autoSync, { vm.setSyncOptions(p.id, it, p.autoDownload) },
+                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+        }
+        HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.sync_auto_download), color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(p.autoDownload, { vm.setSyncOptions(p.id, p.autoSync, it) },
+                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+        }
+        HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+        Row(Modifier.fillMaxWidth().clickable(enabled = !running) { vm.syncPlaylist(p.id) }.padding(horizontal = 16.dp).height(48.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.sync_now), color = if (running) c.iconMuted else c.accent, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            if (running) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp)
+        }
+    }
+    Text(stringResource(R.string.sync_footer), color = c.textSecondary, fontSize = 12.sp,
+        modifier = Modifier.padding(horizontal = 36.dp, vertical = 6.dp))
 }
 
 /** Titre absent du téléphone : téléchargeable s'il a un lien YouTube, sinon signalé comme supprimé. */
@@ -314,16 +410,25 @@ private fun PlaylistEditor(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding:
 }
 
 /** Page d'un album. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit) {
     val c = Melo.colors
     val context = LocalContext.current
     val now by vm.player.now.collectAsStateWithLifecycle()
+    val pins by vm.pins.collectAsStateWithLifecycle()
+    val pinned = "al:${a.key}" in pins
     val deleter = rememberTrackDeleter(vm)
+    val minutes = (a.tracks.sumOf { it.durationMs } / 60_000).toInt()
+    val multiDisc = a.discs > 1
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { vm.togglePin("al:${a.key}") }) {
+                    Text(stringResource(if (pinned) R.string.unpin else R.string.pin), color = c.accent, fontWeight = FontWeight.SemiBold)
+                }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 LocalArtwork(a.tracks.first().uri, 220.dp, corner = 14.dp, maxPx = 700)
@@ -332,8 +437,12 @@ fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit)
                 Text(a.artist, color = c.accent, fontSize = 17.sp, textAlign = TextAlign.Center,
                     modifier = androidx.compose.ui.Modifier.clickable { vm.open(app.melo.ui.Route.Artist(app.melo.data.LyricsRepo.mainArtist(a.artist))) }.padding(4.dp))
                 Text(
-                    context.resources.getQuantityString(R.plurals.n_titles, a.tracks.size, a.tracks.size) + " · " +
+                    listOfNotNull(
+                        if (a.year > 0) "${a.year}" else null,
+                        context.resources.getQuantityString(R.plurals.n_titles, a.tracks.size, a.tracks.size),
+                        if (minutes > 0) stringResource(R.string.album_duration, minutes) else null,
                         Formatter.formatShortFileSize(context, a.tracks.sumOf { it.sizeBytes }),
+                    ).joinToString(" · "),
                     color = c.textSecondary, fontSize = 13.sp,
                 )
             }
@@ -349,8 +458,17 @@ fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit)
                 { vm.open(app.melo.ui.Route.Album(null, a.artist, a.name)) }, Modifier.padding(horizontal = 20.dp).fillMaxWidth())
             Spacer(Modifier.height(10.dp))
         }
-        itemsIndexed(a.tracks, key = { _, t -> t.id }) { i, t ->
-            LocalTrackRow(vm, t, playing = now?.mediaId == "local:${t.id}", onPlay = { vm.playLocal(a.tracks, i) }, deleter = deleter)
+        a.tracks.forEachIndexed { i, t ->
+            // Albums sur plusieurs disques : un intertitre à chaque nouveau disque
+            if (multiDisc && (i == 0 || a.tracks[i - 1].discNumber != t.discNumber) && t.discNumber > 0) {
+                item(key = "disc-${t.discNumber}") {
+                    Text(stringResource(R.string.disc_n, t.discNumber), color = c.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
+                }
+            }
+            item(key = t.id) {
+                LocalTrackRow(vm, t, playing = now?.mediaId == "local:${t.id}", onPlay = { vm.playLocal(a.tracks, i) }, deleter = deleter)
+            }
         }
     }
 }

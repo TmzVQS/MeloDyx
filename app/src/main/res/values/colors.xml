@@ -3,4 +3,8 @@
     <color name="background">#FFFFFFFF</color>
     <color name="accent">#FFE8455F</color>
     <color name="icon_background">#FFE8455F</color>
+    <color name="widget_background">#F2FFFFFF</color>
+    <color name="widget_text">#FF111114</color>
+    <color name="widget_text_secondary">#99111114</color>
+    <color name="widget_art">#FFEDEDF2</color>
 </resources>

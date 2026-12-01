@@ -26,16 +26,28 @@ import kotlin.coroutines.resume
  * Les morceaux vivent dans le dossier public « Musique/Mélo » : ils restent sur le
  * téléphone même si l'appli est désinstallée, et tout autre lecteur les voit.
  */
-class LibraryRepo(private val context: Context, private val scope: CoroutineScope) {
+class LibraryRepo(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val edits: TrackEdits,
+) {
 
+    /** Morceaux tels que lus dans les fichiers, avant les corrections de l'utilisateur. */
+    @Volatile private var raw: List<LocalTrack> = emptyList()
     private val _tracks = MutableStateFlow<List<LocalTrack>>(emptyList())
     val tracks: StateFlow<List<LocalTrack>> = _tracks.asStateFlow()
+
+    /** Accès direct par adresse (pochettes personnalisées, etc.). */
+    @Volatile var byUri: Map<Uri, LocalTrack> = emptyMap()
+        private set
 
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     init {
         scope.launch(Dispatchers.IO) { migrateLegacyFolder() }
+        // Infos modifiées dans l'appli : appliquées tout de suite, sans relire les fichiers
+        scope.launch { edits.edits.collect { e -> publish(applyEdits(raw, e)) } }
         context.contentResolver.registerContentObserver(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             true,
@@ -48,7 +60,8 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
 
     fun refresh() {
         scope.launch(Dispatchers.IO) {
-            _tracks.value = runCatching { query() }.getOrDefault(_tracks.value)
+            runCatching { query() }.getOrNull()?.let { raw = it }
+            publish(applyEdits(raw, edits.edits.value))
             _loaded.value = true
         }
     }
@@ -81,6 +94,28 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
         refresh()
     }
 
+    private fun publish(list: List<LocalTrack>) {
+        byUri = list.associateBy { it.uri }
+        _tracks.value = list
+    }
+
+    private fun applyEdits(list: List<LocalTrack>, e: Map<String, TrackEdit>): List<LocalTrack> {
+        if (e.isEmpty()) return list
+        return list.map { t ->
+            val x = e[t.displayName] ?: return@map t
+            t.copy(
+                title = x.title ?: t.title,
+                artist = x.artist ?: t.artist,
+                album = x.album ?: t.album,
+                year = x.year ?: t.year,
+                edited = true,
+            )
+        }
+    }
+
+    /** Morceau tel qu'il est dans le fichier (pour proposer les valeurs d'origine). */
+    fun original(id: Long): LocalTrack? = raw.firstOrNull { it.id == id }
+
     private fun query(): List<LocalTrack> {
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
@@ -92,7 +127,8 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.TRACK,
-        )
+            MediaStore.Audio.Media.YEAR,
+        ) + (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) arrayOf(MediaStore.Audio.Media.BITRATE) else emptyArray())
         // Nouveau dossier + ancien (« Musique/Mélo ») : rien ne disparaît après le changement de nom
         val (selection, args) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?" to
@@ -117,6 +153,8 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
             val iName = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val iAlbum = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val iTrack = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+            val iYear = c.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+            val iBitrate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) c.getColumnIndex(MediaStore.Audio.Media.BITRATE) else -1
             while (c.moveToNext()) {
                 val id = c.getLong(iId)
                 val artist = c.getString(iArtist)
@@ -132,6 +170,9 @@ class LibraryRepo(private val context: Context, private val scope: CoroutineScop
                     album = c.getString(iAlbum)?.takeIf { it != MediaStore.UNKNOWN_STRING && it != APP_DIR && it != LEGACY_DIR }?.let(::fixMojibake) ?: "",
                     // TRACK peut valoir 1003 = disque 1, piste 3
                     trackNumber = c.getInt(iTrack) % 1000,
+                    discNumber = c.getInt(iTrack) / 1000,
+                    year = c.getInt(iYear).takeIf { it in 1000..9999 } ?: 0,
+                    bitrateKbps = if (iBitrate >= 0) c.getInt(iBitrate) / 1000 else 0,
                 )
             }
         }

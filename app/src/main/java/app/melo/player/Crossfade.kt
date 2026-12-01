@@ -36,7 +36,12 @@ class Crossfade(
     private val current: () -> ExoPlayer?,
     private val newPlayer: () -> ExoPlayer,
     private val swap: (ExoPlayer) -> Unit,
+    /** Volume normal du morceau en cours d'un lecteur (égaliseur de volume). */
+    private val baseVolume: (ExoPlayer) -> Float = { 1f },
 ) {
+    /** Un fondu est en cours (les volumes sont gérés ici). */
+    val running: Boolean get() = incoming != null
+
     private var watcher: Job? = null
     private var fade: Job? = null
     private var incoming: ExoPlayer? = null
@@ -93,6 +98,7 @@ class Crossfade(
         next.setMediaItems(items, p.nextMediaItemIndex, 0L)
         next.shuffleModeEnabled = p.shuffleModeEnabled
         next.repeatMode = p.repeatMode
+        next.playbackParameters = p.playbackParameters
         next.volume = 0f
         next.playWhenReady = false
         next.prepare()
@@ -105,10 +111,12 @@ class Crossfade(
             while (isActive && p.duration - p.currentPosition > ms) delay(TICK_MS / 2)
             next.play()
             val startedAt = System.currentTimeMillis()
+            val outBase = baseVolume(p)
+            val inBase = baseVolume(next)
             while (isActive) {
                 val t = ((System.currentTimeMillis() - startedAt).toFloat() / ms).coerceIn(0f, 1f)
-                p.volume = cos(t * PI / 2).toFloat()
-                next.volume = sin(t * PI / 2).toFloat()
+                p.volume = cos(t * PI / 2).toFloat() * outBase
+                next.volume = sin(t * PI / 2).toFloat() * inBase
                 if (t >= 1f) break
                 delay(STEP_MS)
             }
@@ -125,7 +133,7 @@ class Crossfade(
         fade = null
         incoming = null
         outgoing = null
-        next.volume = 1f
+        next.volume = baseVolume(next)
         swap(next)
     }
 
@@ -134,7 +142,7 @@ class Crossfade(
         val next = incoming ?: return
         fade?.cancel()
         fade = null
-        outgoing?.let { it.removeListener(interruptListener); it.volume = 1f }
+        outgoing?.let { it.removeListener(interruptListener); it.volume = baseVolume(it) }
         incoming = null
         outgoing = null
         next.stop()

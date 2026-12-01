@@ -48,6 +48,10 @@ sealed interface SleepTimer {
 /** Pont entre l'interface et le service de lecture. */
 class PlayerConnection(private val context: Context) {
 
+    private companion object {
+        const val LISTEN_THRESHOLD_MS = 30_000L
+    }
+
     private val scope = kotlinx.coroutines.MainScope()
 
     private var controller: MediaController? = null
@@ -76,6 +80,19 @@ class PlayerConnection(private val context: Context) {
     private val _currentIndex = MutableStateFlow(-1)
     val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
 
+    private val _speed = MutableStateFlow(1f)
+    /** Vitesse de lecture (1 = normale). */
+    val speed: StateFlow<Float> = _speed.asStateFlow()
+
+    /**
+     * Écoute réelle du morceau en cours : une écoute est comptée dans l'historique
+     * après 30 s (ou la moitié d'un morceau court), une seule fois par lecture.
+     */
+    private var listenedMs = 0L
+    private var listenCounted = false
+    private var listenedId: String? = null
+    var onListened: ((NowPlaying) -> Unit)? = null
+
     private val _sleep = MutableStateFlow<SleepTimer>(SleepTimer.Off)
     val sleepTimer: StateFlow<SleepTimer> = _sleep.asStateFlow()
     private var sleepJob: kotlinx.coroutines.Job? = null
@@ -88,6 +105,10 @@ class PlayerConnection(private val context: Context) {
             }
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Nouvelle lecture (y compris le même titre répété) : le compteur repart
+            listenedMs = 0L
+            listenCounted = false
+            listenedId = mediaItem?.mediaId
             // « Fin du morceau » : on s'arrête dès que le suivant démarre tout seul
             if (_sleep.value == SleepTimer.EndOfTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 controller?.pause()
@@ -102,20 +123,58 @@ class PlayerConnection(private val context: Context) {
 
     fun connect() {
         if (controller != null) return
+        startListenTracker()
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         future.addListener({
             runCatching { future.get() }.getOrNull()?.let { c ->
                 controller = c
                 c.addListener(listener)
+                restoreIfEmpty(c)
                 sync(c)
                 syncQueue(c)
             }
         }, ContextCompat.getMainExecutor(context))
     }
 
+    /** Au lancement, la dernière file revient dans le mini-lecteur (en pause). */
+    private fun restoreIfEmpty(c: MediaController) {
+        if (c.mediaItemCount > 0) return
+        scope.launch {
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.melo.MeloApp.instance.queueStore.load()?.let { s ->
+                    val ok = s.items.filter(Items::localExists)
+                    if (ok.size == s.items.size) s else if (ok.isEmpty()) null else s.copy(items = ok, index = 0, positionMs = 0)
+                }
+            } ?: return@launch
+            if (c.mediaItemCount > 0) return@launch // une lecture a commencé entre-temps
+            c.setMediaItems(saved.items, saved.index, saved.positionMs)
+            // Pas de prepare() : rien ne se charge (ni réseau ni notification) avant « Lecture »
+        }
+    }
+
+    private fun startListenTracker() {
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                val c = controller ?: continue
+                if (!c.isPlaying) continue
+                val id = c.currentMediaItem?.mediaId ?: continue
+                if (id != listenedId) { listenedId = id; listenedMs = 0L; listenCounted = false }
+                listenedMs += (1000 * c.playbackParameters.speed).toLong()
+                if (listenCounted) continue
+                val dur = c.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                if (listenedMs >= minOf(LISTEN_THRESHOLD_MS, dur / 2)) {
+                    listenCounted = true
+                    _now.value?.takeIf { it.mediaId == id }?.let { n -> onListened?.invoke(n) }
+                }
+            }
+        }
+    }
+
     private fun sync(p: Player) {
         _isPlaying.value = p.isPlaying
+        _speed.value = p.playbackParameters.speed
         _isBuffering.value = p.playbackState == Player.STATE_BUFFERING
         _shuffle.value = p.shuffleModeEnabled
         _repeat.value = p.repeatMode
@@ -126,9 +185,10 @@ class PlayerConnection(private val context: Context) {
                 mediaId = it.mediaId,
                 title = md.title?.toString() ?: it.mediaMetadata.title?.toString().orEmpty(),
                 artist = md.artist?.toString() ?: it.mediaMetadata.artist?.toString().orEmpty(),
-                artworkUri = md.artworkUri ?: it.mediaMetadata.artworkUri,
-                artworkData = md.artworkData,
-                onlineTrack = it.mediaMetadata.extras?.toTrack(),
+                artworkUri = it.mediaMetadata.artworkUri ?: md.artworkUri,
+                // Pochette choisie dans MéloDyx (fichier de l'appli) : prioritaire sur celle du morceau
+                artworkData = if (it.mediaMetadata.artworkUri?.scheme == "file") null else md.artworkData,
+                onlineTrack = with(Items) { it.mediaMetadata.extras?.toTrack() },
             )
         }
     }
@@ -194,7 +254,14 @@ class PlayerConnection(private val context: Context) {
         c.addMediaItems(items)
     }
 
-    fun jumpTo(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) { it.seekToDefaultPosition(index); it.play() } } }
+    fun jumpTo(index: Int) {
+        controller?.let {
+            if (index in 0 until it.mediaItemCount) {
+                if (it.playbackState == Player.STATE_IDLE) it.prepare()
+                it.seekToDefaultPosition(index); it.play()
+            }
+        }
+    }
     fun removeFromQueue(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) it.removeMediaItem(index) } }
     fun moveInQueue(from: Int, to: Int) {
         controller?.let { if (from in 0 until it.mediaItemCount && to in 0 until it.mediaItemCount) it.moveMediaItem(from, to) }
@@ -242,9 +309,21 @@ class PlayerConnection(private val context: Context) {
         c.play()
     }
 
-    fun togglePlay() { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
-    fun next() { controller?.seekToNextMediaItem() }
-    fun previous() { controller?.seekToPrevious() }
+    fun togglePlay() {
+        controller?.let {
+            if (it.isPlaying) it.pause()
+            else {
+                // File restaurée au lancement (pas encore préparée) ou lecture terminée
+                if (it.playbackState == Player.STATE_IDLE) it.prepare()
+                if (it.playbackState == Player.STATE_ENDED) it.seekToDefaultPosition()
+                it.play()
+            }
+        }
+    }
+
+    fun setSpeed(speed: Float) { controller?.setPlaybackSpeed(speed.coerceIn(0.5f, 2f)) }
+    fun next() { controller?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.seekToNextMediaItem() } }
+    fun previous() { controller?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.seekToPrevious() } }
     fun seekTo(ms: Long) { controller?.seekTo(ms) }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
     fun cycleRepeat() {
@@ -262,38 +341,6 @@ class PlayerConnection(private val context: Context) {
 
     // ---- Construction des MediaItem ----
 
-    private fun onlineItem(t: Track): MediaItem {
-        val uri = OnlineUri.of(t.id)
-        return MediaItem.Builder()
-            .setMediaId("yt:${t.id}")
-            .setUri(uri)
-            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(t.title)
-                    .setArtist(t.artist)
-                    .setArtworkUri(t.thumbnailUrl?.toUri())
-                    .setExtras(t.toBundle())
-                    .build()
-            )
-            .build()
-    }
-
-    private fun localItem(t: LocalTrack): MediaItem = MediaItem.Builder()
-        .setMediaId("local:${t.id}")
-        .setUri(t.uri)
-        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(t.uri).build())
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist).build())
-        .build()
-
-    private fun Track.toBundle() = Bundle().apply {
-        putString("id", id); putString("url", url); putString("title", title)
-        putString("artist", artist); putLong("dur", durationSec); putString("thumb", thumbnailUrl)
-    }
-
-    private fun Bundle.toTrack(): Track? {
-        val id = getString("id") ?: return null
-        return Track(id, getString("url").orEmpty(), getString("title").orEmpty(),
-            getString("artist").orEmpty(), getLong("dur"), getString("thumb"))
-    }
+    private fun onlineItem(t: Track): MediaItem = Items.online(t)
+    private fun localItem(t: LocalTrack): MediaItem = Items.local(t)
 }

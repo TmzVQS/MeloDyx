@@ -10,6 +10,10 @@ import app.melo.data.LocalPlaylists
 import app.melo.data.LyricsRepo
 import app.melo.data.PlaylistCovers
 import app.melo.data.Prefs
+import app.melo.data.LoudnessStore
+import app.melo.data.PlayHistory
+import app.melo.data.PlaylistEntry
+import app.melo.data.TrackEdits
 import app.melo.download.Downloads
 import app.melo.download.Engine
 import app.melo.net.Http
@@ -45,6 +49,10 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var playlists: LocalPlaylists; private set
     lateinit var lyrics: LyricsRepo; private set
     lateinit var covers: PlaylistCovers; private set
+    lateinit var edits: TrackEdits; private set
+    lateinit var history: PlayHistory; private set
+    lateinit var loudness: LoudnessStore; private set
+    lateinit var queueStore: app.melo.player.QueueStore; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -60,7 +68,11 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         YoutubeStreamExtractor.setPoTokenProvider(PoTokenProviderImpl)
 
         prefs = Prefs(this)
-        library = LibraryRepo(this, scope)
+        edits = TrackEdits(this)
+        history = PlayHistory(this, scope)
+        loudness = LoudnessStore(this, scope)
+        queueStore = app.melo.player.QueueStore(this)
+        library = LibraryRepo(this, scope, edits)
         downloads = Downloads(this, prefs, library)
         account = Account(this)
         player = PlayerConnection(this)
@@ -68,6 +80,22 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         playlists = LocalPlaylists(this, getString(R.string.favorites))
         lyrics = LyricsRepo(this)
         covers = PlaylistCovers(this)
+
+        // Historique : une écoute réelle (30 s) est comptée, en ligne comme hors ligne
+        player.onListened = { n ->
+            val entry = n.onlineTrack?.let { PlaylistEntry.of(it) }
+                ?: n.mediaId.removePrefix("local:").toLongOrNull()?.let { id ->
+                    library.tracks.value.firstOrNull { it.id == id }?.let { t -> PlaylistEntry.of(t, downloads.idOf(t.uri)) }
+                }
+            entry?.let { history.record(it) }
+        }
+
+        // Égaliseur de volume : chaque nouveau morceau du téléphone est mesuré une fois
+        scope.launch {
+            kotlinx.coroutines.flow.combine(library.tracks, library.loaded, prefs.normalizeVolume) { t, loaded, on ->
+                Triple(t, loaded, on)
+            }.collect { (t, loaded, on) -> if (on && loaded) loudness.scan(t) }
+        }
 
         createChannels()
 

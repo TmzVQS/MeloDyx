@@ -15,6 +15,9 @@ import java.util.concurrent.ConcurrentHashMap
 /** Un album trouvé sur YouTube Music. */
 data class OnlineAlbum(val name: String, val artist: String, val url: String, val thumbnailUrl: String?)
 
+/** Un artiste proche (d'après les radios YouTube Music). */
+data class SimilarArtist(val name: String, val thumbnailUrl: String?)
+
 /** Contenu d'un album en ligne. */
 data class OnlineAlbumContent(val album: OnlineAlbum, val tracks: List<Track>)
 
@@ -93,6 +96,48 @@ object Discover {
         OnlineAlbumContent(album.copy(thumbnailUrl = cover), tracks)
     }
 
+    /** Titres les plus connus d'un artiste (classement de YouTube Music). */
+    suspend fun topSongs(artist: String, limit: Int = 10): List<Track> = withContext(Dispatchers.IO) {
+        val name = LyricsRepo.mainArtist(artist)
+        val target = PlaylistImport.norm(name)
+        if (target.isBlank()) return@withContext emptyList()
+        search(name, YoutubeSearchQueryHandlerFactory.MUSIC_SONGS).filterIsInstance<StreamInfoItem>()
+            .mapNotNull { it.toTrack() }
+            .filter { t -> PlaylistImport.norm(LyricsRepo.mainArtist(t.artist)) == target ||
+                t.artist.split(",", "&").any { PlaylistImport.norm(it) == target } }
+            .distinctBy { PlaylistImport.norm(LyricsRepo.cleanTitle(it.title)) }
+            .take(limit)
+    }
+
+    /**
+     * Artistes proches : ceux qui reviennent le plus dans la radio de ses titres
+     * les plus connus (même style, même époque).
+     */
+    suspend fun similarArtists(artist: String, seeds: List<Track>, limit: Int = 10): List<SimilarArtist> = withContext(Dispatchers.IO) {
+        val target = PlaylistImport.norm(LyricsRepo.mainArtist(artist))
+        val pool = seeds.take(2).flatMap { runCatching { radio(it.id) }.getOrDefault(emptyList()) }
+        pool.map { LyricsRepo.mainArtist(it.artist) to it }
+            .filter { (n, _) -> n.isNotBlank() && PlaylistImport.norm(n) != target }
+            .groupBy { PlaylistImport.norm(it.first) }
+            .values.sortedByDescending { it.size }
+            .take(limit)
+            .map { group -> SimilarArtist(group.first().first, group.first().second.thumbnailUrl) }
+    }
+
+    /** Playlists YouTube Music pour un genre, une humeur ou un classement. */
+    suspend fun browsePlaylists(query: String): List<OnlineAlbum> = withContext(Dispatchers.IO) {
+        search(query, YoutubeSearchQueryHandlerFactory.MUSIC_PLAYLISTS).filterIsInstance<PlaylistInfoItem>()
+            .map { OnlineAlbum(it.name, it.uploaderName.orEmpty().trim(), it.url, it.thumbnails.best()) }
+            .distinctBy { it.url }
+    }
+
+    /** Titres musicaux en tendance (YouTube). */
+    suspend fun trendingMusic(): List<Track> = withContext(Dispatchers.IO) {
+        val kiosk = yt.kioskList.getExtractorById(TRENDING_MUSIC, null)
+        kiosk.fetchPage()
+        kiosk.initialPage.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toTrack() }.distinctBy { it.id }
+    }
+
     private fun search(q: String, filter: String) =
         SearchInfo.getInfo(yt, yt.searchQHFactory.fromQuery(q, listOf(filter), "")).relatedItems
 
@@ -105,4 +150,7 @@ object Discover {
 
     /** Préfixe des « mix » YouTube Music (radio d'un titre). */
     private const val MUSIC_MIX_PREFIX = "RDAMVM"
+
+    /** Identifiant du classement « Tendances : musique » dans NewPipe Extractor. */
+    private const val TRENDING_MUSIC = "trending_music"
 }

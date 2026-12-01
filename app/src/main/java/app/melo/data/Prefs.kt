@@ -42,6 +42,9 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** Tri des morceaux de la bibliothèque. */
 enum class LibrarySort { DATE_ADDED, TITLE, ARTIST }
 
+/** Tri des albums de la bibliothèque. */
+enum class AlbumSort { TITLE, ARTIST, YEAR, DATE_ADDED }
+
 /** Réglages, tous stockés localement sur l'appareil. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("melo", Context.MODE_PRIVATE)
@@ -74,6 +77,57 @@ class Prefs(context: Context) {
     private val _autoplay = MutableStateFlow(sp.getBoolean(KEY_AUTOPLAY, true))
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
     fun setAutoplay(on: Boolean) { sp.edit { putBoolean(KEY_AUTOPLAY, on) }; _autoplay.value = on }
+
+    private val _albumSort = MutableStateFlow(readEnum(KEY_ALBUM_SORT, AlbumSort.TITLE))
+    val albumSort: StateFlow<AlbumSort> = _albumSort.asStateFlow()
+    fun setAlbumSort(s: AlbumSort) { sp.edit { putString(KEY_ALBUM_SORT, s.name) }; _albumSort.value = s }
+
+    /** Égaliseur de volume : tous les morceaux au même niveau sonore. */
+    private val _normalize = MutableStateFlow(sp.getBoolean(KEY_NORMALIZE, true))
+    val normalizeVolume: StateFlow<Boolean> = _normalize.asStateFlow()
+    fun setNormalizeVolume(on: Boolean) { sp.edit { putBoolean(KEY_NORMALIZE, on) }; _normalize.value = on }
+
+    /**
+     * Éléments épinglés en haut de la bibliothèque, dans l'ordre :
+     * « pl:<id> » (playlist), « al:<clé> » (album), « ar:<nom> » (artiste).
+     */
+    private val _pins = MutableStateFlow(readPins())
+    val pins: StateFlow<List<String>> = _pins.asStateFlow()
+    fun togglePin(key: String) = setPins(if (key in _pins.value) _pins.value - key else listOf(key) + _pins.value)
+    fun setPins(list: List<String>) {
+        val clean = list.distinct()
+        sp.edit { putString(KEY_PINS, org.json.JSONArray(clean).toString()) }
+        _pins.value = clean
+    }
+    private fun readPins(): List<String> = runCatching {
+        val a = org.json.JSONArray(sp.getString(KEY_PINS, "[]"))
+        (0 until a.length()).map { a.getString(it) }
+    }.getOrDefault(emptyList())
+
+    /** Réglages à sauvegarder (pas les états techniques). */
+    fun exportJson(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("format", _format.value.name); put("theme", _theme.value.name); put("searchMode", _mode.value.name)
+        put("sort", _sort.value.name); put("albumSort", _albumSort.value.name); put("crossfade", _crossfade.value)
+        put("autoplay", _autoplay.value); put("lyrics", _lyrics.value); put("normalize", _normalize.value)
+        put("autoEngine", _autoUpdate.value); put("autoApp", _autoCheckApp.value)
+        put("pins", org.json.JSONArray(_pins.value))
+    }
+
+    fun importJson(o: org.json.JSONObject) {
+        fun <E : Enum<E>> enumOf(values: Array<E>, name: String) = values.firstOrNull { it.name == name }
+        enumOf(AudioFormat.entries.toTypedArray(), o.optString("format"))?.let(::setFormat)
+        enumOf(ThemeMode.entries.toTypedArray(), o.optString("theme"))?.let(::setTheme)
+        enumOf(SearchMode.entries.toTypedArray(), o.optString("searchMode"))?.let(::setSearchMode)
+        enumOf(LibrarySort.entries.toTypedArray(), o.optString("sort"))?.let(::setLibrarySort)
+        enumOf(AlbumSort.entries.toTypedArray(), o.optString("albumSort"))?.let(::setAlbumSort)
+        if (o.has("crossfade")) setCrossfadeSec(o.optInt("crossfade").coerceIn(0, 12))
+        if (o.has("autoplay")) setAutoplay(o.optBoolean("autoplay"))
+        if (o.has("lyrics")) setLyricsEnabled(o.optBoolean("lyrics"))
+        if (o.has("normalize")) setNormalizeVolume(o.optBoolean("normalize"))
+        if (o.has("autoEngine")) setAutoUpdateEngine(o.optBoolean("autoEngine"))
+        if (o.has("autoApp")) setAutoCheckAppUpdates(o.optBoolean("autoApp"))
+        o.optJSONArray("pins")?.let { a -> setPins((0 until a.length()).map { a.getString(it) }) }
+    }
 
     private val _lyrics = MutableStateFlow(sp.getBoolean(KEY_LYRICS, true))
     val lyricsEnabled: StateFlow<Boolean> = _lyrics.asStateFlow()
@@ -108,5 +162,8 @@ class Prefs(context: Context) {
         const val KEY_SORT = "library_sort"
         const val KEY_CROSSFADE = "crossfade_sec"
         const val KEY_AUTOPLAY = "autoplay"
+        const val KEY_ALBUM_SORT = "album_sort"
+        const val KEY_NORMALIZE = "normalize_volume"
+        const val KEY_PINS = "pins"
     }
 }
