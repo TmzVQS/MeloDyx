@@ -75,7 +75,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         queueStore = app.melo.player.QueueStore(this)
         notFound = app.melo.data.NotFoundStore(this)
         library = LibraryRepo(this, scope, edits)
-        downloads = Downloads(this, prefs, library)
+        downloads = Downloads(this, prefs, library, scope)
         account = Account(this)
         player = PlayerConnection(this)
         updater = Updater(this)

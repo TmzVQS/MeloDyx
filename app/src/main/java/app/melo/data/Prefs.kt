@@ -78,6 +78,79 @@ class Prefs(context: Context) {
     val parallelDownloads: StateFlow<Int> = _parallel.asStateFlow()
     fun setParallelDownloads(n: Int) { val v = n.coerceIn(1, MAX_PARALLEL); sp.edit { putInt(KEY_PARALLEL, v) }; _parallel.value = v }
 
+    /** Télécharger seulement sur un réseau non facturé (Wi-Fi). */
+    private val _wifiOnly = MutableStateFlow(sp.getBoolean(KEY_WIFI_ONLY, false))
+    val wifiOnly: StateFlow<Boolean> = _wifiOnly.asStateFlow()
+    fun setWifiOnly(on: Boolean) { sp.edit { putBoolean(KEY_WIFI_ONLY, on) }; _wifiOnly.value = on }
+
+    /** File de téléchargements mise en pause (gardé après une fermeture de l'appli). */
+    private val _downloadsPaused = MutableStateFlow(sp.getBoolean(KEY_DL_PAUSED, false))
+    val downloadsPaused: StateFlow<Boolean> = _downloadsPaused.asStateFlow()
+    fun setDownloadsPaused(on: Boolean) { sp.edit { putBoolean(KEY_DL_PAUSED, on) }; _downloadsPaused.value = on }
+
+    /** Couleurs tirées du fond d'écran (Android 12 et plus). */
+    private val _dynamicColor = MutableStateFlow(sp.getBoolean(KEY_DYNAMIC_COLOR, false))
+    val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
+    fun setDynamicColor(on: Boolean) { sp.edit { putBoolean(KEY_DYNAMIC_COLOR, on) }; _dynamicColor.value = on }
+
+    // ---- Égaliseur intégré
+
+    private val _eqEnabled = MutableStateFlow(sp.getBoolean(KEY_EQ_ON, false))
+    val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
+    fun setEqEnabled(on: Boolean) { sp.edit { putBoolean(KEY_EQ_ON, on) }; _eqEnabled.value = on }
+
+    /** Préréglage choisi (nom d'un [app.melo.player.EqPreset]) ou « CUSTOM ». */
+    private val _eqPreset = MutableStateFlow(sp.getString(KEY_EQ_PRESET, "FLAT") ?: "FLAT")
+    val eqPreset: StateFlow<String> = _eqPreset.asStateFlow()
+    fun setEqPreset(name: String) { sp.edit { putString(KEY_EQ_PRESET, name) }; _eqPreset.value = name }
+
+    /** Réglage personnalisé : gain de chaque bande en millibels. */
+    private val _eqCustom = MutableStateFlow(readIntList(KEY_EQ_CUSTOM))
+    val eqCustom: StateFlow<List<Int>> = _eqCustom.asStateFlow()
+    fun setEqCustom(levels: List<Int>) {
+        sp.edit { putString(KEY_EQ_CUSTOM, org.json.JSONArray(levels).toString()) }
+        _eqCustom.value = levels
+    }
+
+    /** Renfort des basses, 0 à 1000. */
+    private val _bassBoost = MutableStateFlow(sp.getInt(KEY_BASS, 0).coerceIn(0, 1000))
+    val bassBoost: StateFlow<Int> = _bassBoost.asStateFlow()
+    fun setBassBoost(v: Int) { val c = v.coerceIn(0, 1000); sp.edit { putInt(KEY_BASS, c) }; _bassBoost.value = c }
+
+    private fun readIntList(key: String): List<Int> = runCatching {
+        val a = org.json.JSONArray(sp.getString(key, "[]"))
+        (0 until a.length()).map { a.getInt(it) }
+    }.getOrDefault(emptyList())
+
+    // ---- Sauvegarde automatique
+
+    /** Dossier choisi pour la sauvegarde automatique (null = désactivée). */
+    private val _autoBackupDir = MutableStateFlow(sp.getString(KEY_BACKUP_DIR, null))
+    val autoBackupDir: StateFlow<String?> = _autoBackupDir.asStateFlow()
+    fun setAutoBackupDir(uri: String?) { sp.edit { putString(KEY_BACKUP_DIR, uri) }; _autoBackupDir.value = uri }
+
+    private val _lastAutoBackup = MutableStateFlow(sp.getLong(KEY_BACKUP_LAST, 0L))
+    val lastAutoBackup: StateFlow<Long> = _lastAutoBackup.asStateFlow()
+    fun setLastAutoBackup(at: Long) { sp.edit { putLong(KEY_BACKUP_LAST, at) }; _lastAutoBackup.value = at }
+
+    // ---- Scrobbling (Last.fm, ListenBrainz) : jamais inclus dans les sauvegardes
+
+    private val _listenBrainzToken = MutableStateFlow(sp.getString(KEY_LB_TOKEN, "") ?: "")
+    val listenBrainzToken: StateFlow<String> = _listenBrainzToken.asStateFlow()
+    fun setListenBrainzToken(t: String) { sp.edit { putString(KEY_LB_TOKEN, t.trim()) }; _listenBrainzToken.value = t.trim() }
+
+    /** Session Last.fm : clé d'API, secret et clé de session (le mot de passe n'est jamais gardé). */
+    data class LastFm(val apiKey: String, val secret: String, val session: String, val user: String) {
+        val connected get() = apiKey.isNotBlank() && secret.isNotBlank() && session.isNotBlank()
+    }
+    private val _lastFm = MutableStateFlow(LastFm(sp.getString(KEY_LFM_KEY, "") ?: "", sp.getString(KEY_LFM_SECRET, "") ?: "",
+        sp.getString(KEY_LFM_SESSION, "") ?: "", sp.getString(KEY_LFM_USER, "") ?: ""))
+    val lastFm: StateFlow<LastFm> = _lastFm.asStateFlow()
+    fun setLastFm(v: LastFm) {
+        sp.edit { putString(KEY_LFM_KEY, v.apiKey); putString(KEY_LFM_SECRET, v.secret); putString(KEY_LFM_SESSION, v.session); putString(KEY_LFM_USER, v.user) }
+        _lastFm.value = v
+    }
+
     /** Enchaîner des recommandations quand la file d'attente se termine. */
     private val _autoplay = MutableStateFlow(sp.getBoolean(KEY_AUTOPLAY, true))
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
@@ -114,6 +187,8 @@ class Prefs(context: Context) {
         put("format", _format.value.name); put("theme", _theme.value.name); put("searchMode", _mode.value.name)
         put("sort", _sort.value.name); put("albumSort", _albumSort.value.name); put("crossfade", _crossfade.value)
         put("parallel", _parallel.value)
+        put("wifiOnly", _wifiOnly.value); put("dynamicColor", _dynamicColor.value)
+        put("eqOn", _eqEnabled.value); put("eqPreset", _eqPreset.value); put("eqCustom", org.json.JSONArray(_eqCustom.value)); put("bass", _bassBoost.value)
         put("autoplay", _autoplay.value); put("lyrics", _lyrics.value); put("normalize", _normalize.value)
         put("autoEngine", _autoUpdate.value); put("autoApp", _autoCheckApp.value)
         put("pins", org.json.JSONArray(_pins.value))
@@ -128,6 +203,12 @@ class Prefs(context: Context) {
         enumOf(AlbumSort.entries.toTypedArray(), o.optString("albumSort"))?.let(::setAlbumSort)
         if (o.has("crossfade")) setCrossfadeSec(o.optInt("crossfade").coerceIn(0, 12))
         if (o.has("parallel")) setParallelDownloads(o.optInt("parallel"))
+        if (o.has("wifiOnly")) setWifiOnly(o.optBoolean("wifiOnly"))
+        if (o.has("dynamicColor")) setDynamicColor(o.optBoolean("dynamicColor"))
+        if (o.has("eqOn")) setEqEnabled(o.optBoolean("eqOn"))
+        if (o.has("eqPreset")) setEqPreset(o.optString("eqPreset").ifBlank { "FLAT" })
+        o.optJSONArray("eqCustom")?.let { a -> setEqCustom((0 until a.length()).map { a.optInt(it) }) }
+        if (o.has("bass")) setBassBoost(o.optInt("bass"))
         if (o.has("autoplay")) setAutoplay(o.optBoolean("autoplay"))
         if (o.has("lyrics")) setLyricsEnabled(o.optBoolean("lyrics"))
         if (o.has("normalize")) setNormalizeVolume(o.optBoolean("normalize"))
@@ -174,5 +255,19 @@ class Prefs(context: Context) {
         const val KEY_ALBUM_SORT = "album_sort"
         const val KEY_NORMALIZE = "normalize_volume"
         const val KEY_PINS = "pins"
+        const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_DL_PAUSED = "downloads_paused"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        const val KEY_EQ_ON = "eq_enabled"
+        const val KEY_EQ_PRESET = "eq_preset"
+        const val KEY_EQ_CUSTOM = "eq_custom"
+        const val KEY_BASS = "bass_boost"
+        const val KEY_BACKUP_DIR = "auto_backup_dir"
+        const val KEY_BACKUP_LAST = "auto_backup_last"
+        const val KEY_LB_TOKEN = "listenbrainz_token"
+        const val KEY_LFM_KEY = "lastfm_key"
+        const val KEY_LFM_SECRET = "lastfm_secret"
+        const val KEY_LFM_SESSION = "lastfm_session"
+        const val KEY_LFM_USER = "lastfm_user"
     }
 }

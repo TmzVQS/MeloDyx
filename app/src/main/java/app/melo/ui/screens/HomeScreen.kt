@@ -81,6 +81,7 @@ fun HomeScreen(
     val now by vm.player.now.collectAsStateWithLifecycle()
     // Seulement le nombre (pas chaque % de progression) : l'accueil ne se redessine pas sans arrêt
     val active by vm.downloads.activeCount.collectAsStateWithLifecycle()
+    val dlBlocked by vm.downloads.blocked.collectAsStateWithLifecycle()
     val importState by app.melo.download.ImportQueue.state.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
     val artwork by vm.artistArtwork.collectAsStateWithLifecycle()
@@ -127,7 +128,12 @@ fun HomeScreen(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (running != null) stringResource(R.string.home_activity_import, running.name) else stringResource(R.string.home_activity_downloads),
+                        when {
+                            running != null -> stringResource(R.string.home_activity_import, running.name)
+                            dlBlocked == app.melo.download.Downloads.Blocked.PAUSED -> stringResource(R.string.dl_paused)
+                            dlBlocked == app.melo.download.Downloads.Blocked.WAITING_WIFI -> stringResource(R.string.dl_waiting_wifi)
+                            else -> stringResource(R.string.home_activity_downloads)
+                        },
                         color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (active > 0) Text(res.getQuantityString(R.plurals.home_activity_left, active, active), color = c.textSecondary, fontSize = 13.sp)

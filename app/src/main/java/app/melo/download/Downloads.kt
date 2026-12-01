@@ -27,6 +27,7 @@ class Downloads(
     private val context: Context,
     private val prefs: Prefs,
     private val library: LibraryRepo,
+    private val scope: kotlinx.coroutines.CoroutineScope,
 ) {
     enum class Status { QUEUED, DOWNLOADING, CONVERTING, DONE, FAILED, CANCELED }
 
@@ -64,6 +65,70 @@ class Downloads(
      * progression : les écrans qui n'ont besoin que de ce nombre ne sont pas redessinés sans arrêt.
      */
     val activeCount: StateFlow<Int> = _activeCount.asStateFlow()
+
+    // ---------------------------------------------------------------- Pause et Wi-Fi
+
+    /** Pourquoi la file n'avance pas (null = elle avance). */
+    enum class Blocked { PAUSED, WAITING_WIFI }
+
+    /** Réseau actuel non facturé (Wi-Fi, Ethernet). */
+    private val _unmetered = MutableStateFlow(currentlyUnmetered())
+    private val _blocked = MutableStateFlow(blockedNow())
+    val blocked: StateFlow<Blocked?> = _blocked.asStateFlow()
+
+    /** Titres en cours à remettre en attente (pause, Wi-Fi perdu) plutôt qu'à marquer « annulés ». */
+    private val requeue = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private fun currentlyUnmetered(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+    }.getOrDefault(false)
+
+    private fun blockedNow(): Blocked? = when {
+        prefs.downloadsPaused.value -> Blocked.PAUSED
+        prefs.wifiOnly.value && !_unmetered.value -> Blocked.WAITING_WIFI
+        else -> null
+    }
+
+    /** Met en pause toute la file (les titres en cours repartent en attente) ou la reprend. */
+    fun setPaused(paused: Boolean) = prefs.setDownloadsPaused(paused)
+
+    /** Les titres en cours sont arrêtés et remis en attente (ils reprendront du début). */
+    private fun stopRunning() {
+        _items.value.filter { it.status == Status.DOWNLOADING }.forEach { item ->
+            requeue += item.track.id
+            YoutubeDL.destroyProcessById(item.track.id)
+        }
+    }
+
+    private fun startService() {
+        if (_blocked.value != null) return
+        // Refusé si l'appli est en arrière-plan sans service actif : la file est gardée et reprendra à l'ouverture
+        runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
+    }
+
+    init {
+        runCatching {
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                    _unmetered.value = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+                override fun onLost(network: android.net.Network) { _unmetered.value = currentlyUnmetered() }
+            })
+        }
+        scope.launch {
+            kotlinx.coroutines.flow.combine(prefs.downloadsPaused, prefs.wifiOnly, _unmetered) { _, _, _ -> blockedNow() }
+                .collect { b ->
+                    val was = _blocked.value
+                    _blocked.value = b
+                    when {
+                        b != null && was == null -> stopRunning()
+                        b == null && was != null -> resumePending()
+                    }
+                }
+        }
+    }
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var lastSaved: List<Pair<String, Status>>? = null
 
@@ -99,8 +164,7 @@ class Downloads(
         }
         if (added) {
             savePendingIfChanged(_items.value)
-            // Refusé si l'appli est en arrière-plan sans service actif : la file est gardée et reprendra à l'ouverture
-            runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
+            startService()
         }
     }
 
@@ -138,9 +202,7 @@ class Downloads(
 
     /** Reprend la file restée en attente (appli fermée par Android) : appelé quand l'appli est ouverte. */
     fun resumePending() {
-        if (_items.value.any { it.status == Status.QUEUED }) {
-            runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
-        }
+        if (_items.value.any { it.status == Status.QUEUED }) startService()
     }
 
     // ---------------------------------------------------------------- File gardée
@@ -248,6 +310,8 @@ class Downloads(
      * pour que deux téléchargements parallèles ne prennent jamais le même titre.
      */
     internal fun claimNext(): Item? {
+        // En pause, ou en attente du Wi-Fi : on ne prend rien (la file reprendra toute seule)
+        if (_blocked.value != null) return null
         var claimed: Item? = null
         _items.update { list ->
             val i = list.indexOfFirst { it.status == Status.QUEUED }
@@ -264,7 +328,8 @@ class Downloads(
         return claimed
     }
 
-    internal fun hasQueued(): Boolean = _items.value.any { it.status == Status.QUEUED }
+    /** Reste-t-il un titre que la file peut prendre maintenant (rien en pause ni en attente du Wi-Fi) ? */
+    internal fun hasClaimable(): Boolean = _blocked.value == null && _items.value.any { it.status == Status.QUEUED }
 
     internal fun activeCount(): Int = _items.value.count { it.isActive }
 
@@ -275,6 +340,9 @@ class Downloads(
         val work = File(context.cacheDir, "dl/${track.id}")
         try {
             Engine.awaitReady()
+            // Pause ou Wi-Fi perdu pendant la préparation : on n'entame pas le téléchargement
+            if (_blocked.value != null) requeue += track.id
+            if (track.id in requeue) throw YoutubeDL.CanceledException()
             work.deleteRecursively()
             work.mkdirs()
 
@@ -379,10 +447,14 @@ class Downloads(
                 }
             }
         } catch (_: YoutubeDL.CanceledException) {
-            setStatus(track.id, Status.CANCELED)
+            // Arrêté par la pause ou la perte du Wi-Fi : il reprendra ; sinon, annulé par l'utilisateur
+            if (requeue.remove(track.id)) update(track.id) { it.copy(status = Status.QUEUED, progress = 0f) }
+            else setStatus(track.id, Status.CANCELED)
         } catch (t: Throwable) {
+            requeue.remove(track.id)
             update(track.id) { it.copy(status = Status.FAILED, error = friendlyError(t)) }
         } finally {
+            requeue.remove(track.id)
             work.deleteRecursively()
         }
     }

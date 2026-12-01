@@ -63,6 +63,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     val lyricsOn by vm.prefs.lyricsEnabled.collectAsStateWithLifecycle()
     val crossfade by vm.prefs.crossfadeSec.collectAsStateWithLifecycle()
     val parallel by vm.prefs.parallelDownloads.collectAsStateWithLifecycle()
+    val wifiOnly by vm.prefs.wifiOnly.collectAsStateWithLifecycle()
     val autoplay by vm.prefs.autoplay.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
     val mismatch by vm.formatMismatch.collectAsStateWithLifecycle()
@@ -149,6 +150,15 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                             Text("$n", color = if (on) c.onAccent else c.text, fontSize = 14.sp)
                         }
                     }
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.wifi_only), color = c.text, fontSize = 17.sp)
+                        Text(stringResource(R.string.wifi_only_sub), color = c.textSecondary, fontSize = 13.sp)
+                    }
+                    Switch(wifiOnly, vm.prefs::setWifiOnly,
+                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
                 }
             }
             // Des morceaux existent dans un autre format : on propose de les remplacer

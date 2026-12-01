@@ -100,6 +100,12 @@
     <string name="player_saved">Enregistré</string>
 
     <!-- Réglages -->
+    <string name="dl_paused">Téléchargements en pause</string>
+    <string name="dl_waiting_wifi">En attente du Wi-Fi</string>
+    <string name="dl_pause_all">Tout mettre en pause</string>
+    <string name="dl_resume_all">Reprendre</string>
+    <string name="wifi_only">Seulement en Wi-Fi</string>
+    <string name="wifi_only_sub">Sur le réseau mobile, la file attend le Wi-Fi.</string>
     <string name="set_parallel">Téléchargements simultanés</string>
     <string name="parallel_footer">Plus il y en a, plus une longue liste avance vite, mais plus YouTube risque de bloquer temporairement (« confirme que tu n\'es pas un robot »). 3 est un bon équilibre ; en MP3, la conversion sollicite aussi davantage le téléphone.</string>
     <string name="set_format">Format des fichiers</string>

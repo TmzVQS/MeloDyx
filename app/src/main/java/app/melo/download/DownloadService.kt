@@ -71,7 +71,8 @@ class DownloadService : Service() {
         workers.remove(currentCoroutineContext()[Job])
         if (workers.any { it.isActive }) return
         // Si une nouvelle demande est arrivée entre-temps, on continue.
-        if (downloads.hasQueued() || !stopSelfResult(lastStartId)) {
+        // (pas en pause ni en attente du Wi-Fi : sinon on relancerait sans fin des téléchargements qui ne peuvent rien prendre)
+        if (downloads.hasClaimable() || !stopSelfResult(lastStartId)) {
             fillWorkers()
         } else {
             notifier?.cancel()

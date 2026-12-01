@@ -44,6 +44,7 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
     val list by vm.downloads.items.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
     val oldFiles by vm.downloads.oldFilesToDelete.collectAsStateWithLifecycle()
+    val blocked by vm.downloads.blocked.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val deleteLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
@@ -98,6 +99,32 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
             if (engine is Engine.State.Failed) {
                 Text(stringResource(R.string.engine_failed, (engine as Engine.State.Failed).message), color = c.accent, fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 20.dp))
+            }
+        }
+        // Pause de toute la file, ou attente du Wi-Fi
+        val pending = list.count { it.isActive }
+        if (pending > 0 || blocked == app.melo.download.Downloads.Blocked.PAUSED) {
+            item {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
+                        .then(Modifier.background(c.surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text(
+                        when (blocked) {
+                            app.melo.download.Downloads.Blocked.PAUSED -> stringResource(R.string.dl_paused)
+                            app.melo.download.Downloads.Blocked.WAITING_WIFI -> stringResource(R.string.dl_waiting_wifi)
+                            null -> context.resources.getQuantityString(R.plurals.home_activity_left, pending, pending)
+                        },
+                        color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f),
+                    )
+                    val paused = blocked == app.melo.download.Downloads.Blocked.PAUSED
+                    TextButton(onClick = { vm.downloads.setPaused(!paused) }) {
+                        Text(stringResource(if (paused) R.string.dl_resume_all else R.string.dl_pause_all), color = c.accent,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    }
+                }
             }
         }
         if (oldFiles.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
