@@ -46,7 +46,7 @@
 | 🕘 **Historique** | Compteur d'écoutes, gardé uniquement sur le téléphone. |
 | 📊 **Ton récap** | Ce mois-ci, cette année ou depuis toujours : écoutes, temps d'écoute, jours, série record, artistes, titres et albums préférés, découvertes, décennies, mois par mois, jours de la semaine et heures d'écoute (l'historique d'avant la 1.2.4 est estimé). |
 | 🆕 **Nouveautés de tes artistes** | Sur l'accueil, les sorties des derniers mois des artistes que tu écoutes (dates via l'API publique de Deezer), à écouter ou télécharger. |
-| 🎧 **Last.fm et ListenBrainz** | Envoi des écoutes à ton compte (facultatif), même après une période hors ligne. |
+| 🎧 **ListenBrainz et Last.fm** | Envoi des écoutes à ton compte (facultatif), même après une période hors ligne. ListenBrainz est gratuit ; Last.fm demande un abonnement Last.fm Pro pour créer une clé d'API. |
 | 🧭 **Recommandations** | « Dans le même esprit » sous la file d'attente (radio YouTube Music du titre en cours) et lecture automatique ∞ quand la file se termine : du metal appelle du metal, du rock 80s appelle du rock 80s. |
 | 👤 **Pages Artiste** | Touche l'artiste dans le lecteur (ou Bibliothèque › Artistes) : titres populaires, ses titres sur le téléphone, sa radio, tous ses albums en ligne et des artistes similaires. |
 | 💿 **Albums complets** | Ouvre un album en ligne : écoute-le (fichiers du téléphone en priorité) et télécharge seulement les titres manquants pour le compléter hors ligne. |

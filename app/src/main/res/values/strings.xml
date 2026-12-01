@@ -101,7 +101,7 @@
 
     <!-- Réglages -->
     <string name="set_scrobble">Last.fm et ListenBrainz</string>
-    <string name="scrobble_footer">Chaque écoute comptée (30 s) est envoyée à ton compte, même hors ligne plus tard. Rien n\'est envoyé sans compte connecté.</string>
+    <string name="scrobble_footer">Chaque écoute comptée (30 s) est envoyée à ton compte, même hors ligne plus tard. Rien n\'est envoyé sans compte connecté. ListenBrainz est gratuit ; Last.fm demande un abonnement Pro.</string>
     <plurals name="scrobble_pending">
         <item quantity="one">%1$d écoute en attente d\'envoi.</item>
         <item quantity="other">%1$d écoutes en attente d\'envoi.</item>
@@ -113,7 +113,7 @@
     <string name="scrobble_lb_connect">Connecter ListenBrainz</string>
     <string name="scrobble_lb_connected">ListenBrainz connecté</string>
     <string name="scrobble_lb_logout">Déconnecter ListenBrainz</string>
-    <string name="scrobble_lastfm_help">Last.fm demande une clé d\'API personnelle (gratuite) : last.fm/api/account/create, puis copie la clé et le secret ici. Ton mot de passe sert une seule fois et n\'est jamais gardé.</string>
+    <string name="scrobble_lastfm_help">Last.fm demande désormais un abonnement Last.fm Pro (payant) pour créer une clé d\'API : last.fm/api/account/create, puis copie la clé et le secret ici. Sans abonnement, utilise ListenBrainz, gratuit. Ton mot de passe sert une seule fois et n\'est jamais gardé.</string>
     <string name="scrobble_lb_help">Copie ton jeton depuis listenbrainz.org/settings (« User token »).</string>
     <string name="scrobble_api_key">Clé d\'API</string>
     <string name="scrobble_api_secret">Secret partagé</string>
