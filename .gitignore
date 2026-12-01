@@ -9,3 +9,4 @@ keystore.properties
 *.iml
 .DS_Store
 /release/
+.kotlin/
