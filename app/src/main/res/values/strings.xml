@@ -311,7 +311,10 @@
     <string name="reco_unavailable">Recommandations disponibles avec Internet.</string>
     <string name="reco_none">Pas d\'autres suggestions pour ce titre.</string>
     <string name="cd_autoplay">Lecture automatique</string>
-    <string name="change_cover">Changer la pochette</string>
+    <string name="change_cover">Pochette depuis la galerie</string>
+    <string name="cover_from_album">Pochette d\'un album</string>
+    <string name="cover_album_empty">Aucun album dans la bibliothèque pour l\'instant.</string>
+    <string name="cover_album_none">Cet album n\'a pas de pochette.</string>
     <string name="remove_cover">Retirer la pochette</string>
     <string name="cover_error">Image illisible.</string>
     <string name="crossfade">Fondu enchaîné</string>

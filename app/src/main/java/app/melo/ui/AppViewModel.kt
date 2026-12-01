@@ -807,6 +807,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun removeCover(playlistId: String) = app.covers.remove(playlistId)
 
+    /**
+     * Pochette d'un album de la bibliothèque comme pochette de playlist : celle choisie dans
+     * MéloDyx pour un de ses titres si elle existe, sinon la première pochette intégrée aux fichiers.
+     */
+    fun setCoverFromAlbum(playlistId: String, album: Album) {
+        viewModelScope.launch {
+            val bytes = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                album.tracks.firstNotNullOfOrNull { t -> app.edits.coverFile(t.displayName)?.let { f -> runCatching { f.readBytes() }.getOrNull() } }
+                    ?: album.tracks.firstNotNullOfOrNull { t -> embeddedPicture(t.uri) }
+            }
+            if (bytes == null || !app.covers.setFromImageBytes(playlistId, bytes)) {
+                android.widget.Toast.makeText(app, str(R.string.cover_album_none), android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun embeddedPicture(uri: android.net.Uri): ByteArray? = runCatching {
+        val r = android.media.MediaMetadataRetriever()
+        try { r.setDataSource(app, uri); r.embeddedPicture } finally { r.release() }
+    }.getOrNull()
+
     // ------------------------------------------------------------ Lecture mixte
 
     /** Fichier du téléphone correspondant à un titre en ligne (par lien, sinon titre + artiste). */

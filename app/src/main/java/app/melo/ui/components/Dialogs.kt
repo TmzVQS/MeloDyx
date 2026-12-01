@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -221,4 +222,59 @@ fun SelectionMark(selected: Boolean, dimmed: Boolean = false) {
     } else {
         Icon(Icons.Rounded.RadioButtonUnchecked, null, tint = c.iconMuted, modifier = Modifier.size(26.dp))
     }
+}
+
+/**
+ * Choix d'une pochette d'album de la bibliothèque pour une playlist.
+ * Les albums présents dans la playlist sont proposés en premier.
+ */
+@Composable
+fun AlbumCoverDialog(vm: AppViewModel, playlist: app.melo.ui.ResolvedPlaylist, onDone: () -> Unit) {
+    val c = Melo.colors
+    val albums by vm.albums.collectAsStateWithLifecycle()
+    var filter by rememberSaveable { mutableStateOf("") }
+    val inPlaylist = remember(playlist) {
+        playlist.localTracks.mapNotNullTo(HashSet()) { t -> t.album.takeIf { it.isNotBlank() }?.lowercase() }
+    }
+    val shown = remember(albums, inPlaylist, filter) {
+        val sorted = albums.sortedWith(compareBy({ it.key !in inPlaylist }, { it.name.lowercase() }))
+        if (filter.isBlank()) sorted else {
+            val f = PlaylistImport.norm(filter)
+            sorted.filter { PlaylistImport.norm(it.name).contains(f) || PlaylistImport.norm(it.artist).contains(f) }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(stringResource(R.string.cover_from_album)) },
+        text = {
+            Column {
+                OutlinedTextField(filter, { filter = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.library_filter)) })
+                Spacer(Modifier.height(10.dp))
+                if (albums.isEmpty()) {
+                    Text(stringResource(R.string.cover_album_empty), color = c.textSecondary, fontSize = 14.sp)
+                } else {
+                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+                        modifier = Modifier.heightIn(max = 420.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(shown.size, key = { shown[it].key }) { i ->
+                            val a = shown[i]
+                            Column(Modifier.clickable { vm.setCoverFromAlbum(playlist.playlist.id, a); onDone() }) {
+                                LocalArtwork(a.tracks.first().uri, 80.dp, corner = 8.dp, maxPx = 240,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f))
+                                Spacer(Modifier.height(4.dp))
+                                Text(a.name, color = c.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(a.artist, color = c.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
+    )
 }

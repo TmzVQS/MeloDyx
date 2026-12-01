@@ -39,17 +39,38 @@ class PlaylistCovers(context: Context, private val dir: File = File(context.file
             val decoded = resolver.openInputStream(image)!!.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: return@runCatching false
-            val rotated = rotateFromExif(image, decoded)
-            val side = minOf(rotated.width, rotated.height)
-            val square = Bitmap.createBitmap(rotated, (rotated.width - side) / 2, (rotated.height - side) / 2, side, side)
-            val scaled = if (side > SIZE) Bitmap.createScaledBitmap(square, SIZE, SIZE, true) else square
-            val tmp = File(dir, "$playlistId.tmp")
-            tmp.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            val target = File(dir, "$playlistId.jpg")
-            if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
-            _versions.value = scan()
+            save(playlistId, rotateFromExif(image, decoded))
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * Enregistre comme pochette une image donnée en octets (ex. pochette intégrée à un
+     * morceau), recadrée et réduite comme une image choisie dans la galerie.
+     */
+    suspend fun setFromImageBytes(playlistId: String, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SIZE) sample *= 2
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                ?: return@runCatching false
+            save(playlistId, decoded)
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Recadre au carré, réduit à [SIZE] px et enregistre (remplacement sans fichier à moitié écrit). */
+    private fun save(playlistId: String, bmp: Bitmap) {
+        val side = minOf(bmp.width, bmp.height)
+        val square = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+        val scaled = if (side > SIZE) Bitmap.createScaledBitmap(square, SIZE, SIZE, true) else square
+        val tmp = File(dir, "$playlistId.tmp")
+        tmp.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        val target = File(dir, "$playlistId.jpg")
+        if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
+        _versions.value = scan()
     }
 
     /** Pochette restaurée depuis une sauvegarde (image déjà recadrée). */

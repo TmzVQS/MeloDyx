@@ -102,6 +102,7 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
     var renaming by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    var pickingAlbumCover by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<Set<String>?>(null) }
     var addTo by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
     val deleter = rememberTrackDeleter(vm) { selection = null }
@@ -117,6 +118,7 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
         }
     }
     addTo?.let { AddToPlaylistDialog(vm, it) { addTo = null; selection = null } }
+    if (pickingAlbumCover) app.melo.ui.components.AlbumCoverDialog(vm, p) { pickingAlbumCover = false }
     if (picking) {
         val inside = p.items.mapNotNullTo(HashSet()) { it.local?.id }
         TrackPickerDialog(library, alreadyIn = { it.id in inside }, onDismiss = { picking = false }) { picked ->
@@ -182,6 +184,9 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                                 menu = false
                                 pickCover.launch(androidx.activity.result.PickVisualMediaRequest(
                                     androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.cover_from_album)) }, onClick = {
+                                menu = false; pickingAlbumCover = true
                             })
                         }
                         if (hasCover) {
