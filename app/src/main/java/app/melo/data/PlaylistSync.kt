@@ -41,6 +41,11 @@ object PlaylistSync {
         added
     }
 
+    fun anyDue(): Boolean {
+        val now = System.currentTimeMillis()
+        return app.playlists.all.value.any { it.autoSync && it.canSync && now - it.lastSync >= INTERVAL_MS }
+    }
+
     suspend fun sync(p: LocalPlaylist, isOnPhone: (Track) -> Boolean): Result = lock.withLock { syncLocked(p, isOnPhone) }
 
     private suspend fun syncLocked(p: LocalPlaylist, isOnPhone: (Track) -> Boolean): Result {

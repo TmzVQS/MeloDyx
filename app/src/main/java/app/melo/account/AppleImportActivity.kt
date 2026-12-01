@@ -73,11 +73,10 @@ import androidx.webkit.WebViewFeature
 import app.melo.MeloApp
 import app.melo.R
 import app.melo.data.AppleLibrary
+import app.melo.download.ImportQueue
 import app.melo.data.ApplePlaylist
-import app.melo.data.PlaylistImport
 import app.melo.data.SongRef
 import app.melo.net.Endpoints
-import app.melo.ui.DownloadedIndex
 import app.melo.ui.components.PillButton
 import app.melo.ui.components.RemoteArtwork
 import app.melo.ui.components.SelectionMark
@@ -106,7 +105,8 @@ class AppleImportActivity : ComponentActivity() {
         data object Web : Step
         data object Choose : Step
         data class Importing(val playlist: String, val index: Int, val count: Int, val detail: String, val fraction: Float?) : Step
-        data class Done(val playlists: Int, val tracks: Int, val notFound: List<String>, val downloading: Int) : Step
+        /** Lecture terminée : [read] collections lues sur [attempted], [tracks] titres envoyés à l'import en arrière-plan. */
+        data class Done(val read: Int, val attempted: Int, val tracks: Int) : Step
         data class Failed(val message: String) : Step
     }
 
@@ -239,8 +239,7 @@ class AppleImportActivity : ComponentActivity() {
         val app = application as MeloApp
         importJob = lifecycleScope.launch {
             var tracksTotal = 0
-            var toDownload = 0
-            val notFound = mutableListOf<String>()
+            val requests = mutableListOf<ImportQueue.Request>()
             chosen.forEachIndexed { i, p ->
                 // 1) Lecture des titres : la page de la playlist est ouverte et parcourue jusqu'au bout
                 step = Step.Importing(p.name, i + 1, chosen.size, getString(R.string.apple_reading), null)
@@ -270,35 +269,22 @@ class AppleImportActivity : ComponentActivity() {
                 }
                 val refs = songs[p.id]?.values?.distinct().orEmpty()
                 if (refs.isEmpty()) return@forEachIndexed
-
-                // 2) Recherche de chaque titre sur YouTube Music
-                val matches = PlaylistImport.match(refs) { done ->
-                    step = Step.Importing(p.name, i + 1, chosen.size, getString(R.string.import_matching, done, refs.size),
-                        done.toFloat() / refs.size)
-                }
-                val tracks = matches.mapNotNull { it.track }.distinctBy { it.id }
-                notFound += matches.filter { it.track == null }.map { m -> listOf(m.ref.artist, m.ref.title).filter { it.isNotBlank() }.joinToString(" - ") }
-                tracksTotal += tracks.size
-
-                // 3) Playlist dans la bibliothèque (réimporter la complète), puis téléchargement
-                val saved = app.playlists.saveImported(p.name, AppleLibrary.sourceKey(p.id), tracks, autoDownload = download)
-                // Les albums sont rangés ensemble, pour ne pas encombrer la liste des playlists
-                if (p.kind == ApplePlaylist.Kind.ALBUM && saved.folder == null) {
-                    app.playlists.setFolder(saved.id, getString(R.string.apple_albums_folder))
-                }
-                if (download) {
-                    val index = DownloadedIndex(app.downloads.downloadedIds.value, DownloadedIndex.keysOf(app.library.tracks.value))
-                    val missing = tracks.filterNot(index::contains)
-                    toDownload += missing.size
-                    app.downloads.enqueueAll(missing)
-                }
+                tracksTotal += refs.size
+                requests += ImportQueue.Request(
+                    name = p.name,
+                    sourceKey = AppleLibrary.sourceKey(p.id),
+                    songs = refs,
+                    // Les albums sont rangés ensemble, pour ne pas encombrer la liste des playlists
+                    folder = if (p.kind == ApplePlaylist.Kind.ALBUM) getString(R.string.apple_albums_folder) else null,
+                    download = download,
+                )
             }
-            // 4) Déconnexion d'Apple, puis résumé
+            // 2) Déconnexion d'Apple tout de suite ; la suite (YouTube Music, téléchargements) continue en arrière-plan
             clearAppleSession()
-            step = Step.Done(chosen.size, tracksTotal, notFound.distinct(), toDownload)
+            ImportQueue.enqueue(this@AppleImportActivity, requests)
+            step = Step.Done(requests.size, chosen.size, tracksTotal)
         }
     }
-
     /**
      * Déconnexion complète : cookies et données de page effacés. La connexion YouTube
      * n'est pas touchée (sa session est gardée à part, dans un fichier de l'appli).
@@ -599,43 +585,36 @@ class AppleImportActivity : ComponentActivity() {
     @Composable
     private fun Done(s: Step.Done) {
         val c = Melo.colors
-        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding()) {
-            LazyColumn(Modifier.weight(1f).padding(horizontal = 24.dp)) {
-                item {
-                    Spacer(Modifier.height(40.dp))
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = c.accent, modifier = Modifier.size(64.dp))
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(stringResource(R.string.apple_done_title), color = c.text, style = MaterialTheme.typography.headlineSmall,
-                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        val ok = s.read > 0
+        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().padding(28.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.CheckCircle, null, tint = if (ok) c.accent else c.iconMuted, modifier = Modifier.size(64.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(if (ok) R.string.apple_done_title else R.string.apple_done_nothing_title), color = c.text,
+                style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(10.dp))
+            if (ok) {
+                Text(
+                    resources.getQuantityString(R.plurals.apple_done_read, s.read, s.read) + " · " +
+                        resources.getQuantityString(R.plurals.n_titles, s.tracks, s.tracks),
+                    color = c.textSecondary, fontSize = 15.sp, textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(stringResource(R.string.apple_done_background), color = c.text, fontSize = 15.sp, textAlign = TextAlign.Center)
+                if (s.read < s.attempted) {
                     Spacer(Modifier.height(10.dp))
-                    Text(
-                        resources.getQuantityString(R.plurals.apple_done_playlists, s.playlists, s.playlists) + " · " +
-                            resources.getQuantityString(R.plurals.n_titles, s.tracks, s.tracks),
-                        color = c.textSecondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (s.downloading > 0) {
-                        Text(resources.getQuantityString(R.plurals.apple_done_downloading, s.downloading, s.downloading),
-                            color = c.textSecondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                    }
-                    Text(stringResource(R.string.apple_done_logged_out), color = c.textSecondary, fontSize = 13.sp,
-                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
-                    if (s.playlists > 0 && s.tracks == 0) {
-                        Text(stringResource(R.string.apple_done_empty), color = c.accent, fontSize = 14.sp,
-                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
-                    }
-                    if (s.notFound.isNotEmpty()) {
-                        Spacer(Modifier.height(20.dp))
-                        Text(stringResource(R.string.import_not_found, s.notFound.size), color = c.text, fontSize = 15.sp)
-                        Spacer(Modifier.height(6.dp))
-                    }
+                    Text(resources.getQuantityString(R.plurals.apple_done_some_empty, s.attempted - s.read, s.attempted - s.read),
+                        color = c.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
                 }
-                items(s.notFound.take(100)) { Text("• $it", color = c.textSecondary, fontSize = 13.sp) }
+            } else {
+                Text(stringResource(R.string.apple_done_empty), color = c.textSecondary, fontSize = 15.sp, textAlign = TextAlign.Center)
             }
-            PillButton(stringResource(R.string.apple_done_action), null, {
-                setResult(RESULT_OK); finish()
-            }, Modifier.padding(20.dp).fillMaxWidth(), filled = true)
+            Spacer(Modifier.height(14.dp))
+            Text(stringResource(R.string.apple_done_logged_out), color = c.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(24.dp))
+            PillButton(stringResource(if (ok) R.string.apple_done_action else R.string.ok), null, {
+                setResult(if (ok) RESULT_OK else RESULT_CANCELED); finish()
+            }, Modifier.fillMaxWidth(), filled = true)
         }
     }
 

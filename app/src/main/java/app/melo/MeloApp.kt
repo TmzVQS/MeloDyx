@@ -81,6 +81,12 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         lyrics = LyricsRepo(this)
         covers = PlaylistCovers(this)
 
+        // Pochettes de playlists qui n'existent plus (corbeille expirée) : effacées
+        scope.launch(Dispatchers.IO) {
+            val ids = (playlists.all.value + playlists.trash.value).mapTo(HashSet()) { it.id }
+            covers.versions.value.keys.filter { it !in ids }.forEach(covers::remove)
+        }
+
         // Historique : une écoute réelle (30 s) est comptée, en ligne comme hors ligne
         player.onListened = { n ->
             val entry = n.onlineTrack?.let { PlaylistEntry.of(it) }

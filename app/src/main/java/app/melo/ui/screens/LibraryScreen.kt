@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.LibraryAdd
@@ -134,6 +135,9 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     var view by rememberSaveable { mutableStateOf(LibView.SONGS) }
     var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var creatingSmart by remember { mutableStateOf(false) }
+    var showTrash by remember { mutableStateOf(false) }
+    val trash by vm.trash.collectAsStateWithLifecycle()
+    if (showTrash) TrashDialog(vm) { showTrash = false }
     var filter by rememberSaveable { mutableStateOf("") }
     var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
@@ -402,6 +406,15 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                     }
                     items(playlists.filter { !it.playlist.isFavorites && it.playlist.folder == null }, key = { it.playlist.id }) { p ->
                         PlaylistListRow(p) { openPlaylist = p.playlist.id }
+                    }
+                    if (trash.isNotEmpty()) item(key = "trash") {
+                        Row(Modifier.fillMaxWidth().clickable { showTrash = true }.padding(horizontal = 20.dp).height(56.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Delete, null, tint = c.iconMuted)
+                            Spacer(Modifier.width(14.dp))
+                            Text(stringResource(R.string.trash_row, trash.size), color = c.textSecondary, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
+                        }
                     }
                 } else {
                     items(playlists.filter { it.playlist.folder == folder }, key = { it.playlist.id }) { p ->

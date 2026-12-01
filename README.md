@@ -32,6 +32,8 @@
 | 🎶 **Playlists** | Crée-les, renomme-les, réordonne par glisser-déposer, ajoute ou retire des titres. Une playlist importée (YouTube, Apple Music, lien, liste) reste modifiable. |
 | ✨ **Playlists intelligentes** | Se remplissent toutes seules selon des règles (artiste, album, année, écoutes, favoris, format…). Playlists automatiques « Écoutés récemment », « Les plus écoutés », « Ajoutés récemment ». |
 | 📁 **Dossiers** | Range tes playlists dans des dossiers. |
+| 🗑️ **Corbeille** | Une playlist supprimée reste 30 jours dans « Supprimées récemment » : restaure-la, ou vide la corbeille (et, si tu veux, les morceaux qui n'étaient que dans ces playlists, pour libérer de la place). Les titres retirés d'une playlist peuvent être remis. |
+| 🌙 **En arrière-plan** | Téléchargements, imports et recherches continuent quand l'appli est en fond ou l'écran éteint (notification de suivi). |
 | 🔁 **Playlists synchronisées** | Une playlist importée (YouTube, lien, Apple Music) reçoit les nouveaux titres de la source, et peut les télécharger toute seule. |
 | ❤️ **Favoris** | Un cœur dans le lecteur et le menu de chaque morceau ; playlist « Favoris » automatique. |
 | ☑️ **Sélection multiple** | Appui long : sélectionne plusieurs morceaux pour les ajouter à une playlist, les lire ensuite ou les supprimer d'un coup. |
@@ -159,7 +161,7 @@ keyPassword=…
 ### Publier une version
 
 ```sh
-scripts/release.sh 1.1.5 "Ce qui change"
+scripts/release.sh 1.1.7 "Ce qui change"
 ```
 
 Le script compile et signe localement (la clé ne quitte jamais la machine), met à jour la version,

@@ -138,7 +138,7 @@
     <string name="playlist_counts">%1$d titres · %2$d sur le téléphone</string>
     <string name="playlist_page_counts">%1$d titres · %2$d sur le téléphone · %3$s</string>
     <string name="not_on_phone">%1$s · pas encore téléchargé</string>
-    <string name="delete_playlist">Supprimer la playlist (pas les morceaux)</string>
+    <string name="delete_playlist">Mettre la playlist à la corbeille</string>
     <string name="save_playlist">Enregistrer</string>
     <string name="in_library">Dans la bibliothèque</string>
 
@@ -490,7 +490,7 @@
         <item quantity="one">%1$d titre lu…</item>
         <item quantity="other">%1$d titres lus…</item>
     </plurals>
-    <string name="apple_keep_open">Garde cet écran ouvert quelques instants.</string>
+    <string name="apple_keep_open">Lecture rapide (quelques secondes par playlist). Ensuite, tout continue en arrière-plan.</string>
     <string name="apple_stop">Arrêter (les playlists déjà faites sont gardées)</string>
     <string name="apple_section_playlists">Playlists (%1$d)</string>
     <string name="apple_section_albums">Albums (%1$d)</string>
@@ -500,7 +500,27 @@
     <string name="apple_all_songs_name">Ma bibliothèque Apple Music</string>
     <string name="apple_all_songs_sub">Tous tes titres, dans une seule playlist</string>
     <string name="apple_albums_folder">Albums Apple Music</string>
-    <string name="apple_done_title">C\'est fait !</string>
+    <string name="apple_done_title">C\'est parti !</string>
+    <string name="apple_done_nothing_title">Rien n\'a pu être lu</string>
+    <plurals name="apple_done_read">
+        <item quantity="one">%1$d collection lue</item>
+        <item quantity="other">%1$d collections lues</item>
+    </plurals>
+    <string name="apple_done_background">MéloDyx retrouve maintenant les titres et les télécharge en arrière-plan : tu peux fermer cet écran et utiliser ton téléphone normalement. Une notification te préviendra quand ce sera fini.</string>
+    <plurals name="apple_done_some_empty">
+        <item quantity="one">%1$d collection n\'a rien donné (vide, ou pas chargée) : réessaie-la plus tard.</item>
+        <item quantity="other">%1$d collections n\'ont rien donné (vides, ou pas chargées) : réessaie-les plus tard.</item>
+    </plurals>
+    <string name="import_notif_title_simple">Import en cours</string>
+    <string name="import_notif_title">Import en cours (%1$d/%2$d)</string>
+    <string name="import_notif_preparing">Préparation…</string>
+    <string name="import_notif_matching">Recherche des titres sur YouTube Music…</string>
+    <string name="import_notif_progress">%1$s · %2$d / %3$d titres retrouvés</string>
+    <string name="import_notif_done">Import terminé</string>
+    <string name="import_notif_not_found">%1$d introuvables</string>
+    <string name="import_banner_running">Import en cours : %1$s (%2$d / %3$d)</string>
+    <string name="import_banner_done">Import terminé : %1$s</string>
+    <string name="import_banner_see_missing">Voir les introuvables</string>
     <plurals name="apple_done_playlists">
         <item quantity="one">%1$d playlist importée</item>
         <item quantity="other">%1$d playlists importées</item>
@@ -513,6 +533,45 @@
     <string name="apple_done_empty">Aucun titre n\'a pu être lu. Réessaie dans un instant ; si ça recommence, colle plutôt le lien de partage de la playlist.</string>
     <string name="apple_done_action">Voir mes playlists</string>
     <string name="apple_webview_old">Le navigateur intégré du téléphone est trop ancien. Mets à jour « Android System WebView » depuis le Play Store, puis réessaie.</string>
+
+    <!-- Corbeille des playlists -->
+    <string name="trash_title">Supprimées récemment</string>
+    <string name="trash_row">Supprimées récemment (%1$d)</string>
+    <string name="trash_hint">Les playlists supprimées restent ici %1$d jours, puis disparaissent. Les morceaux, eux, restent sur le téléphone tant que tu ne les supprimes pas.</string>
+    <string name="trash_none">La corbeille est vide.</string>
+    <string name="trash_empty">Vider</string>
+    <string name="trash_restore">Restaurer</string>
+    <string name="trash_today">supprimée aujourd\'hui</string>
+    <plurals name="trash_days_ago">
+        <item quantity="one">supprimée hier</item>
+        <item quantity="other">supprimée il y a %1$d jours</item>
+    </plurals>
+    <plurals name="trash_days_left">
+        <item quantity="one">encore %1$d jour</item>
+        <item quantity="other">encore %1$d jours</item>
+    </plurals>
+    <string name="trash_moved">Playlist mise à la corbeille : récupérable 30 jours dans Bibliothèque › Playlists › Supprimées récemment.</string>
+    <string name="trash_delete_one_title">Supprimer définitivement cette playlist ?</string>
+    <plurals name="trash_delete_many_title">
+        <item quantity="one">Supprimer définitivement %1$d playlist ?</item>
+        <item quantity="other">Vider la corbeille (%1$d playlists) ?</item>
+    </plurals>
+    <string name="trash_delete_body">Elle ne pourra plus être restaurée. Tu pourras toujours la réimporter depuis sa source.</string>
+    <plurals name="trash_also_files">
+        <item quantity="one">Supprimer aussi %1$d morceau du téléphone (%2$s)</item>
+        <item quantity="other">Supprimer aussi %1$d morceaux du téléphone (%2$s)</item>
+    </plurals>
+    <string name="trash_also_files_note">Seulement ceux qui ne sont dans aucune autre playlist ni en favori.</string>
+    <string name="trash_delete_forever">Supprimer</string>
+    <plurals name="restore_removed">
+        <item quantity="one">Remettre le titre retiré</item>
+        <item quantity="other">Remettre les %1$d titres retirés</item>
+    </plurals>
+    <plurals name="restored_tracks">
+        <item quantity="one">%1$d titre remis dans la playlist</item>
+        <item quantity="other">%1$d titres remis dans la playlist</item>
+    </plurals>
+    <string name="restored_none">Les titres retirés reviendront au prochain import de cette playlist.</string>
 
     <!-- Erreurs -->
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>

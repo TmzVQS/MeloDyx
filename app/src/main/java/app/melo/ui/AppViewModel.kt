@@ -9,6 +9,7 @@ import app.melo.account.AccountPlaylist
 import app.melo.data.PlayStat
 import app.melo.data.Backup
 import app.melo.data.PlaylistSync
+import app.melo.download.ImportQueue
 import app.melo.data.SimilarArtist
 import app.melo.data.SmartPlaylists
 import app.melo.data.TrackEdit
@@ -297,7 +298,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         title: String, songs: List<SongRef>, into: MutableStateFlow<ListState>, sourceKey: String?,
     ) {
         into.value = ListState.Loading(0, songs.size)
-        val matches: List<Match> = PlaylistImport.match(songs) { done -> into.value = ListState.Loading(done, songs.size) }
+        // Gardé actif en arrière-plan : on peut quitter l'appli pendant la recherche
+        val matches: List<Match> = ImportQueue.keepAlive(app, str(R.string.import_notif_matching)) {
+            PlaylistImport.match(songs) { done -> into.value = ListState.Loading(done, songs.size) }
+        }
         into.value = ListState.Ready(
             title = title,
             tracks = matches.mapNotNull { it.track }.distinctBy { it.id },
@@ -437,7 +441,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (id in _syncing.value) return
         _syncing.value = _syncing.value + id
         viewModelScope.launch {
-            val msg = when (val r = PlaylistSync.sync(p) { downloaded.value.contains(it) }) {
+            val result = ImportQueue.keepAlive(app, str(R.string.sync_running)) {
+                PlaylistSync.sync(p) { downloaded.value.contains(it) }
+            }
+            val msg = when (val r = result) {
                 is PlaylistSync.Result.Done ->
                     if (r.added == 0) str(R.string.sync_up_to_date)
                     else app.resources.getQuantityString(R.plurals.sync_added, r.added, r.added)
@@ -453,7 +460,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Appelé quand l'appli revient au premier plan : synchro des playlists dont c'est l'heure. */
     fun syncDuePlaylists() {
         viewModelScope.launch {
-            runCatching { PlaylistSync.syncDue { downloaded.value.contains(it) } }
+            // Rien à faire : on ne démarre pas de service pour rien
+            if (PlaylistSync.anyDue()) runCatching {
+                ImportQueue.keepAlive(app, str(R.string.sync_running)) {
+                    PlaylistSync.syncDue { downloaded.value.contains(it) }
+                }
+            }
         }
     }
 
@@ -518,7 +530,51 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (download) downloadMissing(tracks)
     }
 
-    fun deletePlaylist(id: String) { playlistsStore.delete(id); app.covers.remove(id) }
+    /** Met la playlist à la corbeille (la pochette est gardée pour une éventuelle restauration). */
+    fun deletePlaylist(id: String) {
+        playlistsStore.delete(id)
+        if ("pl:$id" in prefs.pins.value) prefs.togglePin("pl:$id")
+    }
+
+    // ---- Corbeille
+
+    val trash = playlistsStore.trash
+
+    fun restoreDeletedPlaylist(id: String) = playlistsStore.restoreDeleted(id)
+
+    /**
+     * Morceaux du téléphone qui n'appartiennent qu'à ces playlists de la corbeille :
+     * ni dans une autre playlist, ni en favori. Ce sont eux qu'on peut effacer pour libérer de la place.
+     */
+    fun filesOnlyIn(trashIds: Set<String>): List<LocalTrack> {
+        val local = library.tracks.value
+        val r = Resolver(local, downloads)
+        val inTrash = trash.value.filter { it.id in trashIds }.flatMap { p -> p.entries.mapNotNull { r.resolve(it) } }
+        val kept = localPlaylists.value.filter { !it.playlist.isSmart }.flatMapTo(HashSet()) { p -> p.localTracks.map { it.id } }
+        return inTrash.filter { it.id !in kept }.distinctBy { it.id }
+    }
+
+    /** Supprime définitivement des playlists de la corbeille (et leurs pochettes). */
+    fun purgeFromTrash(ids: Set<String>) {
+        if (ids.size == trash.value.size && trash.value.all { it.id in ids }) playlistsStore.emptyTrash()
+        else ids.forEach(playlistsStore::deleteForever)
+        ids.forEach(app.covers::remove)
+    }
+
+    /**
+     * Remet les titres retirés à la main. Ceux dont on ne connaît que l'identifiant
+     * (retirés avant la 1.1.6) reviennent par une synchronisation avec la source.
+     */
+    fun restoreRemovedTracks(id: String) {
+        val p = playlistsStore.all.value.firstOrNull { it.id == id } ?: return
+        val back = playlistsStore.restoreRemoved(id)
+        if (back > 0) {
+            android.widget.Toast.makeText(app, app.resources.getQuantityString(R.plurals.restored_tracks, back, back),
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+        if (p.canSync) syncPlaylist(id)
+        else if (back == 0) android.widget.Toast.makeText(app, str(R.string.restored_none), android.widget.Toast.LENGTH_SHORT).show()
+    }
     fun renamePlaylist(id: String, name: String) = playlistsStore.rename(id, name)
 
     /** Crée une playlist (vide ou avec des titres) et renvoie son identifiant. */
@@ -628,7 +684,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _rematch.value = ListState.Loading(0, orphans.size)
             val refs = orphans.map { SongRef(it.title, it.artist) }
-            val matches = PlaylistImport.match(refs) { done -> _rematch.value = ListState.Loading(done, orphans.size) }
+            val matches = ImportQueue.keepAlive(app, str(R.string.import_notif_matching)) {
+                PlaylistImport.match(refs) { done -> _rematch.value = ListState.Loading(done, orphans.size) }
+            }
             matches.forEachIndexed { i, m ->
                 val local = orphans[i]
                 m.track?.let { downloads.enqueue(it, replace = local.uri) }

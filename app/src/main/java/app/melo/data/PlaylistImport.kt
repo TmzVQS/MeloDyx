@@ -95,7 +95,15 @@ object PlaylistImport {
         songs.map { ref ->
             async(Dispatchers.IO) {
                 gate.withPermit {
-                    val track = runCatching { bestMatch(ref) }.getOrNull()
+                    // Une erreur réseau n'est pas un « introuvable » : on réessaie (jusqu'à 4 fois, de plus en plus tard)
+                    var track: Track? = null
+                    for (attempt in 0 until 4) {
+                        val r = runCatching { bestMatch(ref) }
+                        if (r.isSuccess) { track = r.getOrNull(); break }
+                        val e = r.exceptionOrNull()
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        kotlinx.coroutines.delay(1500L * (attempt + 1))
+                    }
                     synchronized(this@PlaylistImport) { done++; onProgress(done) }
                     Match(ref, track)
                 }

@@ -87,6 +87,7 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item { LargeTitle(stringResource(R.string.tab_playlists)) }
+        item { ImportBanner() }
 
         // ---- Compte YouTube (facultatif)
         item { SectionTitle(stringResource(R.string.section_youtube_account)) }
@@ -279,4 +280,46 @@ private fun TextImportDialog(onDismiss: () -> Unit, onImport: (String, String) -
         confirmButton = { TextButton(onClick = { onImport(text, name) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.import_action)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+
+/** Avancement de l'import en arrière-plan, puis son résumé (titres introuvables). */
+@Composable
+fun ImportBanner() {
+    val c = Melo.colors
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    val state by app.melo.download.ImportQueue.state.collectAsStateWithLifecycle()
+    var showMissing by remember { mutableStateOf(false) }
+    when (val s = state) {
+        is app.melo.download.ImportQueue.State.Running -> Column(
+            Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(14.dp)
+        ) {
+            Text(stringResource(R.string.import_banner_running, s.name, s.index, s.count), color = c.text, fontSize = 15.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(8.dp))
+            if (s.total > 0) LinearProgressIndicator({ s.done.toFloat() / s.total }, Modifier.fillMaxWidth(), color = c.accent, trackColor = c.background)
+            else LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.background)
+        }
+        is app.melo.download.ImportQueue.State.Finished -> Column(
+            Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(14.dp)
+        ) {
+            val summary = res.getQuantityString(R.plurals.apple_done_playlists, s.playlists, s.playlists) + " · " +
+                res.getQuantityString(R.plurals.n_titles, s.tracks, s.tracks)
+            Text(stringResource(R.string.import_banner_done, summary), color = c.text, fontSize = 15.sp)
+            Row {
+                if (s.notFound.isNotEmpty()) TextButton(onClick = { showMissing = true }) {
+                    Text(stringResource(R.string.import_banner_see_missing) + " (${s.notFound.size})", color = c.accent)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { app.melo.download.ImportQueue.dismiss() }) { Text(stringResource(R.string.ok), color = c.accent) }
+            }
+            if (showMissing) AlertDialog(
+                onDismissRequest = { showMissing = false },
+                title = { Text(stringResource(R.string.import_not_found, s.notFound.size)) },
+                text = { LazyColumn(Modifier.heightIn(max = 400.dp)) { items(s.notFound) { Text("• $it", fontSize = 14.sp) } } },
+                confirmButton = { TextButton(onClick = { showMissing = false }) { Text(stringResource(R.string.ok)) } },
+            )
+        }
+        else -> Unit
+    }
 }

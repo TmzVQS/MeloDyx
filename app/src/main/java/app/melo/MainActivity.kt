@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
     private val openPlayer = MutableStateFlow(false)
     private val jumpToSearch = MutableStateFlow(false)
+    private val jumpToLibraryPlaylists = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
     /** Lien partagé depuis YouTube, Apple Music, un navigateur… → recherche. */
     private fun handleIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) openPlayer.value = true
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYLISTS, false) == true) { jumpToLibraryPlaylists.value = true; vm.showLibraryPlaylists() }
         if (intent?.action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             val link = YouTubeRepo.extractLink(text) ?: text.takeIf { it.isNotBlank() } ?: return
@@ -134,6 +136,10 @@ class MainActivity : ComponentActivity() {
         val autoLists by vm.autoPlaylists.collectAsStateWithLifecycle()
 
         LaunchedEffect(jump) { if (jump) { tab = Tab.SEARCH; settings = false; jumpToSearch.value = false } }
+        val jumpPlaylists by jumpToLibraryPlaylists.collectAsStateWithLifecycle()
+        LaunchedEffect(jumpPlaylists) {
+            if (jumpPlaylists) { tab = Tab.LIBRARY; settings = false; vm.closeRoutes(); openPlayer.value = false; jumpToLibraryPlaylists.value = false }
+        }
 
         // Permissions, une seule fois : notifications + lecture des morceaux existants
         val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -290,5 +296,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_PLAYER = "open_player"
+        const val EXTRA_OPEN_PLAYLISTS = "open_playlists"
     }
 }

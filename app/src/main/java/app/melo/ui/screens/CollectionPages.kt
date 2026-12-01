@@ -187,6 +187,12 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                         if (hasCover) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.remove_cover)) }, onClick = { menu = false; vm.removeCover(pid) })
                         }
+                        // Titres retirés à la main : on peut les remettre (ou les reprendre de la source)
+                        if (editable && (p.playlist.removedEntries.isNotEmpty() || p.playlist.removed.isNotEmpty())) {
+                            val n = maxOf(p.playlist.removedEntries.size, p.playlist.removed.size)
+                            DropdownMenuItem(text = { Text(res.getQuantityString(R.plurals.restore_removed, n, n)) },
+                                onClick = { menu = false; vm.restoreRemovedTracks(pid) })
+                        }
                         if (p.playlist.canSync) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.sync_now)) }, enabled = pid !in syncing,
                                 onClick = { menu = false; vm.syncPlaylist(pid) })
@@ -196,8 +202,8 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                             DropdownMenuItem(text = { Text(stringResource(R.string.rename_playlist)) }, onClick = { menu = false; renaming = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.delete_playlist)) }, onClick = {
                                 menu = false
-                                if (pinned) vm.togglePin("pl:$pid")
                                 vm.deletePlaylist(pid); onBack()
+                                android.widget.Toast.makeText(context, context.getString(R.string.trash_moved), android.widget.Toast.LENGTH_LONG).show()
                             })
                         }
                     }

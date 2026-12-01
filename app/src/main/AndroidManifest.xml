@@ -103,6 +103,11 @@
             android:exported="false" />
 
         <service
+            android:name=".download.ImportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

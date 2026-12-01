@@ -62,7 +62,12 @@ import kotlinx.coroutines.launch
  * Suppression de fichiers avec confirmation. Les fichiers qu'Android protège
  * (installation précédente) passent par sa propre confirmation, en une fois.
  */
-class TrackDeleter internal constructor(val request: (List<LocalTrack>) -> Unit)
+class TrackDeleter internal constructor(
+    /** Demande confirmation, puis supprime. */
+    val request: (List<LocalTrack>) -> Unit,
+    /** Supprime tout de suite (la confirmation a déjà été donnée ailleurs). */
+    val deleteNow: (List<LocalTrack>) -> Unit = request,
+)
 
 @Composable
 fun rememberTrackDeleter(vm: AppViewModel, onDeleted: () -> Unit = {}): TrackDeleter {
@@ -75,10 +80,7 @@ fun rememberTrackDeleter(vm: AppViewModel, onDeleted: () -> Unit = {}): TrackDel
         protected = emptyList()
         onDeleted()
     }
-    if (pending.isNotEmpty()) {
-        DeleteTracksDialog(pending.size, onDismiss = { pending = emptyList() }) {
-            val list = pending
-            pending = emptyList()
+    fun delete(list: List<LocalTrack>) {
             scope.launch {
                 val refused = vm.deleteTracks(list)
                 if (refused.isEmpty()) { onDeleted(); return@launch }
@@ -92,9 +94,15 @@ fun rememberTrackDeleter(vm: AppViewModel, onDeleted: () -> Unit = {}): TrackDel
                     onDeleted()
                 }
             }
+    }
+    if (pending.isNotEmpty()) {
+        DeleteTracksDialog(pending.size, onDismiss = { pending = emptyList() }) {
+            val list = pending
+            pending = emptyList()
+            delete(list)
         }
     }
-    return remember { TrackDeleter { if (it.isNotEmpty()) pending = it } }
+    return remember { TrackDeleter(request = { if (it.isNotEmpty()) pending = it }, deleteNow = { if (it.isNotEmpty()) delete(it) }) }
 }
 
 /** Ligne d'un morceau du téléphone, avec son menu (file, playlist, favori, format, suppression). */

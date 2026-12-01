@@ -73,6 +73,10 @@ data class LocalPlaylist(
     val updatedAt: Long,
     /** Titres retirés à la main : une resynchronisation ne les remet pas. */
     val removed: Set<String> = emptySet(),
+    /** Titres retirés à la main, gardés pour pouvoir les remettre. */
+    val removedEntries: List<PlaylistEntry> = emptyList(),
+    /** Date de mise à la corbeille (0 = playlist active). */
+    val deletedAt: Long = 0L,
     /** Dossier où la playlist est rangée (null = à la racine). */
     val folder: String? = null,
     /** Règles d'une playlist intelligente (null = playlist classique). */
@@ -107,7 +111,15 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
 
     private val file = File(context.filesDir, "playlists.json")
 
-    private val _all = MutableStateFlow(withFavorites(load()))
+    private val loaded = load()
+    private val _all = MutableStateFlow(withFavorites(loaded.filter { it.deletedAt == 0L }))
+
+    /** Corbeille : playlists supprimées depuis moins de [TRASH_DAYS] jours. */
+    private val _trash = MutableStateFlow(
+        loaded.filter { it.deletedAt > 0L && System.currentTimeMillis() - it.deletedAt < TRASH_DAYS * 24L * 3600 * 1000 }
+            .sortedByDescending { it.deletedAt }
+    )
+    val trash: StateFlow<List<LocalPlaylist>> = _trash.asStateFlow()
     /** Favoris toujours en tête, puis les autres par date de modification. */
     val all: StateFlow<List<LocalPlaylist>> = _all.asStateFlow()
 
@@ -206,14 +218,37 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
             val known = p.entries.mapTo(HashSet()) { it.id }
             val fresh = entries.distinctBy { it.id }.filter { it.id !in known }
             count = fresh.size
-            p.copy(entries = p.entries + fresh, removed = p.removed - fresh.mapTo(HashSet()) { it.id })
+            val ids = fresh.mapTo(HashSet()) { it.id }
+            p.copy(entries = p.entries + fresh, removed = p.removed - ids, removedEntries = p.removedEntries.filter { it.id !in ids })
         }
         return count
     }
 
     @Synchronized
     fun remove(playlistId: String, entryIds: Set<String>) = update(playlistId) { p ->
-        p.copy(entries = p.entries.filter { it.id !in entryIds }, removed = p.removed + entryIds)
+        val gone = p.entries.filter { it.id in entryIds }
+        p.copy(
+            entries = p.entries.filter { it.id !in entryIds },
+            removed = p.removed + entryIds,
+            removedEntries = (p.removedEntries + gone).distinctBy { it.id },
+        )
+    }
+
+    /**
+     * Remet les titres retirés à la main (à la fin de la playlist). Les retraits plus
+     * anciens, dont seul l'identifiant est connu, reviendront à la prochaine synchronisation.
+     * Renvoie le nombre de titres remis tout de suite.
+     */
+    @Synchronized
+    fun restoreRemoved(playlistId: String): Int {
+        var count = 0
+        update(playlistId) { p ->
+            val known = p.entries.mapTo(HashSet()) { it.id }
+            val back = p.removedEntries.filter { it.id !in known }
+            count = back.size
+            p.copy(entries = p.entries + back, removed = emptySet(), removedEntries = emptyList())
+        }
+        return count
     }
 
     /** Nouvel ordre complet (après glisser-déposer). Les identifiants inconnus sont ignorés. */
@@ -232,10 +267,44 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
         update(id) { it.copy(name = name.trim()) }
     }
 
+    /** Met la playlist à la corbeille (récupérable pendant [TRASH_DAYS] jours). */
     @Synchronized
     fun delete(id: String) {
         if (id == FAVORITES_ID) return
+        val p = _all.value.firstOrNull { it.id == id } ?: return
+        _trash.value = listOf(p.copy(deletedAt = System.currentTimeMillis())) + _trash.value.filter { it.id != id }
         commit(_all.value.filter { it.id != id })
+    }
+
+    /** Sort une playlist de la corbeille. */
+    @Synchronized
+    fun restoreDeleted(id: String) {
+        val p = _trash.value.firstOrNull { it.id == id } ?: return
+        _trash.value = _trash.value.filter { it.id != id }
+        // Même source déjà réimportée entre-temps : on fusionne plutôt que de faire un doublon
+        val twin = p.sourceKey?.let { key -> _all.value.firstOrNull { it.sourceKey == key } }
+        if (twin != null) {
+            val known = twin.entries.mapTo(HashSet()) { it.id }
+            commit(_all.value.map { if (it.id == twin.id) it.copy(entries = it.entries + p.entries.filter { e -> e.id !in known }) else it })
+        } else {
+            commit(listOf(p.copy(deletedAt = 0L, updatedAt = System.currentTimeMillis())) + _all.value)
+        }
+    }
+
+    /** Vide la corbeille ; renvoie les playlists effacées (pour leurs pochettes et morceaux). */
+    @Synchronized
+    fun emptyTrash(): List<LocalPlaylist> {
+        val gone = _trash.value
+        _trash.value = emptyList()
+        persist()
+        return gone
+    }
+
+    /** Supprime définitivement (la pochette est effacée par l'appelant). */
+    @Synchronized
+    fun deleteForever(id: String) {
+        _trash.value = _trash.value.filter { it.id != id }
+        persist()
     }
 
     /**
@@ -301,7 +370,7 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
     private fun load(): List<LocalPlaylist> = runCatching { parse(file.readText()) }.getOrDefault(emptyList())
 
     /** Toutes les playlists au format de stockage (pour la sauvegarde). */
-    fun exportJson(): JSONArray = encode(_all.value)
+    fun exportJson(): JSONArray = encode(_all.value + _trash.value)
 
     /**
      * Restauration d'une sauvegarde : les playlists de la sauvegarde remplacent celles
@@ -309,7 +378,11 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
      */
     @Synchronized
     fun importJson(arr: JSONArray) {
-        val incoming = parseArray(arr)
+        val parsed = parseArray(arr)
+        // Playlists qui étaient à la corbeille dans la sauvegarde : elles y retournent
+        val trashed = parsed.filter { it.deletedAt > 0L && it.id !in _all.value.map { a -> a.id } }
+        if (trashed.isNotEmpty()) _trash.value = (trashed + _trash.value).distinctBy { it.id }
+        val incoming = parsed.filter { it.deletedAt == 0L }
         val byId = _all.value.associateBy { it.id }.toMutableMap()
         incoming.forEach { p ->
             if (p.id == FAVORITES_ID) {
@@ -344,6 +417,8 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
                 autoSync = o.optBoolean("autoSync", false),
                 autoDownload = o.optBoolean("autoDownload", false),
                 lastSync = o.optLong("lastSync", 0L),
+                removedEntries = entriesOf(o.optJSONArray("removedEntries")),
+                deletedAt = o.optLong("deletedAt", 0L),
             )
         }
     }
@@ -365,7 +440,7 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
     }
 
     private fun persist() {
-        val arr = encode(_all.value)
+        val arr = encode(_all.value + _trash.value)
         // Écriture atomique : jamais de fichier à moitié écrit en cas de coupure
         val tmp = File(file.parentFile, "playlists.json.tmp")
         tmp.writeText(arr.toString())
@@ -381,6 +456,8 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
                 put("folder", p.folder ?: "")
                 p.smart?.let { put("smart", encodeRules(it)) }
                 put("autoSync", p.autoSync); put("autoDownload", p.autoDownload); put("lastSync", p.lastSync)
+                put("deletedAt", p.deletedAt)
+                put("removedEntries", entriesJson(p.removedEntries))
                 put("entries", JSONArray().apply {
                     p.entries.forEach { t ->
                         put(JSONObject().apply {
@@ -394,7 +471,23 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
         return arr
     }
 
+    private fun entriesJson(list: List<PlaylistEntry>) = JSONArray().apply {
+        list.forEach { t ->
+            put(JSONObject().apply {
+                put("id", t.id); put("title", t.title); put("artist", t.artist)
+                put("dur", t.durationSec); put("thumb", t.thumbnailUrl ?: "")
+            })
+        }
+    }
+
+    private fun entriesOf(arr: JSONArray?): List<PlaylistEntry> = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { j ->
+        val t = arr.optJSONObject(j) ?: return@mapNotNull null
+        PlaylistEntry(t.optString("id").ifBlank { return@mapNotNull null }, t.optString("title"), t.optString("artist"),
+            t.optLong("dur"), t.optString("thumb").ifBlank { null })
+    }
+
     companion object {
         const val FAVORITES_ID = "favorites"
+        const val TRASH_DAYS = 30
     }
 }
