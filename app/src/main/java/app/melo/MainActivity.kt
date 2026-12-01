@@ -158,6 +158,11 @@ class MainActivity : ComponentActivity() {
             if (it.resultCode == RESULT_OK) vm.onLoggedIn()
         }
         val login = { loginLauncher.launch(Intent(this, LoginActivity::class.java)) }
+        // Import Apple Music terminé : on montre les playlists de la bibliothèque
+        val appleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (it.resultCode == RESULT_OK) { tab = Tab.LIBRARY; settings = false; vm.closeRoutes(); vm.showLibraryPlaylists() }
+        }
+        val appleImport = { appleLauncher.launch(Intent(this, app.melo.account.AppleImportActivity::class.java)) }
 
         val miniHeight = if (now != null) 72.dp else 0.dp
         val contentBottom = 64.dp + miniHeight + 40.dp
@@ -191,7 +196,7 @@ class MainActivity : ComponentActivity() {
                         Tab.HOME -> app.melo.ui.screens.HomeScreen(vm, contentBottom, onOpenSettings = { settings = true }, onGoSearch = { tab = Tab.SEARCH })
                         Tab.LIBRARY -> LibraryScreen(vm, contentBottom, onOpenSettings = { settings = true }, onGoSearch = { tab = Tab.SEARCH })
                         Tab.SEARCH -> SearchScreen(vm, contentBottom)
-                        Tab.PLAYLISTS -> PlaylistsScreen(vm, contentBottom, onLogin = login)
+                        Tab.PLAYLISTS -> PlaylistsScreen(vm, contentBottom, onLogin = login, onAppleImport = appleImport)
                         Tab.DOWNLOADS -> DownloadsScreen(vm, contentBottom)
                     }
                 }

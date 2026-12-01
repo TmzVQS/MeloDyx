@@ -50,7 +50,7 @@
     <string name="playlist_liked">Titres aimés</string>
     <string name="playlist_empty">Cette playlist est vide</string>
     <string name="section_import">Importer d\'Apple Music</string>
-    <string name="import_apple_body">Dans Apple Music : playlist › Partager › Copier le lien, puis colle-le ici. MéloDyx retrouve chaque titre sur YouTube Music.</string>
+    <string name="import_apple_body">Ou colle le lien d\'une playlist partagée (playlist › Partager › Copier le lien). MéloDyx retrouve chaque titre sur YouTube Music.</string>
     <string name="import_apple_placeholder">Lien de playlist Apple Music</string>
     <string name="import_action">Importer</string>
     <string name="import_text_action">Liste de titres</string>
@@ -457,6 +457,55 @@
     <string name="cd_speed">Vitesse de lecture</string>
     <string name="speed_normal">Normale</string>
 
+    <!-- Import depuis la bibliothèque Apple Music -->
+    <string name="apple_title">Apple Music</string>
+    <string name="apple_open">Choisir mes playlists Apple Music</string>
+    <string name="apple_open_sub">Connecte-toi, coche les playlists, MéloDyx s\'occupe du reste.</string>
+    <string name="apple_step1">Connecte-toi sur la page d\'Apple</string>
+    <string name="apple_step2">Coche les playlists à récupérer</string>
+    <string name="apple_step3">MéloDyx les retrouve et les télécharge</string>
+    <string name="apple_step4">Tu es déconnecté automatiquement</string>
+    <string name="apple_privacy">Ton identifiant et ton mot de passe sont tapés sur la page d\'Apple : MéloDyx ne les voit jamais et ne garde rien. Seuls les noms des playlists et des titres sont lus.</string>
+    <string name="apple_start">Se connecter à Apple Music</string>
+    <string name="apple_sign_in_hint">Touche « Se connecter » (ou « Sign In ») en haut à droite, puis entre ton identifiant Apple.</string>
+    <string name="apple_show_playlists">Déjà connecté ?\nMes playlists</string>
+    <string name="apple_more_hint">Une playlist rangée dans un dossier ? Ouvre le dossier sur la page : elle s\'ajoutera à la liste.</string>
+    <plurals name="apple_found">
+        <item quantity="one">%1$d playlist trouvée</item>
+        <item quantity="other">%1$d playlists trouvées</item>
+    </plurals>
+    <string name="apple_choose">Choisir ›</string>
+    <string name="apple_choose_title">Tes playlists</string>
+    <string name="apple_choose_hint">Coche celles à récupérer. Une playlist manque ? Reviens en arrière et ouvre son dossier sur la page d\'Apple.</string>
+    <string name="apple_download">Télécharger les titres</string>
+    <string name="apple_download_sub">Pour les écouter hors ligne (seulement ceux qui manquent)</string>
+    <string name="apple_pick_some">Coche au moins une playlist</string>
+    <plurals name="apple_import_n">
+        <item quantity="one">Importer %1$d playlist</item>
+        <item quantity="other">Importer %1$d playlists</item>
+    </plurals>
+    <string name="apple_importing">Playlist %1$d sur %2$d</string>
+    <string name="apple_reading">Lecture des titres…</string>
+    <plurals name="apple_read_count">
+        <item quantity="one">%1$d titre lu…</item>
+        <item quantity="other">%1$d titres lus…</item>
+    </plurals>
+    <string name="apple_keep_open">Garde cet écran ouvert quelques instants.</string>
+    <string name="apple_stop">Arrêter (les playlists déjà faites sont gardées)</string>
+    <string name="apple_done_title">C\'est fait !</string>
+    <plurals name="apple_done_playlists">
+        <item quantity="one">%1$d playlist importée</item>
+        <item quantity="other">%1$d playlists importées</item>
+    </plurals>
+    <plurals name="apple_done_downloading">
+        <item quantity="one">%1$d titre en cours de téléchargement</item>
+        <item quantity="other">%1$d titres en cours de téléchargement</item>
+    </plurals>
+    <string name="apple_done_logged_out">Tu as été déconnecté d\'Apple Music. Pour récupérer les nouveautés plus tard, refais simplement un import : les playlists existantes sont complétées, sans doublon.</string>
+    <string name="apple_done_empty">Aucun titre n\'a pu être lu. Réessaie dans un instant ; si ça recommence, colle plutôt le lien de partage de la playlist.</string>
+    <string name="apple_done_action">Voir mes playlists</string>
+    <string name="apple_webview_old">Le navigateur intégré du téléphone est trop ancien. Mets à jour « Android System WebView » depuis le Play Store, puis réessaie.</string>
+
     <!-- Erreurs -->
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>
     <string name="err_network">Pas de connexion Internet.</string>
@@ -466,7 +515,8 @@
     <string name="err_unknown">Erreur inconnue.</string>
     <string name="err_no_output">Aucun fichier produit.</string>
     <string name="err_unsupported_link">Ce lien n\'est pas pris en charge (vidéo ou playlist uniquement).</string>
-    <string name="err_import_apple">Impossible de lire cette playlist. Vérifie qu\'elle est bien partagée publiquement.</string>
+    <string name="err_import_apple">Impossible de lire cette playlist avec ce lien. Le plus simple : Playlists › « Choisir mes playlists Apple Music », qui fonctionne aussi avec les playlists privées.</string>
+    <string name="err_import_apple_library">Ce lien mène à ta bibliothèque, qui est privée. Utilise plutôt Playlists › « Choisir mes playlists Apple Music » : tu te connectes, tu coches tes playlists, c\'est tout.</string>
     <string name="err_playback">Lecture impossible (%1$s)</string>
 
     <!-- Accessibilité -->

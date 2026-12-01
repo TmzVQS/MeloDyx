@@ -36,7 +36,7 @@
 | ❤️ **Favoris** | Un cœur dans le lecteur et le menu de chaque morceau ; playlist « Favoris » automatique. |
 | ☑️ **Sélection multiple** | Appui long : sélectionne plusieurs morceaux pour les ajouter à une playlist, les lire ensuite ou les supprimer d'un coup. |
 | ⏭️ **File d'attente** | « Lire ensuite », « Ajouter à la file », file visible dans le lecteur : saut, retrait, réordonnancement. |
-| 🍎 **Import Apple Music** | Colle le lien d'une playlist partagée : MéloDyx retrouve chaque titre sur YouTube Music. |
+| 🍎 **Import Apple Music** | « Choisir mes playlists Apple Music » : connexion sur la page d'Apple, coche plusieurs playlists d'un coup (même privées), MéloDyx les retrouve sur YouTube Music et les télécharge, puis te déconnecte. Ou colle simplement le lien d'une playlist partagée. |
 | ✅ **Pas de doublons** | Les titres déjà présents sont marqués ✓. « Télécharger les manquants » ne prend que ce qui manque. |
 | 🎤 **Paroles synchronisées** | La ligne en cours suit la musique, aussi hors ligne ; plein écran (karaoké), toucher une ligne pour y aller. |
 | 🕘 **Historique** | Compteur d'écoutes, gardé uniquement sur le téléphone. |
@@ -132,7 +132,9 @@ ne sont jamais proposés au remplacement par un format compressé.
 - **Pas de pub** : comme NewPipe, MéloDyx n'ouvre jamais le lecteur de YouTube. Il lit les données
   brutes et ne garde que le flux audio ; les pubs ne sont jamais chargées.
 - **Compte YouTube facultatif**, seulement pour retrouver tes playlists. La session reste sur le téléphone.
-- **Apple Music** : seuls les *noms* des titres d'une playlist partagée sont lus ; aucun contenu protégé n'est touché.
+- **Apple Music** : seuls les *noms* des playlists et des titres sont lus ; aucun contenu protégé n'est touché.
+  Avec « Choisir mes playlists », l'identifiant et le mot de passe sont tapés sur la page d'Apple
+  (MéloDyx ne les voit pas) et la session est entièrement effacée à la fin.
 - **Paroles** : seuls le titre, l'artiste et la durée sont envoyés à [LRCLIB](https://lrclib.net) (désactivable).
 - Toutes les adresses réseau sont regroupées dans
   [`Endpoints.kt`](app/src/main/java/app/melo/net/Endpoints.kt).
@@ -157,7 +159,7 @@ keyPassword=…
 ### Publier une version
 
 ```sh
-scripts/release.sh 1.1.4 "Ce qui change"
+scripts/release.sh 1.1.5 "Ce qui change"
 ```
 
 Le script compile et signe localement (la clé ne quitte jamais la machine), met à jour la version,

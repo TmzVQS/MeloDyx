@@ -37,6 +37,14 @@ object Endpoints {
     /** Hôte des liens de playlists Apple Music partagés (import des titres uniquement). */
     const val APPLE_MUSIC_HOST = "music.apple.com"
 
+    /** Site Apple Music, ouvert dans l'appli pour choisir ses playlists (connexion sur la page d'Apple). */
+    const val APPLE_MUSIC_WEB = "https://$APPLE_MUSIC_HOST"
+    const val APPLE_MUSIC_LIBRARY_PLAYLISTS = "$APPLE_MUSIC_WEB/library/all-playlists/"
+    fun appleLibraryPlaylist(id: String) = "$APPLE_MUSIC_WEB/library/playlist/$id"
+
+    /** Domaine des cookies Apple, effacés à la fin de l'import (déconnexion). */
+    const val APPLE_DOMAIN = "apple.com"
+
     /** Paroles (LRCLIB, base libre) : seuls titre, artiste et durée sont envoyés. */
     const val LYRICS_GET = "https://lrclib.net/api/get"
     const val LYRICS_SEARCH = "https://lrclib.net/api/search"

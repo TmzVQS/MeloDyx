@@ -68,7 +68,7 @@ import app.melo.ui.components.SectionTitle
 import app.melo.ui.theme.Melo
 
 @Composable
-fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit) {
+fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, onAppleImport: () -> Unit) {
     val detail by vm.detail.collectAsStateWithLifecycle()
     if (detail != ListState.Idle) {
         BackHandler { vm.closeDetail() }
@@ -124,6 +124,21 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit) {
         // ---- Import depuis un autre service
         item {
             SectionTitle(stringResource(R.string.section_import))
+            // Le plus simple : se connecter et cocher ses playlists (même privées)
+            Row(
+                Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.accent)
+                    .clickable(onClick = onAppleImport).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = c.onAccent, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.apple_open), color = c.onAccent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.apple_open_sub), color = c.onAccent.copy(alpha = 0.85f), fontSize = 13.sp)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.onAccent)
+            }
+            Spacer(Modifier.height(14.dp))
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Text(stringResource(R.string.import_apple_body), color = c.textSecondary, fontSize = 14.sp)
                 Spacer(Modifier.height(10.dp))

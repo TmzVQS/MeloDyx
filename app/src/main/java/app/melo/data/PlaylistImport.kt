@@ -41,6 +41,10 @@ object PlaylistImport {
 
     /** Lit la page publique d'une playlist partagée (aucun compte Apple requis). */
     suspend fun fromAppleMusic(url: String): ImportedPlaylist = withContext(Dispatchers.IO) {
+        // Lien de bibliothèque (« /library/… ») : privé, lisible seulement une fois connecté
+        if (runCatching { java.net.URI(url.trim()).path }.getOrNull()?.contains("/library/") == true) {
+            throw ImportException(ImportException.LIBRARY)
+        }
         val html = Http.client.newCall(
             Request.Builder().url(url.trim()).header("User-Agent", UserAgents.DESKTOP_FIREFOX).build()
         ).execute().use { r ->
@@ -189,4 +193,9 @@ object PlaylistImport {
         .trim()
 }
 
-class ImportException(message: String) : Exception(message)
+class ImportException(message: String) : Exception(message) {
+    companion object {
+        /** Lien de bibliothèque personnelle (privé). */
+        const val LIBRARY = "library"
+    }
+}

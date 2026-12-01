@@ -137,6 +137,14 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     var filter by rememberSaveable { mutableStateOf("") }
     var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
+    val playlistsRequest by vm.libraryPlaylistsRequest.collectAsStateWithLifecycle()
+    var handledRequest by rememberSaveable { mutableStateOf(playlistsRequest) }
+    LaunchedEffect(playlistsRequest) {
+        if (playlistsRequest != handledRequest) {
+            handledRequest = playlistsRequest
+            view = LibView.PLAYLISTS; openPlaylist = null; openAlbum = null; openFolder = null
+        }
+    }
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     var creating by remember { mutableStateOf(false) }
     var addTo by remember { mutableStateOf<List<PlaylistEntry>?>(null) }

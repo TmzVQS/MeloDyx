@@ -287,7 +287,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             into.value = ListState.Error(
-                if (t is ImportException) str(R.string.err_import_apple) else describe(t)
+                if (t is ImportException) str(if (t.message == ImportException.LIBRARY) R.string.err_import_apple_library else R.string.err_import_apple)
+                else describe(t)
             )
         }
     }
@@ -397,6 +398,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .values.map { g -> LyricsRepo.mainArtist(g.first().entry.artist) to g.sumOf { it.count } }
             .sortedByDescending { it.second }.take(8).map { it.first }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _libraryPlaylistsRequest = MutableStateFlow(0)
+    /** Demande d'afficher Bibliothèque › Playlists (après un import). */
+    val libraryPlaylistsRequest: StateFlow<Int> = _libraryPlaylistsRequest.asStateFlow()
+    fun showLibraryPlaylists() { _libraryPlaylistsRequest.value++ }
 
     // ---- Épinglés et dossiers
 
