@@ -98,6 +98,22 @@ class Prefs(context: Context) {
     val downloadsPaused: StateFlow<Boolean> = _downloadsPaused.asStateFlow()
     fun setDownloadsPaused(on: Boolean) { sp.edit { putBoolean(KEY_DL_PAUSED, on) }; _downloadsPaused.value = on }
 
+    /**
+     * Téléchargements mis en pause par MéloDyx le temps d'installer une mise à jour
+     * (pas par l'utilisateur) : ils reprennent au redémarrage ou si l'installation échoue.
+     */
+    val pausedForUpdate: Boolean get() = sp.getBoolean(KEY_DL_PAUSED_UPDATE, false)
+    fun pauseDownloadsForUpdate() {
+        if (_downloadsPaused.value) return // déjà en pause par l'utilisateur : on n'y touche pas
+        sp.edit(commit = true) { putBoolean(KEY_DL_PAUSED_UPDATE, true); putBoolean(KEY_DL_PAUSED, true) }
+        _downloadsPaused.value = true
+    }
+    fun resumeDownloadsAfterUpdate() {
+        if (!pausedForUpdate) return
+        sp.edit(commit = true) { putBoolean(KEY_DL_PAUSED_UPDATE, false); putBoolean(KEY_DL_PAUSED, false) }
+        _downloadsPaused.value = false
+    }
+
     /** Blocage « robot » de YouTube : heure de reprise automatique (0 = aucun) et niveau d'attente atteint. */
     var botBlockUntil: Long
         get() = sp.getLong(KEY_BOT_UNTIL, 0L)
@@ -335,6 +351,7 @@ class Prefs(context: Context) {
         const val KEY_LIB_START = "library_start_tab"
         const val KEY_LIB_LAST = "library_last_tab"
         const val KEY_DL_PAUSED = "downloads_paused"
+        const val KEY_DL_PAUSED_UPDATE = "downloads_paused_for_update"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_EQ_ON = "eq_enabled"
         const val KEY_EQ_PRESET = "eq_preset"

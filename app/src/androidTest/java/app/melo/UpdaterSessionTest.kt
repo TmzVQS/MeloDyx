@@ -20,4 +20,23 @@ class UpdaterSessionTest {
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         assertEquals(0, installer.mySessions.size)
     }
+
+    @Test fun downloadsPausedForUpdateResumeButUserPauseStays() {
+        val prefs = MeloApp.instance.prefs
+        val old = prefs.downloadsPaused.value
+        try {
+            prefs.setDownloadsPaused(false)
+            prefs.pauseDownloadsForUpdate()
+            assertTrue(prefs.downloadsPaused.value)
+            prefs.resumeDownloadsAfterUpdate()
+            assertEquals(false, prefs.downloadsPaused.value)
+            // Pause choisie par l'utilisateur : la mise à jour ne la lève pas
+            prefs.setDownloadsPaused(true)
+            prefs.pauseDownloadsForUpdate()
+            prefs.resumeDownloadsAfterUpdate()
+            assertTrue(prefs.downloadsPaused.value)
+        } finally {
+            prefs.setDownloadsPaused(old)
+        }
+    }
 }

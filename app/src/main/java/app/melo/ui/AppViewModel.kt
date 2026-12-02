@@ -1274,6 +1274,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (pending > 0 || ImportQueue.hasPending()) {
             android.widget.Toast.makeText(app, str(R.string.update_resume_note), android.widget.Toast.LENGTH_LONG).show()
         }
+        // La mise à jour passe en premier : les téléchargements en cours la bloquaient (Android
+        // refusait l'installation). Ils reprennent tout seuls ensuite.
+        if (pending > 0) app.prefs.pauseDownloadsForUpdate()
         app.scope.launch { app.updater.downloadAndInstall(release) }
     }
 

@@ -155,6 +155,14 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
             java.io.File(cacheDir, "update").deleteRecursively()
         }
 
+        // Téléchargements mis en pause pour une mise à jour : installée (redémarrage) ou abandonnée, ils reprennent
+        prefs.resumeDownloadsAfterUpdate()
+        scope.launch {
+            updater.state.collect { s ->
+                if (s is app.melo.update.Updater.State.Available || s is app.melo.update.Updater.State.Error) prefs.resumeDownloadsAfterUpdate()
+            }
+        }
+
         // Nouvelle version de Mélo ? (une requête à l'ouverture, si l'option est active)
         scope.launch {
             if (prefs.autoCheckAppUpdates.value) updater.check()
