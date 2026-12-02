@@ -52,21 +52,25 @@ class NewReleases(context: Context) {
      * Met à jour si le cache a plus de 12 h ou si les artistes ont changé. [artists] :
      * les plus écoutés d'abord. [owned] : albums déjà sur le téléphone (« artiste|album » normalisés).
      */
-    suspend fun refreshIfNeeded(artists: List<String>, owned: Set<String>) = withContext(Dispatchers.IO) {
-        if (artists.isEmpty()) return@withContext
+    suspend fun refreshIfNeeded(artists: List<String>, owned: Set<String>, lbUser: String = "", lbToken: String = "") = withContext(Dispatchers.IO) {
+        if (artists.isEmpty() && lbUser.isBlank()) return@withContext
         // Déjà en cours : on n'en lance pas un second
         if (!lock.tryLock()) return@withContext
         try {
             // Ensemble d'artistes (l'ordre du classement peut bouger sans tout recharger)
-            val signature = artists.take(MAX_ARTISTS).map { PlaylistImport.norm(it) }.sorted().joinToString("|")
+            val signature = artists.take(MAX_ARTISTS).map { PlaylistImport.norm(it) }.sorted().joinToString("|") +
+                // Compte ListenBrainz connecté ou changé : ses nouveautés s'ajoutent tout de suite
+                if (lbUser.isBlank()) "" else "#lb:$lbUser"
             val cached = loadCached()
             val age = System.currentTimeMillis() - file.lastModified()
             // À jour : moins de 12 h, et mêmes artistes (ou artistes changés il y a moins d'1 h : pas de rafale de requêtes)
-            if (cached != null && age < MAX_AGE_MS && (cached.first == signature || age < MIN_REFRESH_MS)) {
+            // Compte ListenBrainz connecté ou changé : tout de suite (pas d'attente d'1 h)
+            val sameLb = cached != null && cached.first.substringAfter("#lb:", "") == signature.substringAfter("#lb:", "")
+            if (cached != null && age < MAX_AGE_MS && sameLb && (cached.first == signature || age < MIN_REFRESH_MS)) {
                 _items.value = cached.second.filterNot { owns(owned, it) }
                 return@withContext
             }
-            val fresh = fetch(artists)
+            val fresh = fetch(artists, lbUser, lbToken)
             // Réseau absent : on garde l'ancien résultat plutôt qu'une liste vide
             if (fresh == null) return@withContext
             save(signature, fresh)
@@ -80,7 +84,7 @@ class NewReleases(context: Context) {
         PlaylistImport.norm(LyricsRepo.mainArtist(r.artist)) + "|" + PlaylistImport.norm(r.title) in owned
 
     /** null si aucune requête n'a abouti (hors ligne). */
-    private suspend fun fetch(artists: List<String>): List<NewRelease>? = coroutineScope {
+    private suspend fun fetch(artists: List<String>, lbUser: String, lbToken: String): List<NewRelease>? = coroutineScope {
         val gate = Semaphore(3)
         val since = java.time.LocalDate.now().minusDays(WINDOW_DAYS).toString()
         val today = java.time.LocalDate.now().toString()
@@ -92,8 +96,11 @@ class NewReleases(context: Context) {
                 }
             }
         }.awaitAll().flatten()
+        // Nouveautés repérées par ListenBrainz (artistes écoutés sur tous tes appareils)
+        val lb = if (lbUser.isBlank()) emptyList()
+            else runCatching { ListenBrainz.freshReleases(lbUser, lbToken, MAX_LB) }.onSuccess { anySuccess.set(true) }.getOrNull().orEmpty()
         if (!anySuccess.get()) return@coroutineScope null
-        results.distinctBy { PlaylistImport.norm(it.artist) + "|" + PlaylistImport.norm(it.title) }
+        (results + lb).distinctBy { PlaylistImport.norm(it.artist) + "|" + PlaylistImport.norm(it.title) }
             .sortedByDescending { it.date }
             .take(MAX_RESULTS)
     }
@@ -154,6 +161,7 @@ class NewReleases(context: Context) {
         const val MIN_REFRESH_MS = 3600L * 1000
         const val WINDOW_DAYS = 120L
         const val MAX_ARTISTS = 15
-        const val MAX_RESULTS = 20
+        const val MAX_RESULTS = 25
+        const val MAX_LB = 15
     }
 }

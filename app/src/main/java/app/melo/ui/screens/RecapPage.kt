@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,15 +59,23 @@ import app.melo.ui.components.RemoteArtwork
 import app.melo.ui.components.SectionTitle
 import app.melo.ui.theme.Melo
 
-/** Récap d'écoute : ce mois-ci, cette année ou depuis toujours (calculé hors du fil d'affichage). */
+/**
+ * Statistiques d'écoute : 7 jours, ce mois-ci, cette année ou depuis toujours (calculé hors
+ * du fil d'affichage). Onglet « Stats » ([onBack] null), ou page ouverte depuis les réglages.
+ */
 @Composable
-fun RecapPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
+fun RecapPage(vm: AppViewModel, bottomPadding: Dp, onBack: (() -> Unit)?, onOpenSettings: (() -> Unit)? = null) {
     val c = Melo.colors
-    val res = LocalContext.current.resources
+    val context = LocalContext.current
+    val res = context.resources
     var period by rememberSaveable { mutableStateOf(RecapPeriod.MONTH) }
+    // L'onglet reste en mémoire : une écoute terminée entre-temps est prise en compte au retour
+    val historyStats by vm.historyStats.collectAsStateWithLifecycle()
+    val lbUser by vm.prefs.listenBrainzUser.collectAsStateWithLifecycle()
+    val lbToken by vm.prefs.listenBrainzToken.collectAsStateWithLifecycle()
     val recap by vm.recap.collectAsStateWithLifecycle()
     val artwork by vm.artistArtwork.collectAsStateWithLifecycle()
-    LaunchedEffect(period) { vm.loadRecap(period) }
+    LaunchedEffect(period, historyStats) { vm.loadRecap(period) }
     val r = recap?.takeIf { it.period == period }
     // Noms des jours (dimanche = 1 dans DateFormatSymbols) ; lundi d'abord dans le récap
     val dayNames = remember { java.text.DateFormatSymbols.getInstance().weekdays }
@@ -74,20 +83,27 @@ fun RecapPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
+            if (onBack != null) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
+                }
+                Text(stringResource(R.string.stats_title), style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+                    color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
+            } else {
+                app.melo.ui.components.LargeTitle(stringResource(R.string.stats_title)) {
+                    if (onOpenSettings != null) app.melo.ui.components.AvatarButton(onOpenSettings, stringResource(R.string.cd_settings))
+                }
             }
-            Text(stringResource(R.string.recap_title), style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
-                color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(RecapPeriod.MONTH to R.string.recap_month, RecapPeriod.YEAR to R.string.recap_year, RecapPeriod.ALL to R.string.recap_all)
+                listOf(RecapPeriod.WEEK to R.string.stats_week, RecapPeriod.MONTH to R.string.stats_month,
+                    RecapPeriod.YEAR to R.string.stats_year, RecapPeriod.ALL to R.string.stats_all)
                     .forEach { (p, label) ->
                         val on = p == period
                         Box(
                             Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (on) c.accent else c.surface).clickable { period = p },
                             contentAlignment = Alignment.Center,
-                        ) { Text(stringResource(label), color = if (on) c.onAccent else c.text, fontSize = 14.sp) }
+                        ) { Text(stringResource(label), color = if (on) c.onAccent else c.text, fontSize = 13.sp, maxLines = 1) }
                     }
             }
         }
@@ -107,6 +123,30 @@ fun RecapPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
             return@LazyColumn
         }
         item { StatTiles(r) }
+        r.previousMinutes?.takeIf { it > 0 }?.let { prev ->
+            item {
+                val pct = ((r.minutes - prev) * 100 / prev).toInt()
+                val label = stringResource(when (period) {
+                    RecapPeriod.WEEK -> R.string.stats_vs_week
+                    RecapPeriod.YEAR -> R.string.stats_vs_year
+                    else -> R.string.stats_vs_month
+                })
+                Text(
+                    if (pct >= 0) stringResource(R.string.stats_more, pct, label) else stringResource(R.string.stats_less, -pct, label),
+                    color = if (pct >= 0) c.accent else c.textSecondary, fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        }
+        if (r.dailyMinutes.any { it > 0 }) {
+            item {
+                SectionTitle(stringResource(R.string.stats_daily))
+                BarChart(r.dailyMinutes, r.dailyLabels, labelEvery = if (r.dailyMinutes.size > 7) 5 else 1) { i, m ->
+                    val day = if (period == RecapPeriod.MONTH) res.getString(R.string.stats_day_of_month, r.dailyLabels[i]) else r.dailyLabels[i]
+                    day + " : " + formatMinutes(res, m.toLong())
+                }
+            }
+        }
         if (r.estimated) item {
             Text(stringResource(R.string.recap_estimated), color = c.textSecondary, fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
@@ -203,7 +243,7 @@ fun RecapPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
                 }
             }
         }
-        if (period != RecapPeriod.MONTH && r.months.any { it > 0 }) {
+        if ((period == RecapPeriod.YEAR || period == RecapPeriod.ALL) && r.months.any { it > 0 }) {
             item {
                 SectionTitle(stringResource(if (period == RecapPeriod.YEAR) R.string.recap_by_month else R.string.recap_last_12_months))
                 BarChart(r.months, r.monthLabels, labelEvery = 2) { i, n -> r.monthLabels[i] + " : " + res.getQuantityString(R.plurals.recap_listens, n, n) }
@@ -222,6 +262,23 @@ fun RecapPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
                 BarChart(r.hours, (0 until 24).map { "$it h" }, labelEvery = 6) { i, n ->
                     res.getString(R.string.recap_hour_value, i, res.getQuantityString(R.plurals.recap_listens, n, n))
                 }
+            }
+        }
+        // Statistiques détaillées sur ListenBrainz (toutes tes écoutes, tous appareils)
+        if (lbToken.isNotBlank() && lbUser.isNotBlank()) item {
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(c.surface).clickable {
+                        val url = "https://listenbrainz.org/user/" + android.net.Uri.encode(lbUser) + "/stats/"
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                    }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.stats_lb_title), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.stats_lb_sub), color = c.textSecondary, fontSize = 13.sp)
+                }
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = c.iconMuted)
             }
         }
         val since = r.datedSince
@@ -250,6 +307,8 @@ private fun StatTiles(r: Recap) {
         add(if (h >= 10) h.toString() to res.getQuantityString(R.plurals.recap_hours_unit, h.toInt())
             else r.minutes.toString() to res.getQuantityString(R.plurals.recap_minutes_unit, r.minutes.toInt()))
         if (r.activeDays > 0) add(r.activeDays.toString() to res.getQuantityString(R.plurals.recap_days, r.activeDays))
+        // Moyenne par jour d'écoute (dates exactes seulement)
+        if (r.activeDays > 0 && r.minutes > 0) add(formatMinutes(res, r.minutes / r.activeDays) to res.getString(R.string.stats_avg_day))
         add(r.uniqueTracks.toString() to res.getQuantityString(R.plurals.recap_unique_tracks, r.uniqueTracks))
         add(r.uniqueArtists.toString() to res.getQuantityString(R.plurals.recap_unique_artists, r.uniqueArtists))
         if (r.longestStreak > 1) add(r.longestStreak.toString() to res.getString(R.string.recap_streak_unit))
@@ -287,9 +346,17 @@ private fun RankRow(rank: Int, item: RecapItem, onClick: (() -> Unit)? = null, a
                 Text(item.subtitle, color = c.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text(res.getQuantityString(R.plurals.recap_listens, item.count, item.count), color = c.textSecondary, fontSize = 13.sp)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(res.getQuantityString(R.plurals.recap_listens, item.count, item.count), color = c.textSecondary, fontSize = 13.sp)
+            if (item.minutes > 0) Text(formatMinutes(res, item.minutes), color = c.textSecondary, fontSize = 12.sp)
+        }
     }
 }
+
+/** « 45 min », « 3 h 05 ». */
+internal fun formatMinutes(res: android.content.res.Resources, minutes: Long): String =
+    if (minutes < 60) res.getString(R.string.stats_minutes_short, minutes)
+    else res.getString(R.string.stats_hours_short, minutes / 60, "%02d".format(minutes % 60))
 
 /**
  * Une seule série : barres fines arrondies posées sur la ligne de base, colonnes séparées de 2 dp.

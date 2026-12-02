@@ -338,6 +338,8 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
 
         if (page == SettingsPage.ACCOUNT) item { ScrobbleGroup(vm) }
 
+        if (page == SettingsPage.ACCOUNT) item { ConcertsGroup(vm) }
+
         if (page == SettingsPage.BACKUP) item {
             Group(stringResource(R.string.set_backup), stringResource(R.string.backup_footer)) {
                 Action(stringResource(R.string.backup_export), c.accent, last = false) {

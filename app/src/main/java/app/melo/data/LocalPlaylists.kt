@@ -94,10 +94,13 @@ data class LocalPlaylist(
     /** La source peut être relue (playlist YouTube, lien de playlist, Apple Music). */
     val canSync: Boolean get() = sourceKey != null && !sourceKey.startsWith(TEXT_SOURCE_PREFIX) &&
         // Bibliothèque Apple Music : il faut se reconnecter (Playlists › Apple Music) pour la relire
-        !sourceKey.startsWith(AppleLibrary.SOURCE_PREFIX)
+        !sourceKey.startsWith(AppleLibrary.SOURCE_PREFIX) &&
+        // Playlist ListenBrainz : un instantané (la suivante aura un autre identifiant)
+        !sourceKey.startsWith(LB_SOURCE_PREFIX)
 
     companion object {
         const val TEXT_SOURCE_PREFIX = "text:"
+        const val LB_SOURCE_PREFIX = "lb:"
     }
 }
 

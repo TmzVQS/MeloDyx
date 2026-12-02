@@ -69,6 +69,7 @@ fun HomeScreen(
     onOpenDownloads: () -> Unit = {},
     onOpenLibraryPlaylists: () -> Unit = {},
     onGoImport: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
 ) {
     val c = Melo.colors
     val res = androidx.compose.ui.platform.LocalContext.current.resources
@@ -86,6 +87,13 @@ fun HomeScreen(
     val albums by vm.albums.collectAsStateWithLifecycle()
     val artwork by vm.artistArtwork.collectAsStateWithLifecycle()
     val releases by vm.newReleases.collectAsStateWithLifecycle()
+    val forYou by vm.forYou.collectAsStateWithLifecycle()
+    val concertState by vm.concerts.collectAsStateWithLifecycle()
+    val tmKey by vm.prefs.ticketmasterKey.collectAsStateWithLifecycle()
+    val concertPlace by vm.prefs.concertPlace.collectAsStateWithLifecycle()
+    val concertRadius by vm.prefs.concertRadiusKm.collectAsStateWithLifecycle()
+    // Dates de tes artistes près de chez toi (ou dans ton pays sans ville choisie)
+    val myConcerts = remember(concertState, concertPlace, concertRadius) { concertState.mine.filter(vm::isConcertNearby) }
     val recent = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_RECENT }
     val top = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_TOP }
     val added = auto.firstOrNull { it.playlist.id == SmartPlaylists.AUTO_ADDED }
@@ -200,7 +208,13 @@ fun HomeScreen(
             }
         }
 
-        // Sorties récentes des artistes écoutés (dates : Deezer ; écoute : YouTube Music)
+        // Playlists faites pour toi par ListenBrainz (compte connecté)
+        forYouSection(vm, forYou)
+
+        // Prochains concerts de tes artistes (Ticketmaster)
+        concertsSection(vm, myConcerts)
+
+        // Sorties récentes des artistes écoutés (dates : Deezer et ListenBrainz ; écoute : YouTube Music)
         if (releases.isNotEmpty()) item {
             SectionTitle(stringResource(R.string.home_new_releases))
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -237,17 +251,20 @@ fun HomeScreen(
             }
         }
 
-        // Récap d'écoute (dès qu'il y a un historique)
+        // Concerts : accès à la page (configuration, « à proximité ») quand le carrousel n'est pas là
+        if (myConcerts.isEmpty()) item { ConcertsEntryCard(vm, configured = tmKey.isNotBlank()) }
+
+        // Statistiques (dès qu'il y a un historique) : onglet Stats
         if (!noHistory) item {
             Row(
                 Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(c.surface).clickable { vm.open(Route.Recap) }.padding(14.dp),
+                    .background(c.surface).clickable(onClick = onOpenStats).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.AutoAwesome, null, tint = c.accent)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.recap_title), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.stats_title), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(stringResource(R.string.recap_card_sub), color = c.textSecondary, fontSize = 13.sp)
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)

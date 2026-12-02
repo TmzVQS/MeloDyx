@@ -13,6 +13,7 @@ import app.melo.data.Prefs
 import app.melo.data.LoudnessStore
 import app.melo.data.PlayHistory
 import app.melo.data.PlaylistEntry
+import app.melo.data.PlaylistImport
 import app.melo.data.TrackEdits
 import app.melo.download.Downloads
 import app.melo.download.Engine
@@ -58,6 +59,8 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var newReleases: app.melo.data.NewReleases; private set
     lateinit var scrobbler: app.melo.data.Scrobbler; private set
     lateinit var audioFx: app.melo.player.AudioFx; private set
+    lateinit var forYou: app.melo.data.ForYou; private set
+    lateinit var concerts: app.melo.data.Concerts; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -93,6 +96,19 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         scrobbler = app.melo.data.Scrobbler(this, prefs, scope)
         // Écoutes restées en attente (pas de réseau la dernière fois) : envoyées maintenant
         scrobbler.flush()
+        forYou = app.melo.data.ForYou(this, prefs)
+        concerts = app.melo.data.Concerts(this, prefs)
+        // Compte ListenBrainz retiré : ses playlists disparaissent ; connecté : elles arrivent
+        scope.launch {
+            prefs.listenBrainzToken.collect { t -> if (t.isBlank()) forYou.clear() else forYou.refreshIfNeeded() }
+        }
+        // Clé Ticketmaster : vérification en arrière-plan planifiée, ou tout retiré
+        scope.launch {
+            prefs.ticketmasterKey.collect { k ->
+                runCatching { ConcertsWork.schedule(this@MeloApp, k.isNotBlank()) }
+                if (k.isBlank()) concerts.clear()
+            }
+        }
 
         // Pochettes de playlists qui n'existent plus (corbeille expirée) : effacées
         scope.launch(Dispatchers.IO) {
@@ -161,6 +177,33 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_DOWNLOADS, getString(R.string.channel_downloads), NotificationManager.IMPORTANCE_LOW)
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_CONCERTS, getString(R.string.channel_concerts), NotificationManager.IMPORTANCE_DEFAULT)
+        )
+    }
+
+    /**
+     * Artistes suivis pour les concerts : les plus écoutés, complétés par ceux de la
+     * bibliothèque et des playlists (pour qu'un nouveau venu ait déjà des résultats).
+     */
+    fun followedArtists(): List<String> {
+        fun rank(names: List<Pair<String, Int>>) = names.filter { it.first.isNotBlank() }
+            .groupBy { PlaylistImport.norm(LyricsRepo.mainArtist(it.first)) }
+            .filterKeys { it.isNotBlank() }
+            .values.map { g -> LyricsRepo.mainArtist(g.first().first) to g.sumOf { it.second } }
+            .sortedByDescending { it.second }.map { it.first }
+        val listened = rank(history.stats.value.values.map { it.entry.artist to it.count })
+        val owned = rank(library.tracks.value.map { it.artist to 1 } + playlists.all.value.flatMap { p -> p.entries.map { it.artist to 1 } })
+        return (listened.take(25) + owned).distinctBy { PlaylistImport.norm(it) }.take(app.melo.data.Concerts.MAX_ARTISTS)
+    }
+
+    /** Met à jour les concerts (si c'est l'heure, ou [force]) et prévient des nouvelles dates. */
+    suspend fun refreshConcerts(force: Boolean) {
+        if (prefs.ticketmasterKey.value.isBlank()) return
+        // Lancé en arrière-plan : la bibliothèque est peut-être encore en lecture
+        kotlinx.coroutines.withTimeoutOrNull(30_000) { library.loaded.first { it } }
+        val fresh = concerts.refreshIfNeeded(followedArtists(), force)
+        if (prefs.concertNotify.value) ConcertsWork.notify(this, fresh)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
@@ -170,6 +213,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
 
     companion object {
         const val CHANNEL_DOWNLOADS = "downloads"
+        const val CHANNEL_CONCERTS = "concerts"
         lateinit var instance: MeloApp
             private set
     }

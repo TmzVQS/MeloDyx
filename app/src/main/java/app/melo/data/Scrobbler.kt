@@ -29,6 +29,8 @@ class Scrobbler(context: Context, private val prefs: Prefs, private val scope: C
     private data class Pending(
         val artist: String, val track: String, val album: String, val at: Long, val durationSec: Long,
         val lfmDone: Boolean, val lbDone: Boolean,
+        /** Identifiant MusicBrainz du titre, s'il a été reconnu par ListenBrainz. */
+        val mbid: String = "",
     )
 
     private val file = File(context.filesDir, "scrobbles.json")
@@ -46,17 +48,37 @@ class Scrobbler(context: Context, private val prefs: Prefs, private val scope: C
     private val lastFmOn get() = prefs.lastFm.value.connected
     private val listenBrainzOn get() = prefs.listenBrainzToken.value.isNotBlank()
 
-    /** Une écoute réelle (comptée dans l'historique) : mise en attente puis envoyée. */
+    /**
+     * Une écoute réelle (comptée dans l'historique) : noms nettoyés (« (Official Video) »,
+     * « Artiste - Titre »…), reconnus par ListenBrainz si un compte y est connecté, puis
+     * mis en attente et envoyés.
+     */
     fun onListen(title: String, artist: String, album: String, durationSec: Long, at: Long = System.currentTimeMillis()) {
         if (!lastFmOn && !listenBrainzOn) return
         if (title.isBlank() || artist.isBlank()) return
         // Last.fm demande l'heure du début de l'écoute (comptée après 30 s)
         val started = (at - minOf(30_000L, durationSec * 500)) / 1000
-        synchronized(queueLock) {
-            queue = (queue + Pending(artist, title, album, started, durationSec, !lastFmOn, !listenBrainzOn)).takeLast(MAX_PENDING)
-            persist()
+        val lfm = !lastFmOn
+        val lb = !listenBrainzOn
+        val (cleanTitle, cleanArtist) = ScrobbleMeta.clean(title, artist)
+        scope.launch(Dispatchers.IO) {
+            val token = prefs.listenBrainzToken.value
+            // Hors ligne ou titre inconnu : on garde les noms nettoyés
+            val match = if (token.isBlank()) null
+                else runCatching { ListenBrainz.lookup(cleanArtist, cleanTitle, token) }.getOrNull()
+            val p = Pending(
+                artist = match?.artist ?: cleanArtist,
+                track = match?.title ?: cleanTitle,
+                album = album.ifBlank { match?.album.orEmpty() },
+                at = started, durationSec = durationSec, lfmDone = lfm, lbDone = lb,
+                mbid = match?.recordingMbid.orEmpty(),
+            )
+            synchronized(queueLock) {
+                queue = (queue + p).takeLast(MAX_PENDING)
+                persist()
+            }
+            flush()
         }
-        flush()
     }
 
     /** Envoie ce qui attend (au démarrage, après une écoute, après une connexion). */
@@ -115,8 +137,10 @@ class Scrobbler(context: Context, private val prefs: Prefs, private val scope: C
                     put(JSONObject().put("listened_at", p.at).put("track_metadata", JSONObject().apply {
                         put("artist_name", p.artist); put("track_name", p.track)
                         if (p.album.isNotBlank()) put("release_name", p.album)
-                        put("additional_info", JSONObject().put("submission_client", "MeloDyx")
-                            .apply { if (p.durationSec > 0) put("duration", p.durationSec) })
+                        put("additional_info", JSONObject().put("submission_client", "MeloDyx").apply {
+                            if (p.durationSec > 0) put("duration", p.durationSec)
+                            if (p.mbid.isNotBlank()) put("recording_mbid", p.mbid)
+                        })
                     }))
                 }
             })
@@ -162,6 +186,7 @@ class Scrobbler(context: Context, private val prefs: Prefs, private val scope: C
             ).execute().use { r -> JSONObject(r.body.string()) }
             if (!o.optBoolean("valid")) error("Jeton refusé par ListenBrainz")
             prefs.setListenBrainzToken(t)
+            o.optString("user_name").takeIf { it.isNotBlank() }?.let(prefs::setListenBrainzUser)
             flush()
             o.optString("user_name")
         }
@@ -197,7 +222,7 @@ class Scrobbler(context: Context, private val prefs: Prefs, private val scope: C
         val arr = JSONArray()
         queue.forEach { p ->
             arr.put(JSONObject().put("a", p.artist).put("t", p.track).put("al", p.album).put("at", p.at).put("d", p.durationSec)
-                .put("lf", p.lfmDone).put("lb", p.lbDone))
+                .put("lf", p.lfmDone).put("lb", p.lbDone).put("m", p.mbid))
         }
         runCatching {
             val tmp = File(file.parentFile, "scrobbles.json.tmp")
@@ -210,7 +235,7 @@ class Scrobbler(context: Context, private val prefs: Prefs, private val scope: C
         val arr = JSONArray(file.readText())
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            Pending(o.optString("a"), o.optString("t"), o.optString("al"), o.optLong("at"), o.optLong("d"), o.optBoolean("lf"), o.optBoolean("lb"))
+            Pending(o.optString("a"), o.optString("t"), o.optString("al"), o.optLong("at"), o.optLong("d"), o.optBoolean("lf"), o.optBoolean("lb"), o.optString("m"))
         }
     }.getOrDefault(emptyList())
 

@@ -391,8 +391,13 @@ fun PillButton(
             Icon(icon, null, tint = if (filled) c.onAccent else c.accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, fontSize = 15.sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.SemiBold,
-            color = if (filled) c.onAccent else c.accent, maxLines = 1)
+        // Bouton étroit (deux par ligne) : un libellé long rapetisse au lieu d'être coupé
+        androidx.compose.foundation.text.BasicText(
+            text, maxLines = 1, softWrap = false,
+            style = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (filled) c.onAccent else c.accent),
+            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 15.sp, stepSize = 0.5.sp),
+        )
     }
 }
 

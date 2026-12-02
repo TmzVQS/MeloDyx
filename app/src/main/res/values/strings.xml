@@ -168,7 +168,7 @@
     <string name="home_new_releases">Nouveautés de tes artistes</string>
     <string name="recap_title">Ton récap</string>
     <string name="recap_card_sub">Tes artistes, titres et albums les plus écoutés</string>
-    <string name="recap_open">Voir mon récap d\'écoute</string>
+    <string name="recap_open">Voir mes statistiques</string>
     <string name="recap_month">Ce mois-ci</string>
     <string name="recap_year">Cette année</string>
     <string name="recap_all">Depuis toujours</string>
@@ -859,4 +859,96 @@
     <string name="cd_shuffle">Lecture aléatoire</string>
     <string name="cd_repeat">Répéter</string>
     <string name="cd_seek">Position de lecture</string>
+
+    <!-- 1.3.0 : statistiques -->
+    <string name="tab_stats">Stats</string>
+    <string name="stats_title">Statistiques</string>
+    <string name="stats_week">7 jours</string>
+    <string name="stats_month">Ce mois</string>
+    <string name="stats_year">Cette année</string>
+    <string name="stats_all">Tout</string>
+    <string name="stats_daily">Temps d\'écoute par jour</string>
+    <string name="stats_day_of_month">Le %1$s</string>
+    <string name="stats_avg_day">par jour d\'écoute (moyenne)</string>
+    <string name="stats_minutes_short">%1$d min</string>
+    <string name="stats_hours_short">%1$d h %2$s</string>
+    <string name="stats_more">+%1$d %% de temps d\'écoute par rapport %2$s</string>
+    <string name="stats_less">−%1$d %% de temps d\'écoute par rapport %2$s</string>
+    <string name="stats_vs_week">aux 7 jours d\'avant</string>
+    <string name="stats_vs_month">au mois dernier à la même date</string>
+    <string name="stats_vs_year">à l\'an dernier à la même date</string>
+    <string name="stats_lb_title">Tes statistiques sur ListenBrainz</string>
+    <string name="stats_lb_sub">Toutes tes écoutes envoyées, sur tous tes appareils</string>
+
+    <!-- 1.3.0 : Pour toi (ListenBrainz) -->
+    <string name="home_for_you">Pour toi · ListenBrainz</string>
+    <string name="lb_kind_weekly_jams">Tes titres préférés, renouvelés chaque semaine</string>
+    <string name="lb_kind_weekly_exploration">Des titres à découvrir, chaque semaine</string>
+    <string name="lb_kind_daily_jams">Ta sélection du jour</string>
+    <string name="lb_kind_other">Faite pour toi</string>
+    <string name="lb_kind_top_discoveries">Tes découvertes de l\'année</string>
+    <string name="lb_kind_top_missed">Des titres de l\'année que tu as manqués</string>
+    <string name="lb_by">ListenBrainz</string>
+    <string name="lb_matching">Recherche des titres sur YouTube Music… %1$d / %2$d</string>
+    <string name="lb_error_title">Playlist indisponible</string>
+    <plurals name="lb_not_found">
+        <item quantity="one">%1$d introuvable</item>
+        <item quantity="many">%1$d introuvables</item>
+        <item quantity="other">%1$d introuvables</item>
+    </plurals>
+    <string name="loading">Chargement…</string>
+
+    <!-- 1.3.0 : concerts -->
+    <string name="channel_concerts">Concerts</string>
+    <string name="home_concerts">Concerts de tes artistes</string>
+    <string name="concerts_title">Concerts</string>
+    <string name="concerts_card_sub">Les dates de tes artistes et ce qui passe près de chez toi</string>
+    <string name="concerts_card_setup">Les dates de tes artistes près de chez toi (à configurer)</string>
+    <string name="concerts_settings">Réglages</string>
+    <string name="concerts_settings_title">Concerts</string>
+    <string name="concerts_setup_title">Concerts de tes artistes</string>
+    <string name="concerts_setup_body">MéloDyx peut lister les concerts des artistes que tu écoutes ou qui sont dans tes playlists, et ceux qui passent près de chez toi. Les dates viennent de Ticketmaster, qui demande une clé gratuite.</string>
+    <string name="concerts_setup_action">Configurer</string>
+    <string name="concerts_key_help">Crée un compte gratuit sur le site développeurs de Ticketmaster : une application est créée tout de suite. Copie sa « Consumer Key » ici.</string>
+    <string name="concerts_key">Clé Ticketmaster (Consumer Key)</string>
+    <string name="concerts_city">Ta ville</string>
+    <string name="concerts_city_none">Aucune ville : seulement les dates dans ton pays</string>
+    <string name="concerts_city_search">Chercher une ville</string>
+    <string name="concerts_city_clear">Retirer la ville</string>
+    <string name="concerts_radius">Distance</string>
+    <string name="concerts_notify">Prévenir des nouvelles dates</string>
+    <string name="concerts_notify_sub">Notification quand un de tes artistes annonce un concert près de chez toi</string>
+    <string name="concerts_privacy">Aucune permission de localisation : seule la ville choisie est envoyée à Ticketmaster, avec les noms de tes artistes.</string>
+    <string name="concerts_around">Autour de %1$s · %2$d km</string>
+    <string name="concerts_no_city">Choisis ta ville pour voir les concerts près de chez toi</string>
+    <string name="concerts_mine">Mes artistes</string>
+    <string name="concerts_nearby">À proximité</string>
+    <string name="concerts_filter_near">Près de chez moi</string>
+    <string name="concerts_filter_country">Dans mon pays</string>
+    <string name="concerts_filter_all">Partout</string>
+    <string name="concerts_need_city_title">Choisis ta ville</string>
+    <string name="concerts_need_city_body">Les concerts à proximité ont besoin d\'une ville (aucune permission de localisation n\'est demandée).</string>
+    <string name="concerts_choose_city">Choisir une ville</string>
+    <string name="concerts_loading">Recherche des concerts de tes artistes… (une vingtaine de secondes la première fois)</string>
+    <string name="concerts_none_mine">Aucune date annoncée pour tes artistes ici pour l\'instant. Essaie « Partout ».</string>
+    <string name="concerts_none_nearby">Aucun concert trouvé dans ce rayon.</string>
+    <string name="concerts_err_key">Ticketmaster refuse la clé : vérifie-la dans Réglages.</string>
+    <string name="concerts_source">Dates : Ticketmaster</string>
+    <string name="concerts_updated">mis à jour %1$s</string>
+    <string name="concerts_refresh">Actualiser</string>
+    <string name="concerts_km">%1$d km</string>
+    <string name="concerts_open_artist">Voir l\'artiste</string>
+    <string name="concerts_status_postponed">Reporté</string>
+    <string name="concerts_status_rescheduled">Nouvelle date</string>
+    <string name="concerts_status_offsale">Plus de billets en vente</string>
+    <string name="concert_notif_one_title">%1$s en concert près de chez toi</string>
+    <plurals name="concert_notif_many_title">
+        <item quantity="one">%1$d nouveau concert de tes artistes</item>
+        <item quantity="many">%1$d nouveaux concerts de tes artistes</item>
+        <item quantity="other">%1$d nouveaux concerts de tes artistes</item>
+    </plurals>
+    <string name="concert_notif_line">%1$s · %2$s · %3$s</string>
+    <string name="set_concerts">Concerts</string>
+    <string name="set_concerts_on">Configurés (Ticketmaster)</string>
+    <string name="set_concerts_footer">Les dates de tes artistes et les concerts près de chez toi, avec une clé Ticketmaster gratuite.</string>
 </resources>

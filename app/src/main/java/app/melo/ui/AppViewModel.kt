@@ -56,6 +56,8 @@ import app.melo.data.LinkSource
 import app.melo.data.M3uExport
 import app.melo.data.AutoBackup
 import app.melo.data.Recap
+import app.melo.data.ListenBrainz
+import app.melo.data.Concert
 import app.melo.data.RecapCalculator
 import app.melo.data.RecapPeriod
 import app.melo.ui.screens.albumsOf
@@ -115,7 +117,14 @@ sealed interface Route {
     data object Duplicates : Route
     /** Libérer de la place. */
     data object Cleanup : Route
+    /** Playlist faite pour toi par ListenBrainz. */
+    data class ForYouPlaylist(val id: String, val title: String) : Route
+    /** Concerts de tes artistes et près de chez toi. */
+    data object Concerts : Route
 }
+
+/** Une playlist ListenBrainz retrouvée sur YouTube Music. */
+data class ForYouContent(val title: String, val tracks: List<Track>, val notFound: Int, val coverUrl: String?)
 
 /** État d'un chargement en ligne. */
 sealed interface Remote<out T> {
@@ -495,16 +504,64 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // Recalcul seulement quand les artistes ou les albums changent (regroupé), et au plus
         // une requête complète toutes les 12 h : rien ne tourne en boucle pendant les téléchargements
         @OptIn(FlowPreview::class)
-        combine(topArtists, libraryArtists, albums) { top, lib, al -> Triple(top, lib, al) }
+        combine(topArtists, libraryArtists, albums, prefs.listenBrainzUser) { top, lib, al, lbUser -> listOf(top, lib, al, lbUser) }
             .debounce(3_000)
-            .onEach { (top, lib, al) ->
-                val artists = (top + lib).distinctBy { PlaylistImport.norm(it) }
-                val owned = al.mapTo(HashSet()) { a -> PlaylistImport.norm(LyricsRepo.mainArtist(a.artist)) + "|" + PlaylistImport.norm(a.name) }
-                app.newReleases.refreshIfNeeded(artists, owned)
+            .onEach {
+                val artists = (topArtists.value + libraryArtists.value).distinctBy { PlaylistImport.norm(it) }
+                val owned = albums.value.mapTo(HashSet()) { a -> PlaylistImport.norm(LyricsRepo.mainArtist(a.artist)) + "|" + PlaylistImport.norm(a.name) }
+                // Nouveautés ListenBrainz seulement si le compte est connecté
+                val token = prefs.listenBrainzToken.value
+                val lbUser = if (token.isBlank()) "" else prefs.listenBrainzUser.value
+                app.newReleases.refreshIfNeeded(artists, owned, lbUser, token)
             }
             .flowOn(Dispatchers.Default)
             .launchIn(viewModelScope)
     }
+
+    // ---- Pour toi (ListenBrainz)
+
+    /** Playlists faites pour toi par ListenBrainz (vide sans compte). */
+    val forYou = app.forYou.items
+    fun refreshForYou(force: Boolean = false) { viewModelScope.launch { app.forYou.refreshIfNeeded(force) } }
+
+    /** Playlists déjà retrouvées sur YouTube Music (identifiant → contenu), le temps que l'appli tourne. */
+    private val forYouCache = java.util.concurrent.ConcurrentHashMap<String, ForYouContent>()
+
+    /** Titres d'une playlist ListenBrainz, cherchés sur YouTube Music ([onProgress] : titres traités, total). */
+    suspend fun forYouContent(route: Route.ForYouPlaylist, onProgress: (Int, Int) -> Unit): Remote<ForYouContent> {
+        forYouCache[route.id]?.let { return Remote.Ready(it) }
+        return try {
+            val token = prefs.listenBrainzToken.value
+            val songs = kotlinx.coroutines.withContext(Dispatchers.IO) { ListenBrainz.playlistTracks(route.id, token) }
+            onProgress(0, songs.size)
+            val matches = PlaylistImport.match(songs.map { SongRef(it.title, it.artist) }) { done -> onProgress(done, songs.size) }
+            val content = ForYouContent(
+                title = route.title,
+                tracks = matches.mapNotNull { it.track }.distinctBy { it.id },
+                notFound = matches.count { it.track == null },
+                coverUrl = songs.firstNotNullOfOrNull { it.coverUrl },
+            )
+            forYouCache[route.id] = content
+            Remote.Ready(content)
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            Remote.Failed(describe(t))
+        }
+    }
+
+    /** Enregistre une playlist ListenBrainz dans la bibliothèque (instantané : elle change chaque semaine). */
+    fun saveForYou(route: Route.ForYouPlaylist, content: ForYouContent, download: Boolean) {
+        // Daté : celle de la semaine suivante aura le même nom
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date())
+        playlistsStore.saveImported("${content.title} · $date", LocalPlaylist.LB_SOURCE_PREFIX + route.id, content.tracks, autoDownload = download)
+        if (download) downloadMissing(content.tracks)
+    }
+
+    // ---- Concerts (Ticketmaster)
+
+    val concerts = app.concerts.state
+    fun refreshConcerts(force: Boolean = false) { viewModelScope.launch { app.refreshConcerts(force) } }
+    fun isConcertNearby(c: Concert) = app.concerts.isRelevant(c)
 
     // ---- Épinglés et dossiers
 

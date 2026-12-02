@@ -3,7 +3,7 @@ package app.melo.data
 import java.util.Calendar
 
 /** Période d'un récap d'écoute. */
-enum class RecapPeriod { MONTH, YEAR, ALL }
+enum class RecapPeriod { WEEK, MONTH, YEAR, ALL }
 
 /** Un élément classé du récap (titre, artiste ou album) avec son nombre d'écoutes. */
 data class RecapItem(
@@ -14,6 +14,8 @@ data class RecapItem(
     val local: LocalTrack? = null,
     /** Pochette en ligne, à défaut. */
     val thumbnailUrl: String? = null,
+    /** Temps d'écoute (minutes). */
+    val minutes: Long = 0L,
 )
 
 /** Récap d'écoute d'une période. */
@@ -50,6 +52,12 @@ data class Recap(
     val estimated: Boolean,
     /** Début du journal daté (null s'il est vide). */
     val datedSince: Long?,
+    /** Minutes d'écoute par jour (7 jours, ou chaque jour du mois jusqu'à aujourd'hui ; vide sinon). */
+    val dailyMinutes: List<Int> = emptyList(),
+    /** Libellés de [dailyMinutes] (« lun. », « 12 »…). */
+    val dailyLabels: List<String> = emptyList(),
+    /** Minutes d'écoute de la période précédente de même longueur (null : pas de comparaison possible). */
+    val previousMinutes: Long? = null,
 )
 
 /**
@@ -73,8 +81,24 @@ object RecapCalculator {
         val c = Calendar.getInstance().apply {
             timeInMillis = now
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            set(Calendar.DAY_OF_MONTH, 1)
-            if (period == RecapPeriod.YEAR) set(Calendar.MONTH, Calendar.JANUARY)
+            // 7 jours glissants (aujourd'hui compris) : jamais vide un lundi matin
+            if (period == RecapPeriod.WEEK) add(Calendar.DAY_OF_MONTH, -6)
+            else {
+                set(Calendar.DAY_OF_MONTH, 1)
+                if (period == RecapPeriod.YEAR) set(Calendar.MONTH, Calendar.JANUARY)
+            }
+        }
+        return c.timeInMillis
+    }
+
+    /** Début de la période précédente de même nature (7 jours, mois, année d'avant). */
+    private fun previousStartOf(period: RecapPeriod, from: Long): Long? {
+        val c = Calendar.getInstance().apply { timeInMillis = from }
+        when (period) {
+            RecapPeriod.WEEK -> c.add(Calendar.DAY_OF_MONTH, -7)
+            RecapPeriod.MONTH -> c.add(Calendar.MONTH, -1)
+            RecapPeriod.YEAR -> c.add(Calendar.YEAR, -1)
+            RecapPeriod.ALL -> return null
         }
         return c.timeInMillis
     }
@@ -139,18 +163,23 @@ object RecapCalculator {
         var seconds = 0L
         var localListens = 0
         val trackCounts = LinkedHashMap<String, Pair<Event, Int>>()
+        val trackSeconds = HashMap<String, Long>()
         val artists = HashMap<String, Pair<String, Int>>()
+        val artistSeconds = HashMap<String, Long>()
         val albums = HashMap<String, Triple<String, LocalTrack, Int>>()
         val decades = HashMap<Int, Int>()
         inPeriod.forEach { e ->
             val local = localOf(e)
-            seconds += seconds(e, local)
+            val s = seconds(e, local)
+            seconds += s
             if (local != null) localListens++
             trackCounts[e.id] = e to ((trackCounts[e.id]?.second ?: 0) + 1)
+            trackSeconds[e.id] = (trackSeconds[e.id] ?: 0L) + s
             val artist = LyricsRepo.mainArtist(local?.artist ?: e.artist)
             if (artist.isNotBlank()) {
                 val k = PlaylistImport.norm(artist)
                 artists[k] = (artists[k]?.first ?: artist) to ((artists[k]?.second ?: 0) + 1)
+                artistSeconds[k] = (artistSeconds[k] ?: 0L) + s
             }
             if (local != null && local.album.isNotBlank()) {
                 val k = local.album.lowercase()
@@ -204,6 +233,33 @@ object RecapCalculator {
             val cur = firstByArtist[k]
             if (cur == null || e.at < cur.second) firstByArtist[k] = a to e.at
         }
+        // Minutes par jour (7 jours, ou le mois en cours jour par jour), dates exactes seulement
+        val dailyStarts: List<Long> = when (period) {
+            RecapPeriod.WEEK -> (0 until 7).map { i -> Calendar.getInstance().apply { timeInMillis = from; add(Calendar.DAY_OF_MONTH, i) }.timeInMillis }
+            RecapPeriod.MONTH -> {
+                val today = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.DAY_OF_MONTH)
+                (0 until today).map { i -> Calendar.getInstance().apply { timeInMillis = from; add(Calendar.DAY_OF_MONTH, i) }.timeInMillis }
+            }
+            else -> emptyList()
+        }
+        val dailySeconds = LongArray(dailyStarts.size)
+        if (dailyStarts.isNotEmpty()) inPeriod.filter { it.exact }.forEach { e ->
+            val i = dailyStarts.indexOfLast { it <= e.at }
+            if (i >= 0) dailySeconds[i] += seconds(e, localOf(e))
+        }
+        val dayFormat = java.text.SimpleDateFormat(if (period == RecapPeriod.WEEK) "EEE" else "d", java.util.Locale.getDefault())
+        val dailyLabels = dailyStarts.map { dayFormat.format(java.util.Date(it)).trimEnd('.') }
+
+        // Même période juste avant (pour « +20 % par rapport au mois dernier »)
+        val previousMinutes = previousStartOf(period, from)?.let { prevFrom ->
+            // Avant le début de l'historique, la comparaison n'a pas de sens
+            val oldest = events.minOfOrNull { it.at } ?: return@let null
+            if (oldest >= from) return@let null
+            // Même avancement : du début de la période précédente jusqu'au même jour/heure qu'aujourd'hui
+            val prevTo = prevFrom + (now - from)
+            events.filter { it.at >= prevFrom && it.at < minOf(prevTo, from) }.sumOf { seconds(it, localOf(it)) } / 60
+        }
+
         val newArtists = if (period == RecapPeriod.ALL) emptyList()
         else firstByArtist.filter { (k, v) -> v.second >= from && k in artists }
             .entries.sortedByDescending { artists[it.key]?.second ?: 0 }.map { it.value.first }
@@ -215,10 +271,12 @@ object RecapCalculator {
             activeDays = dayCounts.size,
             uniqueTracks = trackCounts.size,
             uniqueArtists = artists.size,
-            topArtists = artists.values.sortedByDescending { it.second }.take(10).map { (name, n) -> RecapItem(name, "", n) },
+            topArtists = artists.entries.sortedByDescending { it.value.second }.take(10).map { (k, v) ->
+                RecapItem(v.first, "", v.second, minutes = (artistSeconds[k] ?: 0L) / 60)
+            },
             topTracks = trackCounts.values.sortedByDescending { it.second }.take(20).map { (e, n) ->
                 val local = localOf(e)
-                RecapItem(local?.title ?: e.title, local?.artist ?: e.artist, n, local, e.thumb)
+                RecapItem(local?.title ?: e.title, local?.artist ?: e.artist, n, local, e.thumb, minutes = (trackSeconds[e.id] ?: 0L) / 60)
             },
             topAlbums = albums.values.sortedByDescending { it.third }.take(10).map { (name, t, n) -> RecapItem(name, t.artist, n, t) },
             hours = hours.toList(),
@@ -232,6 +290,9 @@ object RecapCalculator {
             localPercent = if (inPeriod.isEmpty()) 0 else localListens * 100 / inPeriod.size,
             estimated = estimatedAny,
             datedSince = clean.minOfOrNull { it.at },
+            dailyMinutes = dailySeconds.map { (it / 60).toInt() },
+            dailyLabels = dailyLabels,
+            previousMinutes = previousMinutes,
         )
     }
 

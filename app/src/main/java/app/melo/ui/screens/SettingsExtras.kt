@@ -72,6 +72,27 @@ internal fun ScrobbleGroup(vm: AppViewModel) {
     }
 }
 
+/** Concerts (Ticketmaster) : clé, ville, rayon, notifications. */
+@Composable
+internal fun ConcertsGroup(vm: AppViewModel) {
+    val c = Melo.colors
+    val key by vm.prefs.ticketmasterKey.collectAsStateWithLifecycle()
+    val place by vm.prefs.concertPlace.collectAsStateWithLifecycle()
+    val radius by vm.prefs.concertRadiusKm.collectAsStateWithLifecycle()
+    var dialog by remember { mutableStateOf(false) }
+    if (dialog) ConcertSetupDialog(vm) { dialog = false }
+    Group(stringResource(R.string.set_concerts), stringResource(R.string.set_concerts_footer)) {
+        if (key.isNotBlank()) {
+            Action(if (place.isSet) stringResource(R.string.concerts_around, place.name, radius) else stringResource(R.string.set_concerts_on),
+                null, last = false) {}
+            Action(stringResource(R.string.concerts_settings), c.accent, last = false) { dialog = true }
+            Action(stringResource(R.string.concerts_title), c.accent, last = true) { vm.open(app.melo.ui.Route.Concerts) }
+        } else {
+            Action(stringResource(R.string.concerts_setup_action), c.accent, last = true) { dialog = true }
+        }
+    }
+}
+
 @Composable
 private fun LastFmDialog(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()

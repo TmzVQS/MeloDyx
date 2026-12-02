@@ -155,7 +155,51 @@ class Prefs(context: Context) {
 
     private val _listenBrainzToken = MutableStateFlow(sp.getString(KEY_LB_TOKEN, "") ?: "")
     val listenBrainzToken: StateFlow<String> = _listenBrainzToken.asStateFlow()
-    fun setListenBrainzToken(t: String) { sp.edit { putString(KEY_LB_TOKEN, t.trim()) }; _listenBrainzToken.value = t.trim() }
+    fun setListenBrainzToken(t: String) {
+        sp.edit { putString(KEY_LB_TOKEN, t.trim()); remove(KEY_LB_USER) }
+        _listenBrainzToken.value = t.trim()
+        _listenBrainzUser.value = ""
+    }
+
+    /** Nom du compte ListenBrainz du jeton (retrouvé à la connexion ou au premier besoin). */
+    private val _listenBrainzUser = MutableStateFlow(sp.getString(KEY_LB_USER, "") ?: "")
+    val listenBrainzUser: StateFlow<String> = _listenBrainzUser.asStateFlow()
+    fun setListenBrainzUser(u: String) { sp.edit { putString(KEY_LB_USER, u.trim()) }; _listenBrainzUser.value = u.trim() }
+
+    // ---- Concerts (Ticketmaster) : la clé n'est jamais incluse dans les sauvegardes
+
+    private val _ticketmasterKey = MutableStateFlow(sp.getString(KEY_TM_KEY, "") ?: "")
+    val ticketmasterKey: StateFlow<String> = _ticketmasterKey.asStateFlow()
+    fun setTicketmasterKey(k: String) { sp.edit { putString(KEY_TM_KEY, k.trim()) }; _ticketmasterKey.value = k.trim() }
+
+    /** Ville choisie pour « près de chez toi » (aucune permission de localisation). */
+    data class ConcertPlace(val name: String, val lat: Double, val lon: Double, val country: String) {
+        val isSet get() = name.isNotBlank()
+    }
+    private val _concertPlace = MutableStateFlow(ConcertPlace(
+        sp.getString(KEY_CITY_NAME, "") ?: "",
+        sp.getString(KEY_CITY_LAT, null)?.toDoubleOrNull() ?: 0.0,
+        sp.getString(KEY_CITY_LON, null)?.toDoubleOrNull() ?: 0.0,
+        sp.getString(KEY_CITY_COUNTRY, "") ?: "",
+    ))
+    val concertPlace: StateFlow<ConcertPlace> = _concertPlace.asStateFlow()
+    fun setConcertPlace(p: ConcertPlace) {
+        sp.edit {
+            putString(KEY_CITY_NAME, p.name); putString(KEY_CITY_LAT, p.lat.toString())
+            putString(KEY_CITY_LON, p.lon.toString()); putString(KEY_CITY_COUNTRY, p.country)
+        }
+        _concertPlace.value = p
+    }
+
+    /** Rayon de recherche autour de la ville, en km. */
+    private val _concertRadius = MutableStateFlow(sp.getInt(KEY_CITY_RADIUS, 50).coerceIn(10, 500))
+    val concertRadiusKm: StateFlow<Int> = _concertRadius.asStateFlow()
+    fun setConcertRadiusKm(km: Int) { val v = km.coerceIn(10, 500); sp.edit { putInt(KEY_CITY_RADIUS, v) }; _concertRadius.value = v }
+
+    /** Notification quand un artiste écouté annonce une date. */
+    private val _concertNotify = MutableStateFlow(sp.getBoolean(KEY_CONCERT_NOTIFY, true))
+    val concertNotify: StateFlow<Boolean> = _concertNotify.asStateFlow()
+    fun setConcertNotify(on: Boolean) { sp.edit { putBoolean(KEY_CONCERT_NOTIFY, on) }; _concertNotify.value = on }
 
     /** Session Last.fm : clé d'API, secret et clé de session (le mot de passe n'est jamais gardé). */
     data class LastFm(val apiKey: String, val secret: String, val session: String, val user: String) {
@@ -210,6 +254,10 @@ class Prefs(context: Context) {
         put("autoplay", _autoplay.value); put("lyrics", _lyrics.value); put("normalize", _normalize.value)
         put("autoEngine", _autoUpdate.value); put("autoApp", _autoCheckApp.value)
         put("pins", org.json.JSONArray(_pins.value))
+        _concertPlace.value.let { p ->
+            if (p.isSet) put("concertPlace", org.json.JSONObject().put("name", p.name).put("lat", p.lat).put("lon", p.lon).put("country", p.country))
+        }
+        put("concertRadius", _concertRadius.value); put("concertNotify", _concertNotify.value)
     }
 
     fun importJson(o: org.json.JSONObject) {
@@ -234,6 +282,13 @@ class Prefs(context: Context) {
         if (o.has("autoEngine")) setAutoUpdateEngine(o.optBoolean("autoEngine"))
         if (o.has("autoApp")) setAutoCheckAppUpdates(o.optBoolean("autoApp"))
         o.optJSONArray("pins")?.let { a -> setPins((0 until a.length()).map { a.getString(it) }) }
+        o.optJSONObject("concertPlace")?.let { p ->
+            val name = p.optString("name")
+            val lat = p.optDouble("lat"); val lon = p.optDouble("lon")
+            if (name.isNotBlank() && !lat.isNaN() && !lon.isNaN()) setConcertPlace(ConcertPlace(name, lat, lon, p.optString("country")))
+        }
+        if (o.has("concertRadius")) setConcertRadiusKm(o.optInt("concertRadius", 50))
+        if (o.has("concertNotify")) setConcertNotify(o.optBoolean("concertNotify", true))
     }
 
     private val _lyrics = MutableStateFlow(sp.getBoolean(KEY_LYRICS, true))
@@ -292,5 +347,13 @@ class Prefs(context: Context) {
         const val KEY_LFM_SECRET = "lastfm_secret"
         const val KEY_LFM_SESSION = "lastfm_session"
         const val KEY_LFM_USER = "lastfm_user"
+        const val KEY_LB_USER = "listenbrainz_user"
+        const val KEY_TM_KEY = "ticketmaster_key"
+        const val KEY_CITY_NAME = "concert_city"
+        const val KEY_CITY_LAT = "concert_lat"
+        const val KEY_CITY_LON = "concert_lon"
+        const val KEY_CITY_COUNTRY = "concert_country"
+        const val KEY_CITY_RADIUS = "concert_radius_km"
+        const val KEY_CONCERT_NOTIFY = "concert_notify"
     }
 }

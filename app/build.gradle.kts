@@ -123,4 +123,6 @@ dependencies {
     implementation(libs.rxandroid)
     implementation(libs.coroutines.android)
     implementation(libs.reorderable)
+    // Vérification des concerts en arrière-plan
+    implementation(libs.work.runtime)
 }
