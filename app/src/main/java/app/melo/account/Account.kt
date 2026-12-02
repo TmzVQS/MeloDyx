@@ -30,8 +30,8 @@ data class AccountPlaylist(
  *
  * - Les cookies de session restent dans le stockage privé de l'appli
  *   (format Netscape, lu par yt-dlp) ; rien n'est envoyé ailleurs.
- * - Ils ne servent qu'à lister les playlists du compte et leur contenu.
- *   La recherche, l'écoute et les téléchargements restent anonymes.
+ * - Ils servent à lister les playlists du compte et à télécharger avec le compte
+ *   (YouTube demande beaucoup moins de vérifications « robot »). La recherche et l'écoute restent anonymes.
  * - « Se déconnecter » efface tout.
  */
 class Account(private val context: Context) {
@@ -41,15 +41,21 @@ class Account(private val context: Context) {
     private val _loggedIn = MutableStateFlow(cookieFile.exists())
     val loggedIn: StateFlow<Boolean> = _loggedIn.asStateFlow()
 
-    /** Appelé par l'écran de connexion. Vrai si une session YouTube est présente. */
-    fun captureSession(): Boolean {
-        val raw = CookieManager.getInstance().getCookie(Endpoints.YOUTUBE_ORIGIN) ?: return false
-        val cookies = raw.split(";").mapNotNull {
+    /** Cookies pris après une vérification « robot » faite sans compte. */
+    private val verifyFile = File(context.filesDir, "account/verify_cookies.txt")
+
+    /** Cookies à donner à yt-dlp pour télécharger : ceux du compte, sinon ceux d'une vérification. */
+    fun downloadCookies(): File? = cookieFile.takeIf { it.exists() } ?: verifyFile.takeIf { it.exists() }
+
+    private fun webCookies(): List<Pair<String, String>> {
+        val raw = CookieManager.getInstance().getCookie(Endpoints.YOUTUBE_ORIGIN) ?: return emptyList()
+        return raw.split(";").mapNotNull {
             val i = it.indexOf('=')
             if (i <= 0) null else it.substring(0, i).trim() to it.substring(i + 1).trim()
         }
-        if (cookies.none { (k, _) -> k in SESSION_COOKIES }) return false
+    }
 
+    private fun writeNetscape(file: File, cookies: List<Pair<String, String>>) {
         val expiry = System.currentTimeMillis() / 1000 + 365L * 24 * 3600
         val text = buildString {
             append("# Netscape HTTP Cookie File\n")
@@ -57,14 +63,41 @@ class Account(private val context: Context) {
                 append("${Endpoints.COOKIE_DOMAIN}\tTRUE\t/\tTRUE\t$expiry\t$k\t$v\n")
             }
         }
-        cookieFile.parentFile?.mkdirs()
-        cookieFile.writeText(text)
+        file.parentFile?.mkdirs()
+        file.writeText(text)
+    }
+
+    /** Appelé par l'écran de connexion. Vrai si une session YouTube est présente. */
+    fun captureSession(): Boolean {
+        val cookies = webCookies()
+        if (cookies.none { (k, _) -> k in SESSION_COOKIES }) return false
+        writeNetscape(cookieFile, cookies)
+        verifyFile.delete()
         _loggedIn.value = true
         return true
     }
 
+    /**
+     * Après la page de vérification : si l'utilisateur s'y est connecté, c'est une vraie session ;
+     * sinon on garde les cookies de la page (preuve de vérification) pour les téléchargements.
+     */
+    fun captureVerification() {
+        if (captureSession()) return
+        val cookies = webCookies()
+        if (cookies.isNotEmpty()) writeNetscape(verifyFile, cookies)
+        // Sans compte, rien ne reste dans la WebView : seule la copie pour yt-dlp existe, le temps de finir la file
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+    }
+
+    /** File terminée (ou vidée) : on efface les cookies de vérification. Le compte, lui, reste connecté. */
+    fun clearVerification() {
+        verifyFile.delete()
+    }
+
     fun logout() {
         cookieFile.delete()
+        verifyFile.delete()
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         _loggedIn.value = false

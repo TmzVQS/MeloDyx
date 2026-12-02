@@ -143,7 +143,7 @@ ne sont jamais proposés au remplacement par un format compressé.
 - L'appli se présente comme un navigateur ordinaire et n'envoie aucun identifiant.
 - **Pas de pub** : comme NewPipe, MéloDyx n'ouvre jamais le lecteur de YouTube. Il lit les données
   brutes et ne garde que le flux audio ; les pubs ne sont jamais chargées.
-- **Compte YouTube facultatif**, seulement pour retrouver tes playlists. La session reste sur le téléphone.
+- **Compte YouTube facultatif**, pour retrouver tes playlists et télécharger avec ton compte (YouTube demande alors beaucoup moins de vérifications « robot »). La session reste sur le téléphone. Sans compte, une vérification « robot » faite dans l'appli ne sert qu'à finir la file en cours, puis ses cookies sont effacés.
 - **Apple Music** : seuls les *noms* des playlists et des titres sont lus ; aucun contenu protégé n'est touché.
   Avec « Choisir mes playlists », l'identifiant et le mot de passe sont tapés sur la page d'Apple
   (MéloDyx ne les voit pas) et la session est entièrement effacée à la fin.

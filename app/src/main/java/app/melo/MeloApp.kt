@@ -82,6 +82,8 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         library = LibraryRepo(this, scope, edits)
         downloads = Downloads(this, prefs, library, scope)
         account = Account(this)
+        // Vie privée : les cookies d'une vérification faite sans compte ne servent qu'à finir la file en cours
+        scope.launch { downloads.activeCount.collect { if (it == 0) account.clearVerification() } }
         player = PlayerConnection(this)
         updater = Updater(this)
         playlists = LocalPlaylists(this, getString(R.string.favorites))

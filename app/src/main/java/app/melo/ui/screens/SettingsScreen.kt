@@ -18,7 +18,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,8 +57,12 @@ import app.melo.update.Updater
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLogin: () -> Unit) {
-    BackHandler(onBack = onBack)
     val c = Melo.colors
+    // Sous-menu ouvert (null = liste des catégories). Gardé si on ouvre une page (récap, doublons…) puis revient.
+    var page by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(lastSettingsPage) }
+    fun go(p: SettingsPage?) { page = p; lastSettingsPage = p }
+    val leave = { if (page != null) go(null) else { lastSettingsPage = null; onBack() } }
+    BackHandler(onBack = leave)
     val format by vm.prefs.format.collectAsStateWithLifecycle()
     val theme by vm.prefs.theme.collectAsStateWithLifecycle()
     val autoUpdate by vm.prefs.autoUpdateEngine.collectAsStateWithLifecycle()
@@ -94,16 +106,31 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) pendingRestore = uri }
 
+    // Une liste par sous-menu : chacun repart du haut
+    androidx.compose.runtime.key(page) {
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
         item {
             Row(Modifier.statusBarsPadding().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
+                IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
             }
-            Text(stringResource(R.string.settings), style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+            Text(page?.let { stringResource(it.title) } ?: stringResource(R.string.settings),
+                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
                 color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
         }
 
-        if (vm.updater.enabled) item {
+        if (page == null) item {
+            val available = update as? Updater.State.Available
+            Column(Modifier.padding(top = 24.dp).padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface)) {
+                SettingsPage.entries.forEachIndexed { i, p ->
+                    val sub = if (p == SettingsPage.ABOUT && available != null)
+                        stringResource(R.string.update_install, available.release.version) else stringResource(p.subtitle)
+                    CategoryRow(p.icon, stringResource(p.title), sub, highlight = p == SettingsPage.ABOUT && available != null,
+                        last = i == SettingsPage.entries.lastIndex) { go(p) }
+                }
+            }
+        }
+
+        if (vm.updater.enabled && page == SettingsPage.ABOUT) item {
             val footer = when (val u = update) {
                 Updater.State.UpToDate -> stringResource(R.string.update_up_to_date)
                 is Updater.State.Error -> stringResource(R.string.update_error, u.message)
@@ -134,7 +161,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.DOWNLOADS) item {
             Group(stringResource(R.string.set_format), stringResource(R.string.set_format_footer)) {
                 AudioFormat.entries.forEachIndexed { i, f ->
                     val (title, sub) = when (f) {
@@ -198,7 +225,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.LIBRARY) item {
             Group(stringResource(R.string.set_storage), stringResource(R.string.storage_footer)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.storage_used), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -219,7 +246,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.PLAYBACK) item {
             Group(stringResource(R.string.set_playback), stringResource(R.string.playback_footer)) {
                 Text(stringResource(R.string.crossfade), color = c.text, fontSize = 17.sp,
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp))
@@ -275,7 +302,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.LIBRARY) item {
             Group(stringResource(R.string.set_history), stringResource(R.string.history_footer)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(res.getQuantityString(R.plurals.history_summary, history.size, history.size), color = c.text, fontSize = 17.sp,
@@ -289,7 +316,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.LIBRARY) item {
             val startTab by vm.prefs.libraryStartTab.collectAsStateWithLifecycle()
             Group(stringResource(R.string.set_library_start), null) {
                 val options = listOf("SONGS" to R.string.lib_songs_short, "ALBUMS" to R.string.lib_albums_short,
@@ -300,18 +327,18 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.LIBRARY) item {
             Group(stringResource(R.string.set_tidy), stringResource(R.string.tidy_footer)) {
                 Action(stringResource(R.string.dupes_title), c.accent, last = false) { vm.open(app.melo.ui.Route.Duplicates) }
                 Action(stringResource(R.string.cleanup_title), c.accent, last = true) { vm.open(app.melo.ui.Route.Cleanup) }
             }
         }
 
-        item { EqualizerGroup(vm) }
+        if (page == SettingsPage.PLAYBACK) item { EqualizerGroup(vm) }
 
-        item { ScrobbleGroup(vm) }
+        if (page == SettingsPage.ACCOUNT) item { ScrobbleGroup(vm) }
 
-        item {
+        if (page == SettingsPage.BACKUP) item {
             Group(stringResource(R.string.set_backup), stringResource(R.string.backup_footer)) {
                 Action(stringResource(R.string.backup_export), c.accent, last = false) {
                     val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
@@ -331,11 +358,11 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.PLAYBACK) item {
             Group(stringResource(R.string.set_car), stringResource(R.string.car_footer)) {}
         }
 
-        item {
+        if (page == SettingsPage.PLAYBACK) item {
             Group(stringResource(R.string.set_lyrics), stringResource(R.string.lyrics_footer)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.lyrics_toggle), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -345,7 +372,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.APPEARANCE) item {
             Group(stringResource(R.string.set_theme), null) {
                 ThemeMode.entries.forEachIndexed { i, t ->
                     val label = when (t) {
@@ -363,7 +390,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.ACCOUNT) item {
             Group(stringResource(R.string.set_account), stringResource(R.string.set_account_footer)) {
                 if (loggedIn) {
                     Action(stringResource(R.string.account_connected), null, last = false) {}
@@ -374,7 +401,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.DOWNLOADS) item {
             val version = (engine as? Engine.State.Ready)?.version ?: "—"
             Group(stringResource(R.string.set_engine), engineMsg ?: stringResource(R.string.set_engine_footer)) {
                 Row(Modifier.fillMaxWidth().clickable(enabled = !updating, onClick = vm::updateEngine).padding(horizontal = 16.dp).height(50.dp),
@@ -396,7 +423,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             }
         }
 
-        item {
+        if (page == SettingsPage.ABOUT) item {
             Group(stringResource(R.string.set_about), null) {
                 Column(Modifier.padding(16.dp)) {
                     Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), color = c.text, fontSize = 15.sp)
@@ -407,6 +434,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                 }
             }
         }
+    }
     }
 
     if (confirmRematch) {
@@ -493,4 +521,37 @@ internal fun Action(title: String, color: androidx.compose.ui.graphics.Color?, l
         Text(title, color = color ?: c.textSecondary, fontSize = 17.sp)
     }
     if (!last) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+}
+
+/** Sous-menus des réglages. */
+internal enum class SettingsPage(val title: Int, val subtitle: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    DOWNLOADS(R.string.set_cat_downloads, R.string.set_cat_downloads_sub, Icons.Rounded.Download),
+    PLAYBACK(R.string.set_cat_playback, R.string.set_cat_playback_sub, Icons.Rounded.PlayCircle),
+    LIBRARY(R.string.set_cat_library, R.string.set_cat_library_sub, Icons.Rounded.LibraryMusic),
+    ACCOUNT(R.string.set_cat_account, R.string.set_cat_account_sub, Icons.Rounded.AccountCircle),
+    BACKUP(R.string.set_cat_backup, R.string.set_cat_backup_sub, Icons.Rounded.Backup),
+    APPEARANCE(R.string.set_cat_appearance, R.string.set_cat_appearance_sub, Icons.Rounded.Palette),
+    ABOUT(R.string.set_cat_about, R.string.set_cat_about_sub, Icons.Rounded.Info),
+}
+
+/** Dernier sous-menu ouvert (le temps que l'appli tourne). */
+private var lastSettingsPage: SettingsPage? = null
+
+@Composable
+private fun CategoryRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
+    highlight: Boolean, last: Boolean, onClick: () -> Unit,
+) {
+    val c = Melo.colors
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = c.accent, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = c.text, fontSize = 17.sp)
+            Text(subtitle, color = if (highlight) c.accent else c.textSecondary, fontSize = 13.sp, maxLines = 2)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
+    }
+    if (!last) HorizontalDivider(Modifier.padding(start = 56.dp), thickness = 0.5.dp, color = c.separator)
 }

@@ -81,6 +81,14 @@ class Downloads(
     private val _youtubeBlockedUntil = MutableStateFlow(prefs.botBlockUntil.takeIf { it > System.currentTimeMillis() } ?: 0L)
     val youtubeBlockedUntil: StateFlow<Long> = _youtubeBlockedUntil.asStateFlow()
     private var botTimer: kotlinx.coroutines.Job? = null
+
+    /** Réponse exacte de YouTube lors du dernier blocage, et la vidéo concernée (pour la vérification). */
+    private val stateSp = context.getSharedPreferences("melo_dl_state", Context.MODE_PRIVATE)
+    private val _youtubeReason = MutableStateFlow(stateSp.getString(KEY_YT_REASON, null))
+    val youtubeReason: StateFlow<String?> = _youtubeReason.asStateFlow()
+    private val _youtubeBlockedUrl = MutableStateFlow(stateSp.getString(KEY_YT_URL, null))
+    /** Page à ouvrir pour passer la vérification (la vidéo refusée). */
+    val youtubeBlockedUrl: StateFlow<String?> = _youtubeBlockedUrl.asStateFlow()
     private val _blocked = MutableStateFlow(blockedNow())
     val blocked: StateFlow<Blocked?> = _blocked.asStateFlow()
 
@@ -104,7 +112,12 @@ class Downloads(
 
     /** Premier titre refusé par YouTube : toute la file attend (les titres restent en attente, pas en échec). */
     @Synchronized
-    private fun onYoutubeBlocked() {
+    private fun onYoutubeBlocked(t: Throwable, track: Track) {
+        val reason = errorDetail(t)
+        android.util.Log.w(TAG, "YouTube bloque « ${track.title} » : $reason")
+        _youtubeReason.value = reason
+        _youtubeBlockedUrl.value = track.url
+        stateSp.edit { putString(KEY_YT_REASON, reason); putString(KEY_YT_URL, track.url) }
         val now = System.currentTimeMillis()
         if (_youtubeBlockedUntil.value > now) return // déjà en attente (autres titres refusés en même temps)
         val level = prefs.botBackoffLevel
@@ -435,6 +448,13 @@ class Downloads(
                 )
                 addOption("--no-mtime")
                 addOption("-o", File(work, "audio.%(ext)s").absolutePath)
+                // Compte connecté (ou vérification faite) : YouTube demande bien moins souvent de prouver
+                // qu'on n'est pas un robot. Copie par titre : yt-dlp réécrit le fichier, et plusieurs
+                // téléchargements tournent en même temps.
+                app.melo.MeloApp.instance.account.downloadCookies()?.let { src ->
+                    val copy = File(work, "cookies.txt")
+                    runCatching { src.copyTo(copy, overwrite = true) }.onSuccess { addOption("--cookies", copy.absolutePath) }
+                }
             }
 
             withContext(Dispatchers.IO) {
@@ -511,10 +531,11 @@ class Downloads(
             else setStatus(track.id, Status.CANCELED)
         } catch (t: Throwable) {
             requeue.remove(track.id)
+            android.util.Log.w(TAG, "Échec « ${track.title} » (${track.url}) : ${t.message}")
             if (isYoutubeBotCheck(t)) {
                 // Vérification « robot » : pas un échec du titre ; toute la file attend avant de réessayer
                 update(track.id) { it.copy(status = Status.QUEUED, progress = 0f, error = null) }
-                onYoutubeBlocked()
+                onYoutubeBlocked(t, track)
                 return
             }
             // Coupé par la perte du Wi-Fi (option « Seulement en Wi-Fi ») ou par la pause : pas un échec, il attendra
@@ -533,7 +554,23 @@ class Downloads(
         }
     }
 
+    /** La ligne d'erreur exacte de yt-dlp (ou la dernière ligne utile), pour savoir vraiment ce qui s'est passé. */
+    private fun errorDetail(t: Throwable): String {
+        val raw = t.message.orEmpty()
+        return raw.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("ERROR") }
+            ?.removePrefix("ERROR:")?.trim()?.take(300)
+            ?: raw.lineSequence().map { it.trim() }.lastOrNull { it.isNotBlank() }?.take(300)
+            ?: t.javaClass.simpleName
+    }
+
+    /** Explication simple, suivie de la réponse exacte quand elle apporte quelque chose. */
     private fun friendlyError(t: Throwable): String {
+        val simple = simpleError(t)
+        val detail = errorDetail(t)
+        return if (simple.contains(detail)) simple else "$simple\n($detail)"
+    }
+
+    private fun simpleError(t: Throwable): String {
         val raw = t.message.orEmpty()
         return when {
             raw.contains("Sign in to confirm", true) || raw.contains("not a bot", true) ->
@@ -548,10 +585,10 @@ class Downloads(
                 context.getString(R.string.err_unavailable)
             raw.contains("age", true) && raw.contains("confirm", true) -> context.getString(R.string.err_age)
             raw.contains("No space left", true) || raw.contains("ENOSPC", true) -> context.getString(R.string.err_no_space)
-            else -> raw.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("ERROR") }
-                ?.removePrefix("ERROR:")?.trim()?.take(200)
-                ?: raw.lineSequence().lastOrNull { it.isNotBlank() }?.take(200)
-                ?: context.getString(R.string.err_unknown)
+            raw.contains("HTTP Error 5", true) -> context.getString(R.string.err_server)
+            raw.contains("HTTP Error 403", true) -> context.getString(R.string.err_forbidden)
+            raw.contains("HTTP Error 429", true) -> context.getString(R.string.err_too_many)
+            else -> errorDetail(t).takeIf { it.isNotBlank() } ?: context.getString(R.string.err_unknown)
         }
     }
 
@@ -570,6 +607,9 @@ class Downloads(
 
     private companion object {
         const val PROGRESS_INTERVAL_MS = 500L
+        const val TAG = "MeloDyx"
+        const val KEY_YT_REASON = "yt_reason"
+        const val KEY_YT_URL = "yt_url"
         val CONVERT_MARKERS = listOf("[ExtractAudio]", "[Metadata]", "[EmbedThumbnail]", "[ThumbnailsConvertor]")
     }
 }

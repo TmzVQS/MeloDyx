@@ -31,7 +31,8 @@ if [[ -z "${JAVA_HOME:-}" && -d /opt/homebrew/opt/openjdk@21 ]]; then
   export PATH="$JAVA_HOME/bin:$PATH"
 fi
 
-sed -i '' -E "s/^meloVersion=.*/meloVersion=$VERSION/" gradle.properties
+# Portable macOS / Linux (sed -i diffère entre BSD et GNU)
+sed -E "s/^meloVersion=.*/meloVersion=$VERSION/" gradle.properties > gradle.properties.tmp && mv gradle.properties.tmp gradle.properties
 
 ./gradlew --quiet clean :app:assembleRelease
 

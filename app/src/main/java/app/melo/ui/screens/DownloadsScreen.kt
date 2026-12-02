@@ -64,6 +64,19 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
     }
     var section by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(DlSection.RUNNING) }
     val ytUntil by vm.downloads.youtubeBlockedUntil.collectAsStateWithLifecycle()
+    val ytReason by vm.downloads.youtubeReason.collectAsStateWithLifecycle()
+    val ytUrl by vm.downloads.youtubeBlockedUrl.collectAsStateWithLifecycle()
+    val loggedIn by app.melo.MeloApp.instance.account.loggedIn.collectAsStateWithLifecycle()
+    // Erreur affichée en entier (la ligne du titre est trop courte pour la lire)
+    var errorDetail by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<String, String>?>(null) }
+    errorDetail?.let { (title, text) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { errorDetail = null },
+            title = { Text(title) },
+            text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } },
+            confirmButton = { TextButton(onClick = { errorDetail = null }) { Text(stringResource(R.string.ok), color = c.accent) } },
+        )
+    }
     // Terminés ou annulés : ce que « Effacer » retire sans risque
     val finished = list.count { it.status == Status.DONE || it.status == Status.CANCELED }
     var askClear by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -175,9 +188,26 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ytUntil))
-                    Text(stringResource(R.string.dl_youtube_wait, time), color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = vm.downloads::retryYoutubeNow) {
-                        Text(stringResource(R.string.dl_youtube_retry_now), color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.dl_youtube_wait, time), color = c.text, fontSize = 14.sp)
+                        // Ce que YouTube a vraiment répondu, pour ne pas rester sans explication
+                        ytReason?.let {
+                            Text(stringResource(R.string.dl_youtube_reason, it), color = c.textSecondary, fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 4.dp))
+                        }
+                        Text(stringResource(if (loggedIn) R.string.dl_youtube_hint_account else R.string.dl_youtube_hint_login),
+                            color = c.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                        TextButton(onClick = {
+                            context.startActivity(app.melo.account.LoginActivity.verifyIntent(context,
+                                ytUrl ?: app.melo.net.Endpoints.YOUTUBE_ORIGIN))
+                        }) {
+                            Text(stringResource(R.string.dl_youtube_verify), color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        }
+                        TextButton(onClick = vm.downloads::retryYoutubeNow) {
+                            Text(stringResource(R.string.dl_youtube_retry_now), color = c.accent)
+                        }
                     }
                 }
             }
@@ -225,7 +255,7 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                     subtitle = "$status · $kind",
                     artwork = { RemoteArtwork(item.track.thumbnailUrl, 48.dp) },
                     playing = false,
-                    onClick = {},
+                    onClick = { if (item.status == Status.FAILED) errorDetail = item.track.title to (item.error ?: context.getString(R.string.err_unknown)) },
                     trailing = {
                         when {
                             item.isActive -> IconButton(onClick = { vm.downloads.cancel(item.track.id) }) {
