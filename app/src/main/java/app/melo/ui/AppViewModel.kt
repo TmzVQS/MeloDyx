@@ -121,6 +121,8 @@ sealed interface Route {
     data class ForYouPlaylist(val id: String, val title: String) : Route
     /** Concerts de tes artistes et près de chez toi. */
     data object Concerts : Route
+    /** Importer des playlists (YouTube, Apple Music, Spotify, Deezer, texte), ouvert depuis les réglages. */
+    data object Import : Route
 }
 
 /** Une playlist ListenBrainz retrouvée sur YouTube Music. */

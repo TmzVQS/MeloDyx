@@ -1,5 +1,7 @@
 package app.melo.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Insights
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -116,6 +118,16 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             Text(page?.let { stringResource(it.title) } ?: stringResource(R.string.settings),
                 style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
                 color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
+        }
+
+        // Statistiques et import : des pages, rangées ici plutôt que dans la barre du bas
+        if (page == null) item {
+            Column(Modifier.padding(top = 24.dp).padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface)) {
+                CategoryRow(Icons.Rounded.Insights, stringResource(R.string.stats_title), stringResource(R.string.set_stats_sub),
+                    highlight = false, last = false) { vm.open(app.melo.ui.Route.Recap) }
+                CategoryRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.tab_playlists), stringResource(R.string.set_import_sub),
+                    highlight = false, last = true) { vm.open(app.melo.ui.Route.Import) }
+            }
         }
 
         if (page == null) item {

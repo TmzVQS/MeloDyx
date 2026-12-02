@@ -31,10 +31,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Badge
@@ -75,7 +73,7 @@ import app.melo.ui.theme.Melo
 import app.melo.ui.theme.MeloTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
-enum class Tab { HOME, LIBRARY, STATS, SEARCH, PLAYLISTS, DOWNLOADS }
+enum class Tab { HOME, LIBRARY, SEARCH, DOWNLOADS }
 
 class MainActivity : ComponentActivity() {
 
@@ -224,6 +222,9 @@ class MainActivity : ComponentActivity() {
                         app.melo.ui.Route.Recap -> app.melo.ui.screens.RecapPage(vm, contentBottom, onBack = vm::back)
                         is app.melo.ui.Route.ForYouPlaylist -> app.melo.ui.screens.ForYouPage(vm, top, contentBottom, onBack = vm::back)
                         app.melo.ui.Route.Concerts -> app.melo.ui.screens.ConcertsPage(vm, contentBottom, onBack = vm::back)
+                        app.melo.ui.Route.Import -> PlaylistsScreen(vm, contentBottom, onLogin = login, onAppleImport = appleImport,
+                            onOpenLibraryPlaylists = { tab = Tab.LIBRARY; settings = false; vm.closeRoutes(); vm.showLibraryPlaylists() },
+                            onBack = vm::back)
                         app.melo.ui.Route.Duplicates -> app.melo.ui.screens.DuplicatesPage(vm, contentBottom, onBack = vm::back)
                         app.melo.ui.Route.Cleanup -> app.melo.ui.screens.CleanupPage(vm, contentBottom, onBack = vm::back)
                         is app.melo.ui.Route.LocalAlbum -> {
@@ -239,13 +240,10 @@ class MainActivity : ComponentActivity() {
                         Tab.HOME -> app.melo.ui.screens.HomeScreen(vm, contentBottom, onOpenSettings = { settings = true }, onGoSearch = { tab = Tab.SEARCH },
                             onOpenDownloads = { tab = Tab.DOWNLOADS },
                             onOpenLibraryPlaylists = { tab = Tab.LIBRARY; vm.showLibraryPlaylists() },
-                            onGoImport = { tab = Tab.PLAYLISTS },
-                            onOpenStats = { tab = Tab.STATS })
+                            onGoImport = { vm.open(app.melo.ui.Route.Import) },
+                            onOpenStats = { vm.open(app.melo.ui.Route.Recap) })
                         Tab.LIBRARY -> LibraryScreen(vm, contentBottom, onOpenSettings = { settings = true }, onGoSearch = { tab = Tab.SEARCH })
-                        Tab.STATS -> app.melo.ui.screens.RecapPage(vm, contentBottom, onBack = null, onOpenSettings = { settings = true })
                         Tab.SEARCH -> SearchScreen(vm, contentBottom)
-                        Tab.PLAYLISTS -> PlaylistsScreen(vm, contentBottom, onLogin = login, onAppleImport = appleImport,
-                            onOpenLibraryPlaylists = { tab = Tab.LIBRARY; vm.showLibraryPlaylists() })
                         Tab.DOWNLOADS -> DownloadsScreen(vm, contentBottom)
                     }
                 }
@@ -313,9 +311,7 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.fillMaxWidth().height(58.dp)) {
                 TabItem(Tab.HOME, tab, Icons.Rounded.Home, stringResource(R.string.tab_home), 0, onSelect)
                 TabItem(Tab.LIBRARY, tab, Icons.Rounded.LibraryMusic, stringResource(R.string.tab_library), 0, onSelect)
-                TabItem(Tab.STATS, tab, Icons.Rounded.Insights, stringResource(R.string.tab_stats), 0, onSelect)
                 TabItem(Tab.SEARCH, tab, Icons.Rounded.Search, stringResource(R.string.tab_search), 0, onSelect)
-                TabItem(Tab.PLAYLISTS, tab, Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.tab_playlists), 0, onSelect)
                 TabItem(Tab.DOWNLOADS, tab, Icons.Rounded.Download, stringResource(R.string.tab_downloads), activeDownloads, onSelect)
             }
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))

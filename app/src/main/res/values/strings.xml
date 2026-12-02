@@ -837,8 +837,8 @@
     <string name="err_unknown">Erreur inconnue.</string>
     <string name="err_no_output">Aucun fichier produit.</string>
     <string name="err_unsupported_link">Ce lien n\'est pas pris en charge (vidéo ou playlist uniquement).</string>
-    <string name="err_import_apple">Impossible de lire cette playlist avec ce lien. Le plus simple : Playlists › « Choisir mes playlists Apple Music », qui fonctionne aussi avec les playlists privées.</string>
-    <string name="err_import_apple_library">Ce lien mène à ta bibliothèque, qui est privée. Utilise plutôt Playlists › « Choisir mes playlists Apple Music » : tu te connectes, tu coches tes playlists, c\'est tout.</string>
+    <string name="err_import_apple">Impossible de lire cette playlist avec ce lien. Le plus simple : Réglages › Importer › « Choisir mes playlists Apple Music », qui fonctionne aussi avec les playlists privées.</string>
+    <string name="err_import_apple_library">Ce lien mène à ta bibliothèque, qui est privée. Utilise plutôt Réglages › Importer › « Choisir mes playlists Apple Music » : tu te connectes, tu coches tes playlists, c\'est tout.</string>
     <string name="err_playback">Lecture impossible (%1$s)</string>
 
     <!-- Accessibilité -->
@@ -861,7 +861,8 @@
     <string name="cd_seek">Position de lecture</string>
 
     <!-- 1.3.0 : statistiques -->
-    <string name="tab_stats">Stats</string>
+    <string name="set_stats_sub">Ce que tu écoutes, combien de temps, tes records</string>
+    <string name="set_import_sub">Playlists YouTube, Apple Music, Spotify, Deezer ou texte</string>
     <string name="stats_title">Statistiques</string>
     <string name="stats_week">7 jours</string>
     <string name="stats_month">Ce mois</string>

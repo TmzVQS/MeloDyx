@@ -68,7 +68,8 @@ import app.melo.ui.components.SectionTitle
 import app.melo.ui.theme.Melo
 
 @Composable
-fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, onAppleImport: () -> Unit, onOpenLibraryPlaylists: () -> Unit) {
+fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, onAppleImport: () -> Unit, onOpenLibraryPlaylists: () -> Unit,
+                    onBack: (() -> Unit)? = null) {
     val detail by vm.detail.collectAsStateWithLifecycle()
     if (detail != ListState.Idle) {
         BackHandler { vm.closeDetail() }
@@ -86,7 +87,15 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
     LaunchedEffect(loggedIn) { if (loggedIn && playlists == null) vm.refreshPlaylists() }
 
     LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item { LargeTitle(stringResource(R.string.tab_playlists)) }
+        item {
+            // Ouvert depuis les réglages : retour vers eux
+            if (onBack != null) {
+                androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent)
+                }
+            }
+            LargeTitle(stringResource(R.string.tab_playlists))
+        }
         item {
             // Où retrouver ce qui a été importé (pour ne pas chercher ses playlists ici)
             Row(
