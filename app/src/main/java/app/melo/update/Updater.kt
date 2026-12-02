@@ -89,6 +89,8 @@ class Updater(private val context: Context) {
 
     /** Télécharge l'APK puis demande à Android de l'installer (confirmation de l'utilisateur). */
     suspend fun downloadAndInstall(release: Release) = withContext(Dispatchers.IO) {
+        // Double appui sur « Installer » : une seule installation à la fois
+        if (busy.getAndSet(true)) return@withContext
         try {
             val dir = File(context.cacheDir, "update").apply { mkdirs() }
             val file = File(dir, "melo-${release.version}.apk")
@@ -102,14 +104,20 @@ class Updater(private val context: Context) {
             val mine = ++attempt
             _state.value = State.Installing
             install(file)
+            // Confirmation demandée : un nouvel essai (après un refus) doit rester possible
+            busy.set(false)
             // Si la fenêtre de confirmation d'Android n'apparaît jamais, on ne laisse pas tourner indéfiniment
             delay(INSTALL_TIMEOUT_MS)
             if (attempt == mine && _state.value == State.Installing) backToInstall(context.getString(app.melo.R.string.update_install_stuck))
         } catch (t: Throwable) {
             installing = null
             _state.value = State.Error(t.message ?: t.javaClass.simpleName)
+        } finally {
+            busy.set(false)
         }
     }
+
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Télécharge l'APK dans un fichier temporaire, renommé seulement une fois complet. */
     private fun download(release: Release, file: File) {
@@ -143,6 +151,9 @@ class Updater(private val context: Context) {
 
     private fun install(apk: File) {
         val installer = context.packageManager.packageInstaller
+        // Demandes d'installation restées en attente (confirmation fermée, appli coupée…) :
+        // Android refuserait la nouvelle (« duplicate package in pending install request »)
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
