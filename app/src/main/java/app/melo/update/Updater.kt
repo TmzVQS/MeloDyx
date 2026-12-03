@@ -103,7 +103,9 @@ class Updater(private val context: Context) {
             hiddenWhileInstalling = false
             val mine = ++attempt
             _state.value = State.Installing
-            install(file)
+            // Confirmation déjà demandée pour cette version et laissée ouverte en arrière-plan
+            // (retour à l'accueil) : on la remontre plutôt que d'en créer une autre
+            if (!reshowPending(release.version)) install(file, release.version)
             // Confirmation demandée : un nouvel essai (après un refus) doit rester possible
             busy.set(false)
             // Si la fenêtre de confirmation d'Android n'apparaît jamais, on ne laisse pas tourner indéfiniment
@@ -149,7 +151,26 @@ class Updater(private val context: Context) {
             if (!part.renameTo(file)) error("Téléchargement incomplet")
     }
 
-    private fun install(apk: File) {
+    /** Fenêtre de confirmation d'Android en attente : session, version, et l'écran à rouvrir. */
+    private data class Pending(val sessionId: Int, val version: String, val confirm: Intent)
+    @Volatile private var pending: Pending? = null
+    @Volatile private var committing: Pair<Int, String>? = null
+
+    /** Appelé par [InstallReceiver] quand Android demande la confirmation de l'utilisateur. */
+    internal fun onConfirmationNeeded(sessionId: Int, confirm: Intent) {
+        val c = committing
+        if (c != null && c.first == sessionId) pending = Pending(sessionId, c.second, confirm)
+    }
+
+    private fun reshowPending(version: String): Boolean {
+        val p = pending ?: return false
+        val alive = p.version == version && context.packageManager.packageInstaller.getSessionInfo(p.sessionId) != null
+        if (!alive) { pending = null; return false }
+        return runCatching { context.startActivity(Intent(p.confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+
+    private fun install(apk: File, version: String) {
+        pending = null
         val installer = context.packageManager.packageInstaller
         // Demandes d'installation restées en attente (confirmation fermée, appli coupée…) :
         // Android refuserait la nouvelle (« duplicate package in pending install request »)
@@ -161,6 +182,7 @@ class Updater(private val context: Context) {
             }
         }
         val id = installer.createSession(params)
+        committing = id to version
         installer.openSession(id).use { session ->
             session.openWrite("melo.apk", 0, apk.length()).use { out ->
                 apk.inputStream().use { it.copyTo(out) }
@@ -236,6 +258,8 @@ class InstallReceiver : BroadcastReceiver() {
                 } else {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
+                val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                if (confirm != null) (context.applicationContext as? app.melo.MeloApp)?.updater?.onConfirmationNeeded(session, Intent(confirm))
                 val shown = confirm != null && runCatching {
                     context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.isSuccess

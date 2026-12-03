@@ -18,6 +18,9 @@ class UpdaterSessionTest {
         installer.createSession(params)
         assertTrue(installer.mySessions.isNotEmpty())
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        // Android retire la session un instant plus tard : on attend (au plus 3 s)
+        val until = System.currentTimeMillis() + 3000
+        while (installer.mySessions.isNotEmpty() && System.currentTimeMillis() < until) Thread.sleep(50)
         assertEquals(0, installer.mySessions.size)
     }
 

@@ -68,7 +68,7 @@
 | 🔄 **Changement de format** | Format affiché pour chaque morceau ; passage d'un format à l'autre sans doublon. |
 | 💾 **Stockage** | Espace utilisé (total et par format) et espace libre. Doublons repérés (le meilleur fichier est gardé) et « Libérer de la place » (titres plus écoutés depuis des mois, dans aucune playlist). |
 | 🌗 **Thème** | Automatique (comme le téléphone), clair ou sombre ; couleurs du fond d'écran en option (Android 12+). |
-| 🆕 **Mises à jour intégrées** | MéloDyx prévient quand une nouvelle version sort et l'installe. |
+| 🆕 **Mises à jour intégrées** | MéloDyx prévient quand une nouvelle version sort et l'installe, en priorité sur les téléchargements ; si tu fermes la demande d'Android sans le vouloir, « Installer » revient aussitôt. |
 
 <div align="center">
 <img src="docs/screenshots/2-recherche.png" width="200" alt="Recherche" />
@@ -97,7 +97,8 @@
 
 <div align="center">
 <img src="docs/screenshots/7-playlists-sombre.png" width="200" alt="Playlists, thème sombre" />
-<img src="docs/screenshots/6-reglages.png" width="200" alt="Réglages" />
+<img src="docs/screenshots/6-reglages.png" width="200" alt="Réglages rangés par thème" />
+<img src="docs/screenshots/20-stats.png" width="200" alt="Statistiques d'écoute" />
 </div>
 
 ## 📲 Installer
