@@ -968,6 +968,6 @@
     <string name="set_concerts">Concerts</string>
     <string name="set_concerts_on">Configurés (Ticketmaster)</string>
     <string name="set_concerts_footer">Les dates de tes artistes et les concerts près de chez toi, avec une clé Ticketmaster gratuite.</string>
-    <string name="show_as_list">Afficher en liste</string>
-    <string name="show_as_grid">Afficher en grille</string>
+    <string name="show_grid_short">Grille</string>
+    <string name="show_list_short">Liste</string>
 </resources>

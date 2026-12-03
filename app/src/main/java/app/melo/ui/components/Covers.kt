@@ -1,6 +1,10 @@
 package app.melo.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +23,6 @@ import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,16 +35,24 @@ import androidx.compose.ui.unit.sp
 import app.melo.R
 import app.melo.ui.theme.Melo
 
-/** Bouton « grille / liste » au-dessus d'une liste d'albums ou de playlists. */
+/** Choix « Grille | Liste » au-dessus d'une liste d'albums ou de playlists (le choix est gardé). */
 @Composable
 fun CoversToggle(asList: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.End) {
-        IconButton(onClick = { onChange(!asList) }) {
-            Icon(
-                if (asList) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
-                stringResource(if (asList) R.string.show_as_grid else R.string.show_as_list),
-                tint = Melo.colors.iconMuted,
-            )
+    val c = Melo.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) {
+        Row(Modifier.clip(RoundedCornerShape(50)).background(c.separator.copy(alpha = 0.35f)).padding(3.dp)) {
+            listOf(false to (Icons.Rounded.GridView to R.string.show_grid_short), true to (Icons.AutoMirrored.Rounded.ViewList to R.string.show_list_short))
+                .forEach { (list, info) ->
+                    val selected = list == asList
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(if (selected) c.accent else Color.Transparent)
+                        .clickable { if (!selected) onChange(list) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(info.first, null, tint = if (selected) Color.White else c.textSecondary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        androidx.compose.material3.Text(stringResource(info.second), fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                            color = if (selected) Color.White else c.textSecondary)
+                    }
+                }
         }
     }
 }
