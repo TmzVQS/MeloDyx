@@ -970,4 +970,7 @@
     <string name="set_concerts_footer">Les dates de tes artistes et les concerts près de chez toi, avec une clé Ticketmaster gratuite.</string>
     <string name="show_grid_short">Grille</string>
     <string name="show_list_short">Liste</string>
+    <string name="update_downloading_line">Téléchargement de la version %1$s : %2$d %%</string>
+    <string name="update_installing_line">Installation… confirme dans la fenêtre d\'Android si elle s\'affiche.</string>
+    <string name="update_available_row">Mise à jour %1$s disponible</string>
 </resources>

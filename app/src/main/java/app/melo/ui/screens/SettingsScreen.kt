@@ -135,7 +135,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             Column(Modifier.padding(top = 24.dp).padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface)) {
                 SettingsPage.entries.forEachIndexed { i, p ->
                     val sub = if (p == SettingsPage.ABOUT && available != null)
-                        stringResource(R.string.update_install, available.release.version) else stringResource(p.subtitle)
+                        stringResource(R.string.update_available_row, available.release.version) else stringResource(p.subtitle)
                     CategoryRow(p.icon, stringResource(p.title), sub, highlight = p == SettingsPage.ABOUT && available != null,
                         last = i == SettingsPage.entries.lastIndex) { go(p) }
                 }
@@ -163,6 +163,18 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                         else -> Text(stringResource(R.string.update_check), color = c.accent, fontSize = 15.sp,
                             modifier = Modifier.clickable(onClick = vm::checkAppUpdate).padding(6.dp))
                     }
+                }
+                // Où en est l'installation : barre et pourcentage, puis confirmation d'Android
+                when (val u = update) {
+                    is Updater.State.Downloading -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp)) {
+                        Text(stringResource(R.string.update_downloading_line, u.release.version, (u.progress * 100).toInt()), color = c.accent, fontSize = 14.sp)
+                        androidx.compose.material3.LinearProgressIndicator({ u.progress }, Modifier.fillMaxWidth().padding(top = 6.dp), color = c.accent)
+                    }
+                    Updater.State.Installing -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = c.accent, strokeWidth = 2.dp)
+                        Text("  " + stringResource(R.string.update_installing_line), color = c.accent, fontSize = 14.sp)
+                    }
+                    else -> {}
                 }
                 HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {

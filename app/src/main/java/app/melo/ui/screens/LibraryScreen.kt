@@ -400,18 +400,17 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                     }
                     ActionRow(Icons.Rounded.Add, stringResource(R.string.new_playlist)) { creating = true }
                     ActionRow(Icons.Rounded.AutoAwesome, stringResource(R.string.new_smart_playlist)) { creatingSmart = true }
+                    app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList)
                 }
                 if (folder == null) {
-                    items(playlists.filter { it.playlist.isFavorites }, key = { it.playlist.id }) { p -> PlaylistListRow(p) { openPlaylist = p.playlist.id } }
+                    playlistItems(playlists.filter { it.playlist.isFavorites }, coversAsList) { openPlaylist = it }
                     item { SectionTitle(stringResource(R.string.auto_section)) }
-                    items(autoLists, key = { it.playlist.id }) { p -> PlaylistListRow(p) { openPlaylist = p.playlist.id } }
+                    playlistItems(autoLists, coversAsList) { openPlaylist = it }
                     if (folders.isNotEmpty() || playlists.any { !it.playlist.isFavorites }) item { SectionTitle(stringResource(R.string.lib_playlists_short)) }
                     items(folders, key = { "folder:$it" }) { f ->
                         FolderListRow(f, playlists.count { it.playlist.folder == f }) { openFolder = f }
                     }
-                    items(playlists.filter { !it.playlist.isFavorites && it.playlist.folder == null }, key = { it.playlist.id }) { p ->
-                        PlaylistListRow(p) { openPlaylist = p.playlist.id }
-                    }
+                    playlistItems(playlists.filter { !it.playlist.isFavorites && it.playlist.folder == null }, coversAsList) { openPlaylist = it }
                     if (trash.isNotEmpty()) item(key = "trash") {
                         Row(Modifier.fillMaxWidth().clickable { showTrash = true }.padding(horizontal = 20.dp).height(56.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -422,13 +421,24 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                         }
                     }
                 } else {
-                    items(playlists.filter { it.playlist.folder == folder }, key = { it.playlist.id }) { p ->
-                        PlaylistListRow(p) { openPlaylist = p.playlist.id }
-                    }
+                    playlistItems(playlists.filter { it.playlist.folder == folder }, coversAsList) { openPlaylist = it }
                 }
             }
         }
     }
+}
+
+/** Playlists : en liste (une par ligne) ou en grille de pochettes, selon le choix « Grille | Liste ». */
+private fun androidx.compose.foundation.lazy.LazyListScope.playlistItems(list: List<ResolvedPlaylist>, asList: Boolean, onOpen: (String) -> Unit) {
+    if (asList) items(list, key = { it.playlist.id }) { p -> PlaylistListRow(p) { onOpen(p.playlist.id) } }
+    else covers(list, asList = false, key = { it.playlist.id },
+        art = { p, _, m -> androidx.compose.foundation.layout.BoxWithConstraints(m) { PlaylistCover(p, maxWidth, corner = 10.dp) } },
+        title = { it.playlist.name },
+        subtitle = { p ->
+            Text(LocalContext.current.resources.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size),
+                color = Melo.colors.textSecondary, fontSize = 13.sp, maxLines = 1)
+        },
+        onClick = { onOpen(it.playlist.id) })
 }
 
 @Composable
