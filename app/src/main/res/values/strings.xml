@@ -126,10 +126,10 @@
     <string name="cast_no_network">Diffusion impossible : le téléphone doit être sur le même Wi-Fi que l\'appareil.</string>
     <string name="dynamic_color">Couleurs du fond d\'écran</string>
     <string name="dynamic_color_sub">La couleur de MéloDyx suit celle de ton fond d\'écran.</string>
-    <string name="autobackup_enable">Sauvegarde automatique chaque semaine…</string>
+    <string name="autobackup_enable">Sauvegarde automatique chaque jour…</string>
     <string name="autobackup_on">Sauvegarde auto : dernière le %1$s</string>
     <string name="autobackup_disable">Arrêter la sauvegarde automatique</string>
-    <string name="autobackup_done">Sauvegarde automatique activée (les 4 dernières sont gardées)</string>
+    <string name="autobackup_done">Sauvegarde automatique activée (les 7 dernières sont gardées)</string>
     <string name="autobackup_error">Impossible d\'écrire dans ce dossier.</string>
     <string name="m3u_export">Exporter en M3U</string>
     <string name="m3u_export_all">Exporter les playlists en M3U</string>
