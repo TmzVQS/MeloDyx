@@ -9,15 +9,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
- * Sauvegarde automatique, une fois par semaine, dans un dossier choisi par
+ * Sauvegarde automatique, une fois par jour, dans un dossier choisi par
  * l'utilisateur (sur le téléphone, une carte SD ou un service de stockage).
- * Les 4 dernières sont gardées ; les plus anciennes sont effacées.
+ * Les 7 dernières sont gardées ; les plus anciennes sont effacées. Entrepôt (s'il est
+ * installé) est prévenu aussitôt pour l'envoyer à l'ordinateur.
  */
 object AutoBackup {
 
     private const val PREFIX = "MeloDyx-auto-"
-    private const val INTERVAL_MS = 7L * 24 * 3600 * 1000
-    private const val KEEP = 4
+    private const val INTERVAL_MS = 24L * 3600 * 1000
+    private const val KEEP = 7
     private val lock = Mutex()
     private val app get() = MeloApp.instance
 
@@ -41,7 +42,7 @@ object AutoBackup {
         app.prefs.setAutoBackupDir(null)
     }
 
-    /** À l'ouverture de l'appli : sauvegarde si la dernière a plus d'une semaine. */
+    /** À l'ouverture de l'appli : sauvegarde si la dernière a plus d'un jour. */
     suspend fun runIfDue() {
         if (app.prefs.autoBackupDir.value == null) return
         if (System.currentTimeMillis() - app.prefs.lastAutoBackup.value < INTERVAL_MS) return
@@ -64,7 +65,8 @@ object AutoBackup {
                 ?: return@withContext false
             Backup.export(target)
             app.prefs.setLastAutoBackup(System.currentTimeMillis())
-            // Seulement les 4 plus récentes (le nom contient la date : l'ordre alphabétique suffit)
+            runCatching { app.sendBroadcast(Intent("app.entrepot.SAUVEGARDE_PRETE").setPackage("app.entrepot")) }
+            // Seulement les 7 plus récentes (le nom contient la date : l'ordre alphabétique suffit)
             listChildren(tree, dirDoc).filterKeys { it.startsWith(PREFIX) }.toSortedMap().entries.toList()
                 .dropLast(KEEP).forEach { (_, uri) -> runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
             true

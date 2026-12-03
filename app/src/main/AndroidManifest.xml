@@ -20,6 +20,11 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- Entrepôt : prévenu juste après chaque sauvegarde pour l'envoyer à l'ordinateur -->
+    <queries>
+        <package android:name="app.entrepot" />
+    </queries>
+
     <application
         android:name=".MeloApp"
         android:allowBackup="false"
