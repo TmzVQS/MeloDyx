@@ -462,15 +462,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
         )
     }
 
-    if (confirmClearHistory) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmClearHistory = false },
-            title = { Text(stringResource(R.string.history_clear_confirm)) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmClearHistory = false; vm.clearHistory() }) {
-                Text(stringResource(R.string.history_clear), color = c.accent) } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmClearHistory = false }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
+    if (confirmClearHistory) ClearHistoryDialog(vm, c.accent) { confirmClearHistory = false }
 
     pendingRestore?.let { uri ->
         androidx.compose.material3.AlertDialog(
@@ -568,4 +560,53 @@ private fun CategoryRow(
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
     }
     if (!last) HorizontalDivider(Modifier.padding(start = 56.dp), thickness = 0.5.dp, color = c.separator)
+}
+
+/**
+ * Effacer l'historique (et les statistiques qui en viennent) : on choisit la période, la plus
+ * courte est proposée d'abord pour qu'un appui par erreur n'efface jamais tout.
+ */
+@Composable
+private fun ClearHistoryDialog(vm: AppViewModel, accent: androidx.compose.ui.graphics.Color, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val now = androidx.compose.runtime.remember { System.currentTimeMillis() }
+    val startOfDay = androidx.compose.runtime.remember {
+        java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis
+    }
+    val choices = listOf(
+        stringResource(R.string.history_clear_hour) to now - 3_600_000L,
+        stringResource(R.string.history_clear_today) to startOfDay,
+        stringResource(R.string.history_clear_week) to now - 7 * 86_400_000L,
+        stringResource(R.string.history_clear_month) to now - 30 * 86_400_000L,
+        stringResource(R.string.history_clear_all) to 0L,
+    )
+    var chosen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val count by androidx.compose.runtime.produceState<Int?>(null, chosen) { value = vm.listensSince(choices[chosen].second) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.history_clear_title)) },
+        text = {
+            Column {
+                choices.forEachIndexed { i, (label, _) ->
+                    Row(Modifier.fillMaxWidth().clickable { chosen = i }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(chosen == i, { chosen = i })
+                        Text(label)
+                    }
+                }
+                Text(
+                    count?.let { context.resources.getQuantityString(R.plurals.history_clear_count, it, it) } ?: "…",
+                    fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(enabled = (count ?: 0) > 0 || choices[chosen].second == 0L, onClick = {
+                onClose()
+                vm.clearHistorySince(choices[chosen].second) { n ->
+                    android.widget.Toast.makeText(context, context.resources.getQuantityString(R.plurals.history_cleared, n, n), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }) { Text(stringResource(R.string.history_clear_ok), color = accent) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
 }

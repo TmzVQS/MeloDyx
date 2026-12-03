@@ -1,5 +1,7 @@
 package app.melo.ui.screens
 
+import app.melo.ui.components.covers
+
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -127,6 +129,7 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     val now by vm.player.now.collectAsStateWithLifecycle()
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val playlists by vm.localPlaylists.collectAsStateWithLifecycle()
+    val coversAsList by vm.prefs.coversAsList.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
     val sort by vm.prefs.librarySort.collectAsStateWithLifecycle()
     val albumSort by vm.prefs.albumSort.collectAsStateWithLifecycle()
@@ -362,20 +365,16 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                 if (shownAlbums.isEmpty()) item {
                     EmptyState(Icons.Rounded.LibraryMusic, stringResource(R.string.albums_empty_title), stringResource(R.string.albums_empty_body))
                 }
-                items(shownAlbums.chunked(2), key = { row -> row.first().key }) { row ->
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        row.forEach { a ->
-                            Column(Modifier.weight(1f).clickable { openAlbum = a.key }) {
-                                LocalArtwork(a.tracks.first().uri, 170.dp, corner = 10.dp, maxPx = 500,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f))
-                                Spacer(Modifier.height(6.dp))
-                                Text(a.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOf(a.artist, if (a.year > 0) "${a.year}" else "").filter { it.isNotBlank() }.joinToString(" · "),
-                                    fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
+                if (shownAlbums.isNotEmpty()) item { app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList) }
+                run {
+                    covers(shownAlbums, coversAsList, key = { it.key },
+                        art = { a, size, m -> LocalArtwork(a.tracks.first().uri, size, corner = if (size < 100.dp) 6.dp else 10.dp, maxPx = 500, modifier = m) },
+                        title = { it.name },
+                        subtitle = { a ->
+                            Text(listOf(a.artist, if (a.year > 0) "${a.year}" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                                fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        },
+                        onClick = { openAlbum = it.key })
                 }
             }
             LibView.ARTISTS -> items(artists, key = { it.first }) { (name, list) ->

@@ -624,7 +624,23 @@
     <string name="set_history">Historique d\'écoute</string>
     <string name="history_clear">Effacer l\'historique</string>
     <string name="history_footer">Gardé uniquement sur ce téléphone. Il sert aux playlists « Écoutés récemment » et « Les plus écoutés », et aux mix de l\'accueil.</string>
-    <string name="history_clear_confirm">Effacer tout l\'historique d\'écoute ?</string>
+    <string name="history_clear_title">Effacer l\'historique d\'écoute</string>
+    <string name="history_clear_hour">La dernière heure</string>
+    <string name="history_clear_today">Aujourd\'hui</string>
+    <string name="history_clear_week">Les 7 derniers jours</string>
+    <string name="history_clear_month">Les 30 derniers jours</string>
+    <string name="history_clear_all">Tout l\'historique (et les statistiques)</string>
+    <string name="history_clear_ok">Effacer</string>
+    <plurals name="history_clear_count">
+        <item quantity="one">%d écoute sera effacée.</item>
+        <item quantity="many">%d écoutes seront effacées.</item>
+        <item quantity="other">%d écoutes seront effacées.</item>
+    </plurals>
+    <plurals name="history_cleared">
+        <item quantity="one">%d écoute effacée</item>
+        <item quantity="many">%d écoutes effacées</item>
+        <item quantity="other">%d écoutes effacées</item>
+    </plurals>
     <plurals name="history_summary">
         <item quantity="one">%1$d titre écouté</item>
         <item quantity="other">%1$d titres écoutés</item>
@@ -952,4 +968,6 @@
     <string name="set_concerts">Concerts</string>
     <string name="set_concerts_on">Configurés (Ticketmaster)</string>
     <string name="set_concerts_footer">Les dates de tes artistes et les concerts près de chez toi, avec une clé Ticketmaster gratuite.</string>
+    <string name="show_as_list">Afficher en liste</string>
+    <string name="show_as_grid">Afficher en grille</string>
 </resources>

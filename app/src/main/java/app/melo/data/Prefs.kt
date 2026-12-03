@@ -89,6 +89,11 @@ class Prefs(context: Context) {
         set(value) = sp.edit { putString(KEY_LIB_LAST, value) }
 
     /** Télécharger seulement sur un réseau non facturé (Wi-Fi). */
+    /** Albums et playlists en liste (une par ligne) plutôt qu'en grille de pochettes. */
+    private val _coversAsList = MutableStateFlow(sp.getBoolean(KEY_COVERS_LIST, false))
+    val coversAsList: StateFlow<Boolean> = _coversAsList.asStateFlow()
+    fun setCoversAsList(on: Boolean) { sp.edit { putBoolean(KEY_COVERS_LIST, on) }; _coversAsList.value = on }
+
     private val _wifiOnly = MutableStateFlow(sp.getBoolean(KEY_WIFI_ONLY, false))
     val wifiOnly: StateFlow<Boolean> = _wifiOnly.asStateFlow()
     fun setWifiOnly(on: Boolean) { sp.edit { putBoolean(KEY_WIFI_ONLY, on) }; _wifiOnly.value = on }
@@ -346,6 +351,7 @@ class Prefs(context: Context) {
         const val KEY_NORMALIZE = "normalize_volume"
         const val KEY_PINS = "pins"
         const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_COVERS_LIST = "covers_as_list"
         const val KEY_BOT_UNTIL = "bot_block_until"
         const val KEY_BOT_LEVEL = "bot_backoff_level"
         const val KEY_LIB_START = "library_start_tab"

@@ -64,6 +64,7 @@ import app.melo.ui.screens.albumsOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.io.IOException
@@ -450,6 +451,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun clearHistory() = app.history.clear()
+
+    /** Efface les écoutes depuis [from] (0 = tout) ; [done] reçoit le nombre d'écoutes effacées. */
+    fun clearHistorySince(from: Long, done: (Int) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val n = app.history.clearSince(from)
+            withContext(Dispatchers.Main) { done(n) }
+        }
+    }
+
+    /** Nombre d'écoutes depuis [from], lu sur le disque. */
+    suspend fun listensSince(from: Long): Int = withContext(Dispatchers.IO) { app.history.listens(from = from).size }
 
     /** Albums de la bibliothèque, calculés une fois par changement (hors du fil d'affichage). */
     val albums: StateFlow<List<Album>> = library.tracks

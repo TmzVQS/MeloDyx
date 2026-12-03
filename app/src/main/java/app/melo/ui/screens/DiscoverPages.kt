@@ -1,5 +1,7 @@
 package app.melo.ui.screens
 
+import app.melo.ui.components.covers
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +85,7 @@ private fun Loading() {
  */
 @Composable
 fun ArtistPage(vm: AppViewModel, name: String, bottomPadding: Dp, onBack: () -> Unit) {
+    val coversAsList by vm.prefs.coversAsList.collectAsStateWithLifecycle()
     val c = Melo.colors
     val res = LocalContext.current.resources
     val library by vm.library.tracks.collectAsStateWithLifecycle()
@@ -161,23 +164,19 @@ fun ArtistPage(vm: AppViewModel, name: String, bottomPadding: Dp, onBack: () -> 
                     Text(stringResource(R.string.albums_online_none), color = c.textSecondary, fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 20.dp))
                 }
-                items(a.value.chunked(2), key = { row -> row.first().url }) { row ->
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        row.forEach { album ->
+                if (a.value.isNotEmpty()) item { app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList) }
+                run {
+                    covers(a.value, coversAsList, key = { it.url },
+                        art = { album, size, m -> RemoteArtwork(album.thumbnailUrl, size, corner = if (size < 100.dp) 6.dp else 10.dp, modifier = m) },
+                        title = { it.name },
+                        subtitle = { album ->
                             val owned = local.count { PlaylistImport.norm(it.album) == PlaylistImport.norm(album.name) }
-                            Column(Modifier.weight(1f).clickable { vm.open(Route.Album(album, album.artist, album.name)) }) {
-                                RemoteArtwork(album.thumbnailUrl, 170.dp, corner = 10.dp, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
-                                Spacer(Modifier.height(6.dp))
-                                Text(album.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    if (owned > 0) stringResource(R.string.n_on_phone, owned) else stringResource(R.string.not_downloaded_yet),
-                                    fontSize = 13.sp, color = if (owned > 0) c.accent else c.textSecondary, maxLines = 1,
-                                )
-                            }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
+                            Text(
+                                if (owned > 0) stringResource(R.string.n_on_phone, owned) else stringResource(R.string.not_downloaded_yet),
+                                fontSize = 13.sp, color = if (owned > 0) c.accent else c.textSecondary, maxLines = 1,
+                            )
+                        },
+                        onClick = { album -> vm.open(Route.Album(album, album.artist, album.name)) })
                 }
             }
         }
@@ -346,6 +345,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.browseGrid(tiles: List<Browse
 /** Playlists YouTube Music d'un genre ou d'un classement. */
 @Composable
 fun BrowsePage(vm: AppViewModel, route: Route.Browse, bottomPadding: Dp, onBack: () -> Unit) {
+    val coversAsList by vm.prefs.coversAsList.collectAsStateWithLifecycle()
     val c = Melo.colors
     var lists by remember(route) { mutableStateOf<Remote<List<OnlineAlbum>>>(Remote.Loading) }
     var reload by remember { mutableStateOf(0) }
@@ -367,18 +367,13 @@ fun BrowsePage(vm: AppViewModel, route: Route.Browse, bottomPadding: Dp, onBack:
                 if (l.value.isEmpty()) item {
                     Text(stringResource(R.string.browse_none), color = c.textSecondary, modifier = Modifier.padding(20.dp))
                 }
-                items(l.value.chunked(2), key = { it.first().url }) { row ->
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        row.forEach { p ->
-                            Column(Modifier.weight(1f).clickable { vm.open(Route.Album(p, p.artist, p.name, isPlaylist = true)) }) {
-                                RemoteArtwork(p.thumbnailUrl, 170.dp, corner = 10.dp, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
-                                Spacer(Modifier.height(6.dp))
-                                Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (p.artist.isNotBlank()) Text(p.artist, fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
+                if (l.value.isNotEmpty()) item { app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList) }
+                run {
+                    covers(l.value, coversAsList, key = { it.url }, titleLines = 2,
+                        art = { p, size, m -> RemoteArtwork(p.thumbnailUrl, size, corner = if (size < 100.dp) 6.dp else 10.dp, modifier = m) },
+                        title = { it.name },
+                        subtitle = { p -> if (p.artist.isNotBlank()) Text(p.artist, fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        onClick = { p -> vm.open(Route.Album(p, p.artist, p.name, isPlaylist = true)) })
                 }
             }
         }

@@ -120,6 +120,43 @@ class PlayHistory(context: Context, private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) { synchronized(logLock) { logFile.delete() } }
     }
 
+    /**
+     * Efface les écoutes depuis [from] (millisecondes) : lignes du journal, et les mêmes écoutes
+     * retirées des totaux de chaque morceau (un morceau qui n'a plus d'écoute disparaît).
+     * Renvoie le nombre d'écoutes effacées. À appeler hors du fil d'affichage.
+     */
+    fun clearSince(from: Long): Int {
+        if (from <= 0L) { val n = listens().size; clear(); return n }
+        val removed: Map<String, Int>
+        val remainingLast = HashMap<String, Long>()
+        synchronized(logLock) {
+            val all = listens()
+            val (gone, kept) = all.partition { it.at >= from }
+            if (gone.isEmpty()) return 0
+            removed = gone.groupingBy { it.id }.eachCount()
+            kept.forEach { l -> if (l.id in removed) remainingLast[l.id] = maxOf(remainingLast[l.id] ?: 0L, l.at) }
+            // Réécriture complète du journal, d'abord dans un fichier à part (rien de perdu si l'appli est coupée)
+            val tmp = File(logFile.parentFile, "listens.tsv.tmp")
+            tmp.writeText(kept.joinToString("") { l -> "${l.at}\t${clean(l.id)}\t${l.durationSec}\t${clean(l.artist)}\t${clean(l.title)}\n" })
+            if (!tmp.renameTo(logFile)) { logFile.delete(); tmp.renameTo(logFile) }
+        }
+        synchronized(this) {
+            val next = HashMap(_stats.value)
+            for ((id, n) in removed) {
+                val st = next[id] ?: continue
+                val left = st.count - n
+                if (left <= 0) next.remove(id)
+                else next[id] = st.copy(count = left, lastPlayed = remainingLast[id] ?: minOf(st.lastPlayed, from - 1).coerceAtLeast(st.firstPlayed))
+            }
+            _stats.value = next
+        }
+        scheduleSave()
+        return removed.values.sum()
+    }
+
+    /** Nombre d'écoutes depuis [from], pour l'annoncer avant d'effacer. */
+    fun countSince(from: Long): Int = listens(from = from).size
+
     fun recent(limit: Int): List<PlayStat> = _stats.value.values.sortedByDescending { it.lastPlayed }.take(limit)
 
     fun top(limit: Int): List<PlayStat> =
