@@ -146,7 +146,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             val footer = when (val u = update) {
                 Updater.State.UpToDate -> stringResource(R.string.update_up_to_date)
                 is Updater.State.Error -> stringResource(R.string.update_error, u.message)
-                is Updater.State.Available -> u.note ?: u.release.notes.take(400).ifBlank { null }
+                is Updater.State.Available -> u.note ?: u.release.notes.replace(Regex("(?m)^- "), "• ").ifBlank { null }
                 else -> null
             } ?: stringResource(R.string.update_footer)
             Group(stringResource(R.string.set_app_update), footer) {
