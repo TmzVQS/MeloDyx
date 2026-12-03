@@ -81,6 +81,12 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
     val context = LocalContext.current
     val playlists by vm.localPlaylists.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
+    // Recherche : un bout de nom suffit (« 8 » trouve « 80s »), sans tenir compte des majuscules ni des accents
+    var filter by remember { mutableStateOf("") }
+    val shown = remember(playlists, filter) {
+        val f = PlaylistImport.norm(filter.trim())
+        if (f.isEmpty()) playlists else playlists.filter { PlaylistImport.norm(it.playlist.name).contains(f) }
+    }
 
     fun added(name: String, n: Int) {
         val msg = if (n == 0) context.getString(R.string.already_in_playlist, name)
@@ -90,7 +96,7 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
     }
 
     if (creating) {
-        PlaylistNameDialog(stringResource(R.string.new_playlist), "", onDismiss = { creating = false }) { name ->
+        PlaylistNameDialog(stringResource(R.string.new_playlist), filter.trim(), onDismiss = { creating = false }) { name ->
             vm.createPlaylist(name, entries)
             added(name, entries.distinctBy { it.id }.size)
         }
@@ -101,6 +107,11 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
         onDismissRequest = onDone,
         title = { Text(stringResource(R.string.add_to_playlist)) },
         text = {
+          Column {
+            if (playlists.size > 1) {
+                SearchField(filter, { filter = it }, {}, { filter = "" }, stringResource(R.string.search_playlists), sidePadding = 0.dp)
+                Spacer(Modifier.height(8.dp))
+            }
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 item {
                     Row(Modifier.fillMaxWidth().clickable { creating = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -108,10 +119,15 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
                             Icon(Icons.Rounded.Add, null, tint = c.accent)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Text(stringResource(R.string.new_playlist), color = c.accent, fontSize = 16.sp)
+                        Text(if (filter.isBlank()) stringResource(R.string.new_playlist) else stringResource(R.string.new_playlist_named, filter.trim()),
+                            color = c.accent, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                items(playlists, key = { it.playlist.id }) { p ->
+                if (shown.isEmpty() && filter.isNotBlank()) item {
+                    Text(stringResource(R.string.no_playlist_match, filter.trim()), color = c.textSecondary, fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 12.dp))
+                }
+                items(shown, key = { it.playlist.id }) { p ->
                     Row(
                         Modifier.fillMaxWidth().clickable { added(p.playlist.name, vm.addToPlaylist(p.playlist.id, entries)) }
                             .padding(vertical = 8.dp),
@@ -135,6 +151,7 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
                     }
                 }
             }
+          }
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },

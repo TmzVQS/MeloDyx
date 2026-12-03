@@ -298,6 +298,7 @@ fun SearchField(
     onClear: () -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    sidePadding: androidx.compose.ui.unit.Dp = 20.dp,
 ) {
     val c = Melo.colors
     // Le champ ne prend la main qu'après un vrai toucher : au retour dans l'appli, Android redonne la main
@@ -309,7 +310,7 @@ fun SearchField(
         if (allowFocus && !focused) { kotlinx.coroutines.delay(1_500); if (!focused) allowFocus = false }
     }
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 20.dp).height(42.dp).clip(RoundedCornerShape(12.dp))
+        modifier.fillMaxWidth().padding(horizontal = sidePadding).height(42.dp).clip(RoundedCornerShape(12.dp))
             .background(c.surface).padding(horizontal = 12.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {

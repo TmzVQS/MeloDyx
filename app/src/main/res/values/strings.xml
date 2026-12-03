@@ -973,4 +973,7 @@
     <string name="update_downloading_line">Téléchargement de la version %1$s : %2$d %%</string>
     <string name="update_installing_line">Installation… confirme dans la fenêtre d\'Android si elle s\'affiche.</string>
     <string name="update_available_row">Mise à jour %1$s disponible</string>
+    <string name="search_playlists">Rechercher une playlist</string>
+    <string name="new_playlist_named">Nouvelle playlist « %1$s »</string>
+    <string name="no_playlist_match">Aucune playlist ne contient « %1$s ».</string>
 </resources>
