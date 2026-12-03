@@ -136,6 +136,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         }
 
         // Sauvegarde automatique quotidienne (si un dossier a été choisi), une fois la bibliothèque lue
+        runCatching { app.melo.data.AutoBackupWorker.schedule(this, prefs.autoBackupDir.value != null) }
         scope.launch {
             library.loaded.first { it }
             kotlinx.coroutines.delay(20_000)

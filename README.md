@@ -56,7 +56,7 @@
 | ▶️ **Reprise** | La file d'attente est gardée : MéloDyx reprend là où tu t'étais arrêté, même après un redémarrage. |
 | 🚗 **Android Auto et widget** | Bibliothèque et recherche vocale dans la voiture ; widget d'écran d'accueil avec pochette et commandes. |
 | ✏️ **Infos modifiables** | Corrige titre, artiste, album, année et pochette d'un morceau. |
-| 💼 **Sauvegarde** | Exporte et restaure playlists, favoris, historique, réglages et corrections dans un fichier ; sauvegarde automatique chaque jour dans un dossier choisi (envoyée à l'ordinateur avec Entrepôt). |
+| 💼 **Sauvegarde** | Exporte et restaure playlists, favoris, historique, réglages et corrections dans un fichier ; sauvegarde automatique chaque jour dans un dossier choisi (les 7 dernières sont gardées). |
 | 🖼️ **Pochette de playlist** | Choisis une image de ta galerie ou la pochette d'un album de ta bibliothèque (menu ⋮ de la playlist). |
 | 🔀 **Aléatoire + découvertes** | La playlist en aléatoire, avec de temps en temps un titre recommandé dans le même esprit. |
 | 📝 **File → playlist** | « Enregistrer » la file d'attente comme nouvelle playlist. |

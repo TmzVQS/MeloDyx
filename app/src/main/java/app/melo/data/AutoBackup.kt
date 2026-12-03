@@ -11,13 +11,13 @@ import kotlinx.coroutines.withContext
 /**
  * Sauvegarde automatique, une fois par jour, dans un dossier choisi par
  * l'utilisateur (sur le téléphone, une carte SD ou un service de stockage).
- * Les 7 dernières sont gardées ; les plus anciennes sont effacées. Entrepôt (s'il est
- * installé) est prévenu aussitôt pour l'envoyer à l'ordinateur.
+ * Les 7 dernières sont gardées ; les plus anciennes sont effacées.
+ * Faite à l'ouverture de l'appli et par [AutoBackupWorker] même si elle reste fermée.
  */
 object AutoBackup {
 
     private const val PREFIX = "MeloDyx-auto-"
-    private const val INTERVAL_MS = 24L * 3600 * 1000
+    private const val INTERVAL_MS = 20L * 3600 * 1000 // « tous les jours » sans glisser d'heure en heure
     private const val KEEP = 7
     private val lock = Mutex()
     private val app get() = MeloApp.instance
@@ -29,10 +29,12 @@ object AutoBackup {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
         app.prefs.setAutoBackupDir(tree.toString())
+        AutoBackupWorker.schedule(app, true)
         return runNow()
     }
 
     fun disable() {
+        AutoBackupWorker.schedule(app, false)
         app.prefs.autoBackupDir.value?.let { dir ->
             runCatching {
                 app.contentResolver.releasePersistableUriPermission(Uri.parse(dir),
@@ -42,7 +44,7 @@ object AutoBackup {
         app.prefs.setAutoBackupDir(null)
     }
 
-    /** À l'ouverture de l'appli : sauvegarde si la dernière a plus d'un jour. */
+    /** Sauvegarde si la dernière a plus d'un jour (à l'ouverture de l'appli et chaque jour en arrière-plan). */
     suspend fun runIfDue() {
         if (app.prefs.autoBackupDir.value == null) return
         if (System.currentTimeMillis() - app.prefs.lastAutoBackup.value < INTERVAL_MS) return
@@ -65,7 +67,7 @@ object AutoBackup {
                 ?: return@withContext false
             Backup.export(target)
             app.prefs.setLastAutoBackup(System.currentTimeMillis())
-            runCatching { app.sendBroadcast(Intent("app.entrepot.SAUVEGARDE_PRETE").setPackage("app.entrepot")) }
+            notifyEntrepot()
             // Seulement les 7 plus récentes (le nom contient la date : l'ordre alphabétique suffit)
             listChildren(tree, dirDoc).filterKeys { it.startsWith(PREFIX) }.toSortedMap().entries.toList()
                 .dropLast(KEEP).forEach { (_, uri) -> runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
@@ -76,6 +78,14 @@ object AutoBackup {
         } finally {
             lock.unlock()
         }
+    }
+
+    /**
+     * Prévient l'appli Entrepôt MacDroid (si elle est installée) qu'une nouvelle sauvegarde
+     * est prête, pour qu'elle l'envoie tout de suite à l'ordinateur. Sans elle : rien ne se passe.
+     */
+    private fun notifyEntrepot() {
+        runCatching { app.sendBroadcast(Intent("app.entrepot.SAUVEGARDE_PRETE").setPackage("app.entrepot")) }
     }
 
     private fun listChildren(tree: Uri, dirDoc: Uri): Map<String, Uri> {
