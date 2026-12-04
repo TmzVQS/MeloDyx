@@ -843,6 +843,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disableAutoBackup() = AutoBackup.disable()
 
+    /** Sauvegarde automatique faite tout de suite (sans attendre le prochain passage quotidien). */
+    fun autoBackupNow() {
+        viewModelScope.launch {
+            val ok = AutoBackup.runNow()
+            android.widget.Toast.makeText(app, str(if (ok) R.string.autobackup_now_done else R.string.autobackup_error), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // ---- Export M3U
 
     fun exportPlaylistM3u(target: android.net.Uri, p: ResolvedPlaylist) {

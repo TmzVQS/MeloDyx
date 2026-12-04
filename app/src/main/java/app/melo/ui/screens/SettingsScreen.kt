@@ -375,6 +375,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                 } else {
                     val last = if (lastAutoBackup > 0) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(lastAutoBackup)) else "—"
                     Action(stringResource(R.string.autobackup_on, last), null, last = false) {}
+                    Action(stringResource(R.string.autobackup_now), c.accent, last = false) { vm.autoBackupNow() }
                     Action(stringResource(R.string.autobackup_disable), c.accent, last = false) { vm.disableAutoBackup() }
                 }
                 Action(stringResource(R.string.m3u_export_all), c.accent, last = false) { m3uAllLauncher.launch(null) }
