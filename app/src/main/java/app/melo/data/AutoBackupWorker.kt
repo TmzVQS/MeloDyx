@@ -12,14 +12,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
-/** Sauvegarde du jour (si elle manque), vérifiée toutes les 6 h, même quand MeloDyx n'est pas ouverte. */
+/** Sauvegarde du jour écrite ou rafraîchie toutes les 6 h, même quand MeloDyx n'est pas ouverte. */
 class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as MeloApp
         if (app.prefs.autoBackupDir.value == null) return Result.success()
         // La sauvegarde a besoin de la bibliothèque (téléchargements, pochettes) : on attend qu'elle soit lue
         if (withTimeoutOrNull(120_000) { app.library.loaded.first { it } } == null) return Result.retry()
-        AutoBackup.runIfDue()
+        // Toutes les 6 h : sauvegarde du jour écrite ou rafraîchie (elle suit l'état de la journée)
+        AutoBackup.runNow()
         return Result.success()
     }
 

@@ -65,8 +65,19 @@ class CalendarFolder(private val resolver: ContentResolver, private val tree: Ur
     fun saveDaily(name: String, mime: String, bytes: ByteArray, keep: Int, accept: (String) -> Boolean): Uri {
         val doc = dailyFile(name, mime, accept)
         (resolver.openOutputStream(doc, "wt") ?: error("impossible d'écrire dans ce dossier")).use { it.write(bytes) }
-        prune(accept, keep)
+        afterDaily(name, keep, accept)
         return doc
+    }
+
+    /**
+     * Après l'écriture de la sauvegarde du jour [name] : les autres sauvegardes du même jour sont retirées
+     * (un seul fichier par jour, même quand l'heure est dans le nom), puis les [keep] plus récentes gardées.
+     */
+    fun afterDaily(name: String, keep: Int, accept: (String) -> Boolean) {
+        val day = dateIn(name)
+        if (day != null) backups(accept).filter { it.name != name && dateIn(it.name) == day }
+            .forEach { runCatching { DocumentsContract.deleteDocument(resolver, uri(it.id)) } }
+        prune(accept, keep)
     }
 
     /** Range ce qui traîne, puis renvoie le fichier [name] dans le dossier de sa semaine (créé au besoin). */

@@ -68,7 +68,7 @@ object AutoBackup {
             val name = "$PREFIX$date.json"
             val target = folder.dailyFile(name, "application/json", auto)
             Backup.export(target)
-            folder.prune(auto, KEEP)
+            folder.afterDaily(name, KEEP, auto)
             app.prefs.setLastAutoBackup(System.currentTimeMillis())
             notifyEntrepot()
             true
