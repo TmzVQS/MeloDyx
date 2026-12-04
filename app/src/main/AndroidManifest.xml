@@ -121,6 +121,10 @@
 
         <!-- Après une mise à jour : reprise des téléchargements et imports en cours -->
         <receiver
+            android:name=".data.EveningReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".update.ResumeAfterUpdateReceiver"
             android:exported="true">
             <intent-filter>

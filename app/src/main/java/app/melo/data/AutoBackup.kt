@@ -52,7 +52,8 @@ object AutoBackup {
         val dir = app.prefs.autoBackupDir.value ?: return@withContext
         val today = java.time.LocalDate.now()
         val done = runCatching { CalendarFolder(app.contentResolver, Uri.parse(dir)).hasDay(today) { it.startsWith(PREFIX) && it.endsWith(".json") } }.getOrDefault(false)
-        if (!done) runNow()
+        // Pas encore faite aujourd'hui, ou données changées depuis la dernière : maintenant
+        if (!done || Freshness.changed(app)) runNow()
     }
 
     /** Écrit une sauvegarde datée dans le dossier choisi. */
@@ -70,6 +71,7 @@ object AutoBackup {
             Backup.export(target)
             folder.afterDaily(name, KEEP, auto)
             app.prefs.setLastAutoBackup(System.currentTimeMillis())
+            Freshness.saved(app)
             notifyEntrepot()
             true
         } catch (t: Throwable) {
