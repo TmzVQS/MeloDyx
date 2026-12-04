@@ -57,6 +57,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,17 +138,19 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     val autoLists by vm.autoPlaylists.collectAsStateWithLifecycle()
     val pins by vm.pins.collectAsStateWithLifecycle()
     // Onglet d'ouverture choisi dans les réglages (ou le dernier ouvert)
-    var view by rememberSaveable {
+    // Onglet : celui où l'on était (retour en arrière depuis un artiste…), sinon celui choisi dans les réglages
+    var view by remember {
         val start = vm.prefs.libraryStartTab.value.let { if (it == "LAST") vm.prefs.libraryLastTab else it }
-        mutableStateOf(LibView.entries.firstOrNull { it.name == start } ?: LibView.SONGS)
+        mutableStateOf(vm.libraryView ?: LibView.entries.firstOrNull { it.name == start } ?: LibView.SONGS)
     }
-    LaunchedEffect(view) { vm.prefs.libraryLastTab = view.name }
+    LaunchedEffect(view) { vm.prefs.libraryLastTab = view.name; vm.libraryView = view }
     var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
     var creatingSmart by remember { mutableStateOf(false) }
     var showTrash by remember { mutableStateOf(false) }
     val trash by vm.trash.collectAsStateWithLifecycle()
     if (showTrash) TrashDialog(vm) { showTrash = false }
-    var filter by rememberSaveable { mutableStateOf("") }
+    var filter by remember { mutableStateOf(vm.libraryFilter) }
+    LaunchedEffect(filter) { vm.libraryFilter = filter }
     var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
     var openAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     val playlistsRequest by vm.libraryPlaylistsRequest.collectAsStateWithLifecycle()
@@ -193,11 +197,8 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
 
     val filtered = remember(all, filter) {
         if (filter.isBlank()) all else {
-            val f = PlaylistImport.norm(filter)
-            all.filter {
-                PlaylistImport.norm(it.title).contains(f) || PlaylistImport.norm(it.artist).contains(f) ||
-                    PlaylistImport.norm(it.album).contains(f)
-            }
+            val f = filter
+            all.filter { matchesQuery(f, it.title, it.artist, it.album) }
         }
     }
     val shown = remember(filtered, sort) {
@@ -207,13 +208,17 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
             LibrarySort.ARTIST -> filtered.sortedWith(compareBy({ it.artist.lowercase() }, { it.album.lowercase() }, { it.trackNumber }))
         }
     }
-    val artists = remember(all) {
+    val artists = remember(all, filter) {
         all.groupBy { it.artist.ifBlank { "—" } }.map { (name, list) -> name to list }.sortedBy { it.first.lowercase() }
+            .filter { matchesQuery(filter, it.first) }
     }
     val sel = selection
     if (sel != null) BackHandler { selection = null }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
+    // Position dans la liste de chaque onglet, retrouvée au retour
+    val listState = remember(view) { vm.libraryScroll[view].let { LazyListState(it?.first ?: 0, it?.second ?: 0) } }
+    DisposableEffect(view, listState) { onDispose { vm.libraryScroll[view] = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset } }
+    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomPadding)) {
         if (sel != null) {
             stickyHeader {
                 val picked = shown.filter { it.id in sel }
@@ -290,10 +295,11 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                 ),
                 selected = view, onSelect = { view = it },
             )
-            if (view == LibView.SONGS || view == LibView.ALBUMS) {
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SearchField(filter, { filter = it }, {}, { filter = "" }, stringResource(R.string.library_filter)) }
+            // Recherche dans les quatre onglets (titre, artiste, album, nom de playlist et ses morceaux)
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SearchField(filter, { filter = it }, {}, { filter = "" }, stringResource(R.string.library_filter)) }
+                if (view == LibView.SONGS || view == LibView.ALBUMS) {
                     Box(Modifier.padding(end = 12.dp)) {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.cd_sort), tint = c.accent) }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -358,10 +364,7 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                 }
             }
             LibView.ALBUMS -> {
-                val shownAlbums = if (filter.isBlank()) albums else {
-                    val f = PlaylistImport.norm(filter)
-                    albums.filter { PlaylistImport.norm(it.name).contains(f) || PlaylistImport.norm(it.artist).contains(f) }
-                }
+                val shownAlbums = if (filter.isBlank()) albums else albums.filter { matchesQuery(filter, it.name, it.artist) }
                 if (shownAlbums.isEmpty()) item {
                     EmptyState(Icons.Rounded.LibraryMusic, stringResource(R.string.albums_empty_title), stringResource(R.string.albums_empty_body))
                 }
@@ -391,6 +394,9 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
             }
             LibView.PLAYLISTS -> {
                 val folder = openFolder
+                // Recherche : nom de la playlist, ou un de ses morceaux (titre, artiste)
+                fun ok(p: ResolvedPlaylist) = filter.isBlank() || matchesQuery(filter, p.playlist.name) ||
+                    p.items.any { matchesQuery(filter, it.entry.title, it.entry.artist) }
                 val folders = playlists.mapNotNull { it.playlist.folder }.distinct().sortedBy { it.lowercase() }
                 item {
                     // Dossier vidé ou supprimé : on revient à la liste
@@ -403,14 +409,14 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                     app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList)
                 }
                 if (folder == null) {
-                    playlistItems(playlists.filter { it.playlist.isFavorites }, coversAsList) { openPlaylist = it }
+                    playlistItems(playlists.filter { it.playlist.isFavorites && ok(it) }, coversAsList) { openPlaylist = it }
                     item { SectionTitle(stringResource(R.string.auto_section)) }
-                    playlistItems(autoLists, coversAsList) { openPlaylist = it }
+                    playlistItems(autoLists.filter { ok(it) }, coversAsList) { openPlaylist = it }
                     if (folders.isNotEmpty() || playlists.any { !it.playlist.isFavorites }) item { SectionTitle(stringResource(R.string.lib_playlists_short)) }
                     items(folders, key = { "folder:$it" }) { f ->
                         FolderListRow(f, playlists.count { it.playlist.folder == f }) { openFolder = f }
                     }
-                    playlistItems(playlists.filter { !it.playlist.isFavorites && it.playlist.folder == null }, coversAsList) { openPlaylist = it }
+                    playlistItems(playlists.filter { !it.playlist.isFavorites && it.playlist.folder == null && ok(it) }, coversAsList) { openPlaylist = it }
                     if (trash.isNotEmpty()) item(key = "trash") {
                         Row(Modifier.fillMaxWidth().clickable { showTrash = true }.padding(horizontal = 20.dp).height(56.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -421,7 +427,7 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                         }
                     }
                 } else {
-                    playlistItems(playlists.filter { it.playlist.folder == folder }, coversAsList) { openPlaylist = it }
+                    playlistItems(playlists.filter { it.playlist.folder == folder && ok(it) }, coversAsList) { openPlaylist = it }
                 }
             }
         }
@@ -628,4 +634,16 @@ fun PlaylistCover(p: ResolvedPlaylist, size: Dp, corner: Dp = 8.dp) {
             Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = c.iconMuted, modifier = Modifier.size(size * 0.42f))
         }
     }
+}
+
+/**
+ * Recherche souple : chaque mot tapé doit se retrouver dans l'un des textes (titre, artiste, album…),
+ * dans n'importe quel ordre, sans tenir compte des accents ni des majuscules.
+ * « the pogue » trouve donc aussi « Pogues, The », et « pogues fairytale » le bon morceau.
+ */
+fun matchesQuery(query: String, vararg fields: String): Boolean {
+    val words = PlaylistImport.norm(query).split(' ').filter { it.isNotEmpty() }
+    if (words.isEmpty()) return true
+    val hay = fields.joinToString(" ") { PlaylistImport.norm(it) }
+    return words.all { hay.contains(it) }
 }

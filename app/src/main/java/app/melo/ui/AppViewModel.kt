@@ -150,6 +150,14 @@ class DownloadedIndex(private val ids: Set<String>, private val keys: Set<String
 
 @OptIn(FlowPreview::class)
 class AppViewModel(application: Application) : AndroidViewModel(application) {
+    /**
+     * Bibliothèque : onglet, recherche et position dans chaque liste, gardés quand on ouvre une autre
+     * page (un artiste, un album…) puis qu'on revient en arrière.
+     */
+    var libraryView: app.melo.ui.screens.LibView? = null
+    var libraryFilter: String = ""
+    val libraryScroll = HashMap<app.melo.ui.screens.LibView, Pair<Int, Int>>()
+
 
     private val app = application as MeloApp
     val prefs = app.prefs
