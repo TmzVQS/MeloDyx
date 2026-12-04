@@ -131,6 +131,8 @@
     <string name="autobackup_disable">Arrêter la sauvegarde automatique</string>
     <string name="autobackup_done">Sauvegarde automatique activée (une par jour, les 7 dernières gardées)</string>
     <string name="autobackup_error">Impossible d\'écrire dans ce dossier.</string>
+    <string name="autobackup_evening">Vérifier aussi vers 23 h 50</string>
+    <string name="autobackup_evening_sub">Pour que les écoutes du soir soient dans la sauvegarde du jour</string>
     <string name="autobackup_now">Sauvegarder maintenant</string>
     <string name="autobackup_now_done">Sauvegardé, rangé par année, mois et semaine dans le dossier choisi</string>
     <string name="m3u_export">Exporter en M3U</string>
@@ -612,7 +614,7 @@
     <string name="set_backup">Sauvegarde</string>
     <string name="backup_export">Exporter une sauvegarde</string>
     <string name="backup_restore">Restaurer une sauvegarde</string>
-    <string name="backup_footer">« Exporter » : une sauvegarde à la main, à l\'endroit que tu choisis. « Sauvegarde automatique » : une fois par jour dans le dossier choisi, rangée par année, mois et semaine : une par jour, mise à jour dans les 6 heures quand tes données changent (dernière vérification vers 23 h 50) ; les 7 dernières sont gardées. Elles contiennent les playlists, dossiers, favoris, historique, réglages, infos corrigées et pochettes. Les morceaux eux-mêmes restent dans Musique/MéloDyx : copie ce dossier sur le nouveau téléphone, puis restaure.</string>
+    <string name="backup_footer">« Exporter » : une sauvegarde à la main, à l\'endroit que tu choisis. « Sauvegarde automatique » : une fois par jour dans le dossier choisi, rangée par année, mois et semaine : une par jour, mise à jour dans les 6 heures quand tes données changent ; les 7 dernières sont gardées. Elles contiennent les playlists, dossiers, favoris, historique, réglages, infos corrigées et pochettes. Les morceaux eux-mêmes restent dans Musique/MéloDyx : copie ce dossier sur le nouveau téléphone, puis restaure.</string>
     <string name="backup_done">Sauvegarde enregistrée.</string>
     <string name="backup_failed">Sauvegarde impossible.</string>
     <string name="restore_done">Sauvegarde restaurée. Playlists : %1$d · favoris : %2$d · historique : %3$d · morceaux reliés à YouTube : %4$d</string>

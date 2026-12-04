@@ -1,5 +1,7 @@
 package app.melo.ui.screens
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Insights
 import androidx.activity.compose.BackHandler
@@ -377,6 +379,17 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                     Action(stringResource(R.string.autobackup_on, last), null, last = false) {}
                     Action(stringResource(R.string.autobackup_now), c.accent, last = false) { vm.autoBackupNow() }
                     Action(stringResource(R.string.autobackup_disable), c.accent, last = false) { vm.disableAutoBackup() }
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    var evening by remember { mutableStateOf(app.melo.data.Freshness.eveningEnabled(ctx)) }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.autobackup_evening), color = c.text, fontSize = 17.sp)
+                            Text(stringResource(R.string.autobackup_evening_sub), color = c.textSecondary, fontSize = 13.sp)
+                        }
+                        Switch(evening, { evening = it; app.melo.data.Freshness.setEvening(ctx, it, app.melo.data.EveningReceiver::class.java) },
+                            colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    }
+                    HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
                 }
                 Action(stringResource(R.string.m3u_export_all), c.accent, last = false) { m3uAllLauncher.launch(null) }
                 Action(stringResource(R.string.backup_restore), c.accent, last = true) {

@@ -36,14 +36,26 @@ object Freshness {
     /** À appeler juste après une sauvegarde réussie (et après avoir noté sa date dans les réglages). */
     fun saved(context: Context) = runCatching { mark(context).writeText(signature(context).toString()) }
 
+    private fun prefs(context: Context) = context.getSharedPreferences("sauvegarde-soir", Context.MODE_PRIVATE)
+
+    /** Dernière vérification vers 23 h 50 : option des réglages, désactivée par défaut (les 6 h suffisent). */
+    fun eveningEnabled(context: Context): Boolean = prefs(context).getBoolean("actif", false)
+
+    fun setEvening(context: Context, on: Boolean, receiver: Class<out BroadcastReceiver>) {
+        prefs(context).edit().putBoolean("actif", on).apply()
+        armEvening(context, receiver)
+    }
+
     /** Réveil du soir (vers 23 h 50) : ce qui a changé dans la soirée part dans la sauvegarde du bon jour. */
     fun armEvening(context: Context, receiver: Class<out BroadcastReceiver>) {
+        val pi = PendingIntent.getBroadcast(context, 2350, Intent(context, receiver), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (!eveningEnabled(context)) { runCatching { alarms.cancel(pi) }; return }
         val now = LocalDateTime.now()
         var at = LocalDate.now().atTime(23, 50)
         if (!at.isAfter(now)) at = at.plusDays(1)
         val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val pi = PendingIntent.getBroadcast(context, 2350, Intent(context, receiver), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // Sans permission spéciale : Android peut le décaler de quelques minutes en veille profonde
-        runCatching { context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi) }
+        runCatching { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi) }
     }
 }
