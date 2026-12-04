@@ -13,7 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 /**
- * Sauvegarde du jour vérifiée toutes les heures et vers 23 h 50, même quand MeloDyx n'est pas ouverte :
+ * Sauvegarde du jour vérifiée toutes les 6 heures et vers 23 h 50, même quand MeloDyx n'est pas ouverte :
  * écrite si elle manque, réécrite si les données ont changé (sinon rien n'est écrit).
  */
 class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -34,7 +34,7 @@ class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWo
         fun schedule(context: Context, enabled: Boolean) {
             val wm = WorkManager.getInstance(context)
             if (!enabled) { wm.cancelUniqueWork(UNIQUE); return }
-            val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(1, TimeUnit.HOURS)
+            val req = PeriodicWorkRequestBuilder<AutoBackupWorker>(6, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
                 .build()
             wm.enqueueUniquePeriodicWork(UNIQUE, ExistingPeriodicWorkPolicy.UPDATE, req)

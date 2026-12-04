@@ -11,7 +11,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * Quand refaire la sauvegarde automatique : vérifié toutes les heures (et vers 23 h 50), sans rien
+ * Quand refaire la sauvegarde automatique : vérifié toutes les 6 heures (et vers 23 h 50), sans rien
  * écrire si les données n'ont pas bougé. La « signature » est la date de la dernière modification des
  * fichiers de données de l'appli (liste [DATA]) : la lire ne coûte presque rien.
  */
