@@ -11,13 +11,12 @@ import kotlinx.coroutines.withContext
 /**
  * Sauvegarde automatique, une fois par jour, dans un dossier choisi par
  * l'utilisateur (sur le téléphone, une carte SD ou un service de stockage).
- * Rangée par année / mois / semaine. Les 7 dernières sont gardées ; les plus anciennes sont effacées.
+ * Rangée par année / mois / semaine, une par jour ; les 7 dernières sont gardées.
  * Faite à l'ouverture de l'appli et par [AutoBackupWorker] même si elle reste fermée.
  */
 object AutoBackup {
 
     private const val PREFIX = "MeloDyx-auto-"
-    private const val INTERVAL_MS = 20L * 3600 * 1000 // « tous les jours » sans glisser d'heure en heure
     private const val KEEP = 7
     private val lock = Mutex()
     private val app get() = MeloApp.instance
@@ -44,11 +43,16 @@ object AutoBackup {
         app.prefs.setAutoBackupDir(null)
     }
 
-    /** Sauvegarde si la dernière a plus d'un jour (à l'ouverture de l'appli et chaque jour en arrière-plan). */
-    suspend fun runIfDue() {
-        if (app.prefs.autoBackupDir.value == null) return
-        if (System.currentTimeMillis() - app.prefs.lastAutoBackup.value < INTERVAL_MS) return
-        runNow()
+    /**
+     * Sauvegarde du jour si elle manque (à l'ouverture de l'appli et toutes les 6 h en arrière-plan) :
+     * une par jour, datée, même si rien n'a changé. Avant, la règle « plus de 20 h depuis la dernière »
+     * pouvait sauter un jour (sauvegarde la veille au soir, appli ouverte le lendemain midi).
+     */
+    suspend fun runIfDue() = withContext(Dispatchers.IO) {
+        val dir = app.prefs.autoBackupDir.value ?: return@withContext
+        val today = java.time.LocalDate.now()
+        val done = runCatching { CalendarFolder(app.contentResolver, Uri.parse(dir)).hasDay(today) { it.startsWith(PREFIX) && it.endsWith(".json") } }.getOrDefault(false)
+        if (!done) runNow()
     }
 
     /** Écrit une sauvegarde datée dans le dossier choisi. */
@@ -60,19 +64,13 @@ object AutoBackup {
             // Rangée par année / mois / semaine (comme l'Entrepôt sur l'ordinateur)
             val folder = CalendarFolder(app.contentResolver, Uri.parse(dir))
             val auto = { n: String -> n.startsWith(PREFIX) && n.endsWith(".json") }
-            folder.tidy(auto)
             val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
             val name = "$PREFIX$date.json"
-            val target = folder.backups(auto).firstOrNull { it.name == name }
-                ?.let { DocumentsContract.buildDocumentUriUsingTree(Uri.parse(dir), it.id) }
-                ?: DocumentsContract.createDocument(app.contentResolver,
-                    DocumentsContract.buildDocumentUriUsingTree(Uri.parse(dir), folder.dirFor(java.time.LocalDate.now())), "application/json", name)
-                ?: return@withContext false
+            val target = folder.dailyFile(name, "application/json", auto)
             Backup.export(target)
+            folder.prune(auto, KEEP)
             app.prefs.setLastAutoBackup(System.currentTimeMillis())
             notifyEntrepot()
-            // Seulement les 7 plus récentes (le nom contient la date)
-            folder.prune(auto, KEEP)
             true
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t

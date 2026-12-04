@@ -9,7 +9,7 @@ import java.util.Locale
 
 /**
  * Rangement des sauvegardes dans le dossier choisi, par année, mois et semaine :
- * « 2026 / 12 - Décembre / Semaine 49 (30 nov. - 6 déc.) / fichier ». Les mêmes noms que l'Entrepôt
+ * « 2026 / 12 - Décembre / Semaine 49 (30 nov. - 6 déc.) / fichier du jour ». Les mêmes noms que l'Entrepôt
  * sur l'ordinateur ; le numéro devant le mois et la semaine garde les dossiers dans l'ordre.
  * Même si on déplace les dossiers, la date reste lisible dans le nom de chaque fichier.
  */
@@ -58,23 +58,35 @@ class CalendarFolder(private val resolver: ContentResolver, private val tree: Ur
     }
 
     /**
-     * Écrit [bytes] sous [name] dans le dossier de son jour (la date est lue dans le nom), en remplaçant
-     * le fichier du même nom s'il existe déjà, où qu'il soit rangé. Renvoie l'adresse du fichier.
+     * Sauvegarde du jour : écrit [bytes] sous [name] dans le dossier de sa semaine (la date est lue dans le
+     * nom), en remplaçant le fichier du même nom s'il existe. Range aussi les sauvegardes mal placées et ne
+     * garde que les [keep] plus récentes. Renvoie l'adresse du fichier écrit.
      */
-    fun write(name: String, mime: String, bytes: ByteArray, accept: (String) -> Boolean): Uri {
-        val existing = backups(accept).firstOrNull { it.name == name }
-        val doc = existing?.let { uri(it.id) }
-            ?: DocumentsContract.createDocument(resolver, uri(dirFor(dateIn(name) ?: LocalDate.now())), mime, name)
-            ?: error("impossible de créer le fichier")
+    fun saveDaily(name: String, mime: String, bytes: ByteArray, keep: Int, accept: (String) -> Boolean): Uri {
+        val doc = dailyFile(name, mime, accept)
         (resolver.openOutputStream(doc, "wt") ?: error("impossible d'écrire dans ce dossier")).use { it.write(bytes) }
+        prune(accept, keep)
         return doc
     }
 
-    /** Range dans les dossiers du calendrier les sauvegardes laissées à la racine (versions précédentes). */
+    /** Range ce qui traîne, puis renvoie le fichier [name] dans le dossier de sa semaine (créé au besoin). */
+    fun dailyFile(name: String, mime: String, accept: (String) -> Boolean): Uri {
+        tidy(accept)
+        val dir = dirFor(dateIn(name) ?: LocalDate.now())
+        return children(dir).orEmpty().firstOrNull { !it.dir && it.name == name }?.let { uri(it.id) }
+            ?: DocumentsContract.createDocument(resolver, uri(dir), mime, name)
+            ?: error("impossible de créer le fichier")
+    }
+
+    /** Y a-t-il déjà une sauvegarde datée de [day] ? */
+    fun hasDay(day: LocalDate, accept: (String) -> Boolean): Boolean = backups(accept).any { dateIn(it.name) == day }
+
+    /** Range les sauvegardes qui ne sont pas dans le dossier de leur semaine (à la racine, dans un autre dossier…). */
     fun tidy(accept: (String) -> Boolean) {
-        for (b in backups(accept).filter { it.parentId == rootId }) {
+        for (b in backups(accept)) {
             val d = dateIn(b.name) ?: continue
-            runCatching { DocumentsContract.moveDocument(resolver, uri(b.id), uri(rootId), uri(dirFor(d))) }
+            val target = dirFor(d)
+            if (b.parentId != target) runCatching { DocumentsContract.moveDocument(resolver, uri(b.id), uri(b.parentId), uri(target)) }
         }
     }
 
