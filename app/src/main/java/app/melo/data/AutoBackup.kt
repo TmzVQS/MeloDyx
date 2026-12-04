@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 /**
  * Sauvegarde automatique, une fois par jour, dans un dossier choisi par
  * l'utilisateur (sur le téléphone, une carte SD ou un service de stockage).
- * Les 7 dernières sont gardées ; les plus anciennes sont effacées.
+ * Rangée par année / mois / semaine. Les 7 dernières sont gardées ; les plus anciennes sont effacées.
  * Faite à l'ouverture de l'appli et par [AutoBackupWorker] même si elle reste fermée.
  */
 object AutoBackup {
@@ -57,20 +57,22 @@ object AutoBackup {
         // Déjà en cours : pas de seconde sauvegarde en parallèle
         if (!lock.tryLock()) return@withContext false
         try {
-            val tree = Uri.parse(dir)
-            val resolver = app.contentResolver
-            val dirDoc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            // Rangée par année / mois / semaine (comme l'Entrepôt sur l'ordinateur)
+            val folder = CalendarFolder(app.contentResolver, Uri.parse(dir))
+            val auto = { n: String -> n.startsWith(PREFIX) && n.endsWith(".json") }
+            folder.tidy(auto)
             val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
             val name = "$PREFIX$date.json"
-            val children = listChildren(tree, dirDoc)
-            val target = children[name] ?: DocumentsContract.createDocument(resolver, dirDoc, "application/json", name)
+            val target = folder.backups(auto).firstOrNull { it.name == name }
+                ?.let { DocumentsContract.buildDocumentUriUsingTree(Uri.parse(dir), it.id) }
+                ?: DocumentsContract.createDocument(app.contentResolver,
+                    DocumentsContract.buildDocumentUriUsingTree(Uri.parse(dir), folder.dirFor(java.time.LocalDate.now())), "application/json", name)
                 ?: return@withContext false
             Backup.export(target)
             app.prefs.setLastAutoBackup(System.currentTimeMillis())
             notifyEntrepot()
-            // Seulement les 7 plus récentes (le nom contient la date : l'ordre alphabétique suffit)
-            listChildren(tree, dirDoc).filterKeys { it.startsWith(PREFIX) }.toSortedMap().entries.toList()
-                .dropLast(KEEP).forEach { (_, uri) -> runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
+            // Seulement les 7 plus récentes (le nom contient la date)
+            folder.prune(auto, KEEP)
             true
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
@@ -86,15 +88,5 @@ object AutoBackup {
      */
     private fun notifyEntrepot() {
         runCatching { app.sendBroadcast(Intent("app.entrepot.SAUVEGARDE_PRETE").setPackage("app.entrepot")) }
-    }
-
-    private fun listChildren(tree: Uri, dirDoc: Uri): Map<String, Uri> {
-        val out = HashMap<String, Uri>()
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(dirDoc))
-        app.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-            null, null, null)?.use { c ->
-            while (c.moveToNext()) out[c.getString(1)] = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
-        }
-        return out
     }
 }
