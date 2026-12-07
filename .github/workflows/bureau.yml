@@ -49,4 +49,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" "dist/${{ matrix.asset }}" --clobber || gh release create "${GITHUB_REF_NAME}" "dist/${{ matrix.asset }}" --title "MéloDyx ordinateur ${GITHUB_REF_NAME#bureau-v}" --notes "MéloDyx pour Mac, Windows et Linux."
+        run: gh release upload "${GITHUB_REF_NAME}" "dist/${{ matrix.asset }}" --clobber || gh release create "${GITHUB_REF_NAME}" "dist/${{ matrix.asset }}" --title "MéloDyx ordinateur ${GITHUB_REF_NAME#bureau-v}" --notes "MéloDyx pour Mac, Windows et Linux." --latest=false
