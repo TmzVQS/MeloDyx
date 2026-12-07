@@ -238,7 +238,14 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             if (source.value != "wifi") downloadMissing()
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
-            setState(p.id, State.Failed(t.message ?: "échec"))
+            val unreachable = t !is IllegalStateException
+            setState(p.id, State.Failed(when {
+                // Un iPhone met MéloDyx en pause en arrière-plan : c'est lui qui se synchronise en s'ouvrant
+                unreachable && p.platform.startsWith("iOS", ignoreCase = true) || unreachable && p.platform.startsWith("iPad", ignoreCase = true) ->
+                    "iPhone en veille : ouvre MéloDyx sur l'iPhone, il se synchronise tout seul avec ce téléphone"
+                unreachable -> "Injoignable : appareil allumé, MéloDyx ouvert, même Wi-Fi ?"
+                else -> t.message ?: "échec"
+            }))
         }
     }
 
@@ -347,6 +354,12 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             val ok = key != null && SyncProtocol.timeOk(time) && headers["x-body-sha256"]?.lowercase() == sha &&
                 SyncProtocol.signature(key, method, target, time, sha) == headers["x-melo-sig"]
             if (!ok || key == null) return respond(out, 401, "Signature refusée".toByteArray())
+            // L'appareil qui appelle : on retient son adresse actuelle (un iPhone a le port fixe 47412)
+            if (!pairing) _peers.value.firstOrNull { it.id == headers["x-melo-device"] }?.let { p ->
+                val ip = socket.inetAddress?.hostAddress
+                val port = if (p.platform.startsWith("iOS", true) || p.platform.startsWith("iPad", true)) 47412 else p.port
+                if (ip != null && (ip != p.ip || port != p.port)) savePeer(p.copy(ip = ip, port = port))
+            }
             fun sealed(o: String) = respond(out, 200, SyncProtocol.seal(o.toByteArray(), key), "application/x-melodyx")
             when {
                 method == "GET" && path == "/v1/etat" -> respond(out, 200, JSONObject(me(app).toString()).put("version", SyncProtocol.VERSION).toString().toByteArray(), "application/json")
