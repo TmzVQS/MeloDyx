@@ -581,7 +581,8 @@ private fun CategoryRow(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = c.text, fontSize = 17.sp)
-            Text(subtitle, color = if (highlight) c.accent else c.textSecondary, fontSize = 13.sp, maxLines = 2)
+            Text(subtitle, color = if (highlight) c.accent else c.textSecondary, fontSize = 13.sp, maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
     }

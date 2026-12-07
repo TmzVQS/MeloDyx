@@ -146,6 +146,9 @@ fun MiniPlayer(player: PlayerConnection, now: NowPlaying, onOpen: () -> Unit, mo
                 fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        IconButton(onClick = player::previous) {
+            Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.cd_previous), tint = c.text, modifier = Modifier.size(28.dp))
+        }
         IconButton(onClick = player::togglePlay) {
             if (buffering && !playing) CircularProgressIndicator(Modifier.size(20.dp), color = c.text, strokeWidth = 2.dp)
             else Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,

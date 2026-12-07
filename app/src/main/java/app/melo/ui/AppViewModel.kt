@@ -508,6 +508,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val libraryPlaylistsRequest: StateFlow<Int> = _libraryPlaylistsRequest.asStateFlow()
     fun showLibraryPlaylists() { _libraryPlaylistsRequest.value++ }
 
+    private val _libraryHomeRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** « Bibliothèque » touchée de nouveau : on ferme la playlist, l'album ou le dossier ouvert. */
+    val libraryHomeRequest: kotlinx.coroutines.flow.StateFlow<Int> = _libraryHomeRequest
+    fun libraryHome() { _libraryHomeRequest.value++ }
+
     /**
      * Artistes les plus présents dans la bibliothèque (morceaux et playlists importées) :
      * de quoi proposer des mix avant même d'avoir écouté quoi que ce soit.

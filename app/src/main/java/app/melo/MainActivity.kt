@@ -257,10 +257,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 now?.let {
-                    MiniPlayer(vm.player, it, onOpen = { openPlayer.value = true })
-                    Spacer(Modifier.height(8.dp))
+                    // Fond plein sous le mini-lecteur, collé à la barre d'onglets : plus de toucher qui
+                    // traverse jusqu'à la liste derrière
+                    Box(Modifier.fillMaxWidth().background(c.background)
+                        .clickable(interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                        .padding(top = 6.dp, bottom = 6.dp)) {
+                        MiniPlayer(vm.player, it, onOpen = { openPlayer.value = true })
+                    }
                 }
-                BottomBar(tab, activeDownloads = activeDownloads) { t -> tab = t; settings = false; vm.closeRoutes() }
+                BottomBar(tab, activeDownloads = activeDownloads) { t ->
+                    // « Bibliothèque » touchée alors qu'on y est déjà (dans une playlist, un album…) : retour à son accueil
+                    if (t == Tab.LIBRARY && tab == Tab.LIBRARY && !settings && routes.isEmpty()) vm.libraryHome()
+                    tab = t; settings = false; vm.closeRoutes()
+                }
             }
 
             AnimatedVisibility(

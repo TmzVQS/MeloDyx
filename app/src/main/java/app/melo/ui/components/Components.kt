@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -352,7 +353,7 @@ fun SearchField(
 fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val c = Melo.colors
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 20.dp).height(36.dp).clip(RoundedCornerShape(10.dp))
+        modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 36.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(RoundedCornerShape(10.dp))
             .background(c.surface).padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -364,8 +365,11 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                     .clickable { onSelect(value) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (on) c.text else c.textSecondary)
+                // Une seule ligne, qui rapetisse avec un gros texte au lieu d'être coupée
+                androidx.compose.foundation.text.BasicText(label, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
+                    style = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (on) c.text else c.textSecondary),
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp, stepSize = 0.5.sp))
             }
         }
     }

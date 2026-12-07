@@ -875,6 +875,8 @@
     <string name="cd_play">Lecture</string>
     <string name="cd_pause">Pause</string>
     <string name="cd_next">Morceau suivant</string>
+    <string name="playlist_filter">Chercher un titre ou un artiste</string>
+    <string name="playlist_filter_none">Aucun titre ne correspond.</string>
     <string name="cd_previous">Morceau précédent</string>
     <string name="cd_shuffle">Lecture aléatoire</string>
     <string name="cd_repeat">Répéter</string>

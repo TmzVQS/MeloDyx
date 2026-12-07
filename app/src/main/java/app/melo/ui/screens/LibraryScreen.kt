@@ -161,6 +161,11 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
             view = LibView.PLAYLISTS; openPlaylist = null; openAlbum = null; openFolder = null
         }
     }
+    val homeRequest by vm.libraryHomeRequest.collectAsStateWithLifecycle()
+    var handledHome by rememberSaveable { mutableStateOf(homeRequest) }
+    LaunchedEffect(homeRequest) {
+        if (homeRequest != handledHome) { handledHome = homeRequest; openPlaylist = null; openAlbum = null; openFolder = null }
+    }
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     var creating by remember { mutableStateOf(false) }
     var addTo by remember { mutableStateOf<List<PlaylistEntry>?>(null) }

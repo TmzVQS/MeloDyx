@@ -107,6 +107,12 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
     var selection by remember { mutableStateOf<Set<String>?>(null) }
     var addTo by remember { mutableStateOf<List<PlaylistEntry>?>(null) }
     val deleter = rememberTrackDeleter(vm) { selection = null }
+    // Recherche dans une grande playlist (titre, artiste, album)
+    var filter by androidx.compose.runtime.saveable.rememberSaveable(pid) { mutableStateOf("") }
+    val shown = remember(p.items, filter) {
+        if (filter.isBlank()) p.items
+        else p.items.filter { matchesQuery(filter, it.entry.title, it.entry.artist, it.local?.title.orEmpty(), it.local?.artist.orEmpty(), it.local?.album.orEmpty()) }
+    }
     val coverVersions by vm.coverVersions.collectAsStateWithLifecycle()
     val hasCover = coverVersions.containsKey(pid)
     val exportM3u = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -278,9 +284,15 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                 }
             }
             Spacer(Modifier.height(10.dp))
+            if (p.items.size >= 8) {
+                app.melo.ui.components.SearchField(filter, { filter = it }, {}, { filter = "" }, stringResource(R.string.playlist_filter))
+                if (filter.isNotBlank() && shown.isEmpty()) Text(stringResource(R.string.playlist_filter_none), color = c.textSecondary, fontSize = 14.sp,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
+                Spacer(Modifier.height(8.dp))
+            }
         }
 
-        itemsIndexed(p.items, key = { _, e -> e.entry.id }) { _, e ->
+        itemsIndexed(shown, key = { _, e -> e.entry.id }) { _, e ->
             val toggle = { selection = sel?.let { if (e.entry.id in it) it - e.entry.id else it + e.entry.id } }
             val startSelection = { selection = (sel ?: emptySet()) + e.entry.id }
             val file = e.local

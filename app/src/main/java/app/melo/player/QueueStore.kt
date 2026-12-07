@@ -16,6 +16,8 @@ import java.io.File
 class QueueStore(context: Context) {
 
     private val file = File(context.filesDir, "queue.json")
+    /** Position seule (quelques octets) : réécrite toutes les 15 s pendant la lecture, au lieu de toute la file. */
+    private val posFile = File(context.filesDir, "queue-pos.txt")
     private val modes = context.getSharedPreferences("lecture", Context.MODE_PRIVATE)
 
     /** Boucle (Player.REPEAT_MODE_…) et lecture aléatoire, gardées d'une ouverture à l'autre. */
@@ -49,15 +51,15 @@ class QueueStore(context: Context) {
         runCatching {
             tmp.writeText(o.toString())
             if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            posFile.delete()
         }
     }
 
     /** Met seulement à jour la position (sans réécrire toute la file si elle n'a pas changé). */
     @Synchronized
     fun savePosition(index: Int, positionMs: Long) {
-        val o = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return
-        o.put("index", index).put("pos", positionMs)
-        runCatching { file.writeText(o.toString()) }
+        if (!file.exists()) return
+        runCatching { posFile.writeText("$index\t$positionMs") }
     }
 
     @Synchronized
@@ -93,9 +95,13 @@ class QueueStore(context: Context) {
                 )
                 .build()
         }
+        // La position la plus récente est dans le petit fichier (s'il existe)
+        val pos = runCatching { posFile.readText().split('\t').let { it[0].toInt() to it[1].toLong() } }.getOrNull()
+        val index = pos?.first ?: o.optInt("index")
+        val ms = pos?.second ?: o.optLong("pos")
         if (items.isEmpty()) null
-        else Saved(items, o.optInt("index").coerceIn(0, items.lastIndex), o.optLong("pos").coerceAtLeast(0))
+        else Saved(items, index.coerceIn(0, items.lastIndex), ms.coerceAtLeast(0))
     }.getOrNull()
 
-    fun clear() { file.delete() }
+    fun clear() { file.delete(); posFile.delete() }
 }
