@@ -125,4 +125,6 @@ dependencies {
     implementation(libs.reorderable)
     // Vérification des concerts en arrière-plan
     implementation(libs.work.runtime)
+    // QR codes de jumelage avec mes autres appareils (sans services Google)
+    implementation(libs.zxing.embedded)
 }

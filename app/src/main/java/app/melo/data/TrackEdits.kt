@@ -75,12 +75,21 @@ class TrackEdits(context: Context) {
     fun removeCover(displayName: String) = covers.remove(coverKey(displayName))
     fun coverFile(displayName: String): File? = covers.file(coverKey(displayName))
 
+    fun encodeMap(map: Map<String, TrackEdit>): JSONObject = encode(map)
+
     /** Toutes les corrections, pour la sauvegarde. */
     fun exportJson(): JSONObject = encode(_edits.value)
 
     @Synchronized
     fun importJson(o: JSONObject) {
         _edits.value = _edits.value + decode(o)
+        persist()
+    }
+
+    /** Remplace toutes les corrections (résultat d'une fusion). */
+    @Synchronized
+    fun replaceAll(map: Map<String, TrackEdit>) {
+        _edits.value = map
         persist()
     }
 
@@ -98,7 +107,7 @@ class TrackEdits(context: Context) {
         fun coverKey(displayName: String): String =
             MessageDigest.getInstance("SHA-1").digest(displayName.toByteArray()).joinToString("") { "%02x".format(it) }
 
-        private fun encode(map: Map<String, TrackEdit>) = JSONObject().apply {
+        fun encode(map: Map<String, TrackEdit>) = JSONObject().apply {
             map.forEach { (name, e) ->
                 put(name, JSONObject().apply {
                     e.title?.let { put("title", it) }
@@ -109,7 +118,7 @@ class TrackEdits(context: Context) {
             }
         }
 
-        private fun decode(o: JSONObject): Map<String, TrackEdit> = o.keys().asSequence().mapNotNull { name ->
+        fun decode(o: JSONObject): Map<String, TrackEdit> = o.keys().asSequence().mapNotNull { name ->
             val e = o.optJSONObject(name) ?: return@mapNotNull null
             name to TrackEdit(
                 title = e.optString("title").ifBlank { null },

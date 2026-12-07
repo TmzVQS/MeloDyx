@@ -660,10 +660,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun restoreBackup(source: android.net.Uri) {
+    fun restoreBackup(source: android.net.Uri, merge: Boolean = false) {
         viewModelScope.launch {
             val msg = try {
-                val r = Backup.restore(source)
+                val r = Backup.restore(source, merge)
                 str(R.string.restore_done, r.playlists, r.favorites, r.history, r.relinked)
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t

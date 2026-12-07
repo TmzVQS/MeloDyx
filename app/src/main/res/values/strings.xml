@@ -621,7 +621,7 @@
     <string name="restore_invalid">Ce fichier n\'est pas une sauvegarde MéloDyx.</string>
     <string name="restore_failed">Restauration impossible.</string>
     <string name="restore_confirm_title">Restaurer cette sauvegarde ?</string>
-    <string name="restore_confirm_body">Les playlists de la sauvegarde remplacent celles du même nom d\'origine, les autres sont gardées. Les favoris et l\'historique sont fusionnés. Les réglages sont remplacés.</string>
+    <string name="restore_confirm_body">Les playlists de la sauvegarde remplacent celles du même nom d\'origine, les autres sont gardées. Les favoris et l\'historique sont fusionnés. Les réglages sont remplacés. « Fusionner » réunit tout sans rien perdre ni toucher aux réglages (sauvegarde d\'un iPhone ou d\'un autre appareil).</string>
     <string name="restore_ok">Restaurer</string>
 
     <!-- Historique -->
@@ -982,4 +982,7 @@
     <string name="search_playlists">Rechercher une playlist</string>
     <string name="new_playlist_named">Nouvelle playlist « %1$s »</string>
     <string name="no_playlist_match">Aucune playlist ne contient « %1$s ».</string>
+    <string name="set_cat_devices">Mes appareils</string>
+    <string name="set_cat_devices_sub">Synchroniser playlists et morceaux avec l\'iPhone, le Mac, le PC</string>
+    <string name="restore_merge">Fusionner</string>
 </resources>

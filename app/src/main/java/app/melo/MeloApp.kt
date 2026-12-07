@@ -61,6 +61,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     lateinit var audioFx: app.melo.player.AudioFx; private set
     lateinit var forYou: app.melo.data.ForYou; private set
     lateinit var concerts: app.melo.data.Concerts; private set
+    lateinit var sync: app.melo.sync.SyncManager; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -90,6 +91,11 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         player = PlayerConnection(this)
         updater = Updater(this)
         playlists = LocalPlaylists(this, getString(R.string.favorites))
+        // Synchronisation avec mes autres appareils (iPhone, ordinateur) par le Wi-Fi
+        sync = app.melo.sync.SyncManager(this, scope)
+        playlists.onChange = { sync.dataChanged() }
+        history.onChange = { sync.dataChanged() }
+        sync.start()
         lyrics = LyricsRepo(this)
         covers = PlaylistCovers(this)
         newReleases = app.melo.data.NewReleases(this)

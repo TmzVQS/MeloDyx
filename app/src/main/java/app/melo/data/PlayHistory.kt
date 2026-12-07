@@ -57,7 +57,11 @@ class PlayHistory(context: Context, private val scope: CoroutineScope) {
         _stats.value = _stats.value + (entry.id to stat)
         scheduleSave()
         scope.launch(Dispatchers.IO) { appendLog(listOf(Listen(at, entry.id, entry.title, entry.artist, entry.durationSec))) }
+        onChange?.invoke()
     }
+
+    /** Appelé après une nouvelle écoute (synchronisation avec les autres appareils). */
+    @Volatile var onChange: (() -> Unit)? = null
 
     private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
 
@@ -98,6 +102,17 @@ class PlayHistory(context: Context, private val scope: CoroutineScope) {
             if (l.at <= 0 || l.id.isBlank() || (l.at to l.id) in known) null else l
         }.sortedBy { it.at }
         if (fresh.isNotEmpty()) appendLog(fresh)
+    }
+
+    /** Remplace totaux et journal par le résultat d'une fusion (synchronisation, import fusionné). */
+    fun replaceAll(stats: List<PlayStat>, log: List<Listen>) {
+        synchronized(logLock) {
+            val tmp = File(logFile.parentFile, "listens.tsv.tmp")
+            tmp.writeText(log.sortedBy { it.at }.joinToString("") { l -> "${l.at}\t${clean(l.id)}\t${l.durationSec}\t${clean(l.artist)}\t${clean(l.title)}\n" })
+            if (!tmp.renameTo(logFile)) { logFile.delete(); tmp.renameTo(logFile) }
+        }
+        synchronized(this) { _stats.value = stats.associateBy { it.entry.id } }
+        scheduleSave()
     }
 
     /** Le même titre change d'identifiant (fichier retrouvé, format changé) : on fusionne. */
@@ -204,7 +219,7 @@ class PlayHistory(context: Context, private val scope: CoroutineScope) {
     private fun load(): Map<String, PlayStat> =
         runCatching { decode(JSONArray(file.readText())).associateBy { it.entry.id } }.getOrDefault(emptyMap())
 
-    private companion object {
+    companion object {
         fun encode(list: Collection<PlayStat>) = JSONArray().apply {
             list.forEach { s ->
                 put(JSONObject().apply {

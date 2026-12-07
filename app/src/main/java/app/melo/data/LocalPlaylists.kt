@@ -22,6 +22,8 @@ data class PlaylistEntry(
     val artist: String,
     val durationSec: Long,
     val thumbnailUrl: String?,
+    /** Date d'ajout à la playlist (0 = inconnue) : sert à fusionner avec les autres appareils. */
+    val addedAt: Long = 0L,
 ) {
     val isLocalOnly: Boolean get() = id.startsWith(LOCAL_PREFIX)
     val localMediaId: Long? get() = if (isLocalOnly) id.removePrefix(LOCAL_PREFIX).toLongOrNull() else null
@@ -87,6 +89,10 @@ data class LocalPlaylist(
     val autoDownload: Boolean = false,
     /** Dernière synchronisation réussie (0 = jamais). */
     val lastSync: Long = 0L,
+    /** Date de retrait de chaque titre retiré (fusion avec les autres appareils, cf. docs/SYNCHRO.md). */
+    val removedAt: Map<String, Long> = emptyMap(),
+    /** Version de la pochette choisie sur un autre appareil (gardée telle quelle). */
+    val coverVersion: Long = 0L,
 ) {
     val isFavorites: Boolean get() = id == LocalPlaylists.FAVORITES_ID
     val isSmart: Boolean get() = smart != null
@@ -113,6 +119,13 @@ data class LocalPlaylist(
 class LocalPlaylists(context: Context, private val favoritesName: String) {
 
     private val file = File(context.filesDir, "playlists.json")
+    private val tombFile = File(context.filesDir, "playlists-effacees.json")
+
+    /** Playlists effacées pour de bon (identifiant → date) : une synchronisation ne les ramène pas. */
+    @Volatile var tombstones: Map<String, Long> = runCatching {
+        val o = JSONObject(tombFile.readText()); o.keys().asSequence().associateWith { o.getLong(it) }
+    }.getOrDefault(emptyMap())
+        private set
 
     private val loaded = load()
     private val _all = MutableStateFlow(withFavorites(loaded.filter { it.deletedAt == 0L }))
@@ -148,7 +161,8 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
     /** Comme [saveImported], et renvoie aussi le nombre de titres réellement ajoutés. */
     @Synchronized
     fun saveImportedCounting(name: String, sourceKey: String?, tracks: List<Track>, autoDownload: Boolean? = null): Pair<LocalPlaylist, Int> {
-        val incoming = tracks.distinctBy { it.id }.map(PlaylistEntry::of)
+        val stamp = System.currentTimeMillis()
+        val incoming = tracks.distinctBy { it.id }.map { PlaylistEntry.of(it).copy(addedAt = stamp) }
         val existing = sourceKey?.let { key -> _all.value.firstOrNull { it.sourceKey == key } }
         val now = System.currentTimeMillis()
         var addedCount: Int
@@ -219,10 +233,12 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
         var count = 0
         update(playlistId) { p ->
             val known = p.entries.mapTo(HashSet()) { it.id }
-            val fresh = entries.distinctBy { it.id }.filter { it.id !in known }
+            val now = System.currentTimeMillis()
+            val fresh = entries.distinctBy { it.id }.filter { it.id !in known }.map { it.copy(addedAt = now) }
             count = fresh.size
             val ids = fresh.mapTo(HashSet()) { it.id }
-            p.copy(entries = p.entries + fresh, removed = p.removed - ids, removedEntries = p.removedEntries.filter { it.id !in ids })
+            p.copy(entries = p.entries + fresh, removed = p.removed - ids, removedEntries = p.removedEntries.filter { it.id !in ids },
+                removedAt = p.removedAt - ids)
         }
         return count
     }
@@ -234,6 +250,7 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
             entries = p.entries.filter { it.id !in entryIds },
             removed = p.removed + entryIds,
             removedEntries = (p.removedEntries + gone).distinctBy { it.id },
+            removedAt = p.removedAt + entryIds.associateWith { System.currentTimeMillis() },
         )
     }
 
@@ -249,7 +266,8 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
             val known = p.entries.mapTo(HashSet()) { it.id }
             val back = p.removedEntries.filter { it.id !in known }
             count = back.size
-            p.copy(entries = p.entries + back, removed = emptySet(), removedEntries = emptyList())
+            val now = System.currentTimeMillis()
+            p.copy(entries = p.entries + back.map { it.copy(addedAt = now) }, removed = emptySet(), removedEntries = emptyList(), removedAt = emptyMap())
         }
         return count
     }
@@ -299,6 +317,7 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
     fun emptyTrash(): List<LocalPlaylist> {
         val gone = _trash.value
         _trash.value = emptyList()
+        tombstones = tombstones + gone.associate { it.id to System.currentTimeMillis() }
         persist()
         return gone
     }
@@ -306,6 +325,7 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
     /** Supprime définitivement (la pochette est effacée par l'appelant). */
     @Synchronized
     fun deleteForever(id: String) {
+        tombstones = tombstones + (id to System.currentTimeMillis())
         _trash.value = _trash.value.filter { it.id != id }
         persist()
     }
@@ -340,11 +360,12 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
     fun toggleFavorite(entry: PlaylistEntry): Boolean {
         val fav = favorites()
         return if (fav.entries.any { it.id == entry.id }) {
-            update(FAVORITES_ID) { p -> p.copy(entries = p.entries.filter { it.id != entry.id }) }
+            remove(FAVORITES_ID, setOf(entry.id))
             false
         } else {
             // Le dernier favori ajouté apparaît en premier, comme sur les autres applis
-            update(FAVORITES_ID) { p -> p.copy(entries = listOf(entry) + p.entries) }
+            update(FAVORITES_ID) { p -> p.copy(entries = listOf(entry.copy(addedAt = System.currentTimeMillis())) + p.entries,
+                removed = p.removed - entry.id, removedAt = p.removedAt - entry.id, removedEntries = p.removedEntries.filter { it.id != entry.id }) }
             true
         }
     }
@@ -397,6 +418,22 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
         commit(byId.values.toList())
     }
 
+    /** Remplace tout par le résultat d'une fusion (synchronisation ou import fusionné). */
+    @Synchronized
+    fun replaceAll(list: List<LocalPlaylist>, tombs: Map<String, Long>) {
+        tombstones = tombs
+        val limit = System.currentTimeMillis() - TRASH_DAYS * 24L * 3600 * 1000
+        val alive = list.filter { it.id !in tombs }
+        _trash.value = alive.filter { it.deletedAt > limit }.sortedByDescending { it.deletedAt }
+        commit(alive.filter { it.deletedAt == 0L })
+    }
+
+    /** Encodage au format de stockage (sauvegardes, synchronisation). */
+    fun encodeList(list: List<LocalPlaylist>): JSONArray = encode(list)
+
+    /** Décodage du format de stockage (sauvegardes, synchronisation). */
+    fun decode(arr: JSONArray): List<LocalPlaylist> = parseArray(arr)
+
     private fun parse(text: String): List<LocalPlaylist> = parseArray(JSONArray(text))
 
     private fun parseArray(arr: JSONArray): List<LocalPlaylist> = run {
@@ -412,8 +449,10 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
                 entries = (0 until e.length()).map { j ->
                     val t = e.getJSONObject(j)
                     PlaylistEntry(t.getString("id"), t.optString("title"), t.optString("artist"),
-                        t.optLong("dur"), t.optString("thumb").ifBlank { null })
+                        t.optLong("dur"), t.optString("thumb").ifBlank { null }, t.optLong("at", 0L))
                 },
+                removedAt = o.optJSONObject("removedAt")?.let { ra -> ra.keys().asSequence().associateWith { ra.optLong(it) } } ?: emptyMap(),
+                coverVersion = o.optLong("coverVersion", 0L),
                 removed = if (r == null) emptySet() else (0 until r.length()).mapTo(HashSet()) { r.getString(it) },
                 folder = o.optString("folder").ifBlank { null },
                 smart = o.optJSONObject("smart")?.let(::decodeRules),
@@ -448,6 +487,8 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
         val tmp = File(file.parentFile, "playlists.json.tmp")
         tmp.writeText(arr.toString())
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        runCatching { tombFile.writeText(JSONObject(tombstones as Map<*, *>).toString()) }
+        onChange?.invoke()
     }
 
     private fun encode(list: List<LocalPlaylist>): JSONArray {
@@ -461,11 +502,14 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
                 put("autoSync", p.autoSync); put("autoDownload", p.autoDownload); put("lastSync", p.lastSync)
                 put("deletedAt", p.deletedAt)
                 put("removedEntries", entriesJson(p.removedEntries))
+                if (p.removedAt.isNotEmpty()) put("removedAt", JSONObject(p.removedAt as Map<*, *>))
+                if (p.coverVersion > 0) put("coverVersion", p.coverVersion)
                 put("entries", JSONArray().apply {
                     p.entries.forEach { t ->
                         put(JSONObject().apply {
                             put("id", t.id); put("title", t.title); put("artist", t.artist)
                             put("dur", t.durationSec); put("thumb", t.thumbnailUrl ?: "")
+                            if (t.addedAt > 0) put("at", t.addedAt)
                         })
                     }
                 })
@@ -488,6 +532,9 @@ class LocalPlaylists(context: Context, private val favoritesName: String) {
         PlaylistEntry(t.optString("id").ifBlank { return@mapNotNull null }, t.optString("title"), t.optString("artist"),
             t.optLong("dur"), t.optString("thumb").ifBlank { null })
     }
+
+    /** Appelé après chaque modification (synchronisation avec les autres appareils). */
+    @Volatile var onChange: (() -> Unit)? = null
 
     companion object {
         const val FAVORITES_ID = "favorites"

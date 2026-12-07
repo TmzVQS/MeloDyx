@@ -3,6 +3,7 @@ package app.melo.data
 import android.net.Uri
 import android.util.Base64
 import app.melo.MeloApp
+import app.melo.sync.SyncManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -26,11 +27,14 @@ object Backup {
 
     class InvalidBackupException : Exception()
 
-    suspend fun export(target: Uri) = withContext(Dispatchers.IO) {
+    /** Données de l'appareil au format de la sauvegarde, sans les pochettes (synchronisation). */
+    fun snapshot(withCovers: Boolean = false): JSONObject {
         val library = app.library.tracks.value
         val idsByUri = app.downloads.idsByUri()
-        val o = JSONObject().apply {
+        return JSONObject().apply {
             put("format", FORMAT); put("version", VERSION); put("created", System.currentTimeMillis())
+            put("device", SyncManager.me(app))
+            if (app.playlists.tombstones.isNotEmpty()) put("tombstones", JSONObject(app.playlists.tombstones as Map<*, *>))
             put("prefs", app.prefs.exportJson())
             put("playlists", app.playlists.exportJson())
             put("history", app.history.exportJson())
@@ -41,27 +45,43 @@ object Backup {
                     idsByUri[t.uri.toString()]?.let { id -> put(JSONObject().put("id", id).put("name", t.displayName)) }
                 }
             })
-            put("playlistCovers", JSONObject().apply {
-                app.playlists.all.value.forEach { p -> app.covers.file(p.id)?.let { put(p.id, b64(it.readBytes())) } }
-            })
-            put("trackCovers", JSONObject().apply {
-                library.forEach { t -> app.edits.coverFile(t.displayName)?.let { put(t.displayName, b64(it.readBytes())) } }
-            })
+            if (withCovers) {
+                put("playlistCovers", JSONObject().apply {
+                    app.playlists.all.value.forEach { p -> app.covers.file(p.id)?.let { put(p.id, b64(it.readBytes())) } }
+                })
+                put("trackCovers", JSONObject().apply {
+                    library.forEach { t -> app.edits.coverFile(t.displayName)?.let { put(t.displayName, b64(it.readBytes())) } }
+                })
+            } else {
+                put("playlistCovers", JSONObject()); put("trackCovers", JSONObject())
+            }
         }
+    }
+
+    suspend fun export(target: Uri) = withContext(Dispatchers.IO) {
+        val o = snapshot(withCovers = true)
         app.contentResolver.openOutputStream(target, "wt")!!.use { it.write(o.toString().toByteArray()) }
     }
 
-    suspend fun restore(source: Uri): Summary = withContext(Dispatchers.IO) {
+    /**
+     * [merge] : fusion avec les données du téléphone (rien n'est perdu, réglages gardés) — pour réunir
+     * une sauvegarde de l'iPhone ou d'un autre appareil. Sinon, restauration comme avant.
+     */
+    suspend fun restore(source: Uri, merge: Boolean = false): Summary = withContext(Dispatchers.IO) {
         val text = app.contentResolver.openInputStream(source)!!.use { it.readBytes().toString(Charsets.UTF_8) }
         val o = runCatching { JSONObject(text) }.getOrNull()
         if (o == null || o.optString("format") != FORMAT) throw InvalidBackupException()
 
-        o.optJSONObject("prefs")?.let(app.prefs::importJson)
         val playlists = o.optJSONArray("playlists")
-        playlists?.let(app.playlists::importJson)
-        o.optJSONArray("history")?.let(app.history::importJson)
-        o.optJSONArray("listens")?.let(app.history::importListens)
-        o.optJSONObject("edits")?.let(app.edits::importJson)
+        if (merge) {
+            Merge.apply(Merge.backups(snapshot(), o, app), app)
+        } else {
+            o.optJSONObject("prefs")?.let(app.prefs::importJson)
+            playlists?.let(app.playlists::importJson)
+            o.optJSONArray("history")?.let(app.history::importJson)
+            o.optJSONArray("listens")?.let(app.history::importListens)
+            o.optJSONObject("edits")?.let(app.edits::importJson)
+        }
 
         // Liens YouTube : chaque fichier est retrouvé par son nom sur ce téléphone
         val byName = app.library.tracks.value.associateBy { it.displayName }

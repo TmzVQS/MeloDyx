@@ -1,0 +1,115 @@
+package app.melo.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.melo.MeloApp
+import app.melo.sync.SyncManager
+import app.melo.ui.theme.Melo
+import kotlinx.coroutines.launch
+
+/**
+ * Mes appareils : jumelage par QR code avec MeloDyx sur iPhone, Mac, PC ou un autre Android,
+ * réglages de la synchronisation (titres manquants, morceaux à recevoir) et état de chaque appareil.
+ */
+@Composable
+internal fun DevicesGroup() {
+    val c = Melo.colors
+    val sync = MeloApp.instance.sync
+    val peers by sync.peers.collectAsStateWithLifecycle()
+    val states by sync.states.collectAsStateWithLifecycle()
+    val source by sync.source.collectAsStateWithLifecycle()
+    val scopeSetting by sync.scopeSetting.collectAsStateWithLifecycle()
+    val enabled by sync.enabled.collectAsStateWithLifecycle()
+    val pairing by sync.pairingLink.collectAsStateWithLifecycle()
+    val log by sync.log.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<String?>(null) }
+    var pasted by remember { mutableStateOf("") }
+    val scanner = androidx.activity.compose.rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { r ->
+        r.contents?.let { link -> scope.launch { message = sync.pair(link) ?: "Jumelé" } }
+    }
+
+    Group("Synchronisation", "Playlists, favoris, historique et corrections sont fusionnés entre tes appareils : rien n'est remplacé, ce qui manque d'un côté est repris de l'autre.") {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Synchroniser automatiquement", color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Switch(enabled, sync::setEnabled, colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+        }
+    }
+    Group("Titres manquants", "« Par le Wi-Fi seulement » : rien n'est téléchargé par internet sur ce téléphone, les morceaux viennent de tes autres appareils.") {
+        listOf("both" to "Mes appareils d'abord, sinon internet", "wifi" to "Par le Wi-Fi seulement (depuis mes appareils)", "internet" to "Par internet (YouTube)")
+            .forEachIndexed { i, (v, l) -> Choice(l, null, source == v, i == 2) { sync.setSource(v) } }
+    }
+    Group("Morceaux à recevoir", null) {
+        listOf("playlists" to "Ceux de mes playlists et favoris", "all" to "Tous les morceaux de mes appareils", "none" to "Aucun (seulement les listes)")
+            .forEachIndexed { i, (v, l) -> Choice(l, null, scopeSetting == v, i == 2) { sync.setScope(v) } }
+    }
+    Group("Appareils jumelés", null) {
+        if (peers.isEmpty()) Text("Aucun pour l'instant", color = c.textSecondary, modifier = Modifier.padding(16.dp))
+        peers.forEach { p ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${p.name} (${p.platform})", color = c.text, fontSize = 17.sp)
+                    val st = when (val s = states[p.id]) {
+                        is SyncManager.State.Busy -> s.text
+                        is SyncManager.State.Ok -> "Synchronisé : ${s.text}"
+                        is SyncManager.State.Failed -> "⚠ ${s.text}"
+                        else -> if (p.lastSync > 0) "Dernière synchro : ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(p.lastSync))}" else "Jamais synchronisé"
+                    }
+                    Text(st, color = c.textSecondary, fontSize = 13.sp)
+                }
+                TextButton(onClick = { scope.launch { sync.syncWith(p) } }) { Text("Synchroniser", color = c.accent) }
+                TextButton(onClick = { sync.forget(p.id) }) { Text("Oublier", color = c.textSecondary) }
+            }
+            HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+        }
+        Action("Afficher mon QR code", c.accent, last = false) { message = if (sync.beginPairing() == null) "Pas de Wi-Fi" else null }
+        Action("Scanner un QR code", c.accent, last = true) {
+            scanner.launch(com.journeyapps.barcodescanner.ScanOptions().setPrompt("QR code de MeloDyx sur ton autre appareil").setBeepEnabled(false).setOrientationLocked(false))
+        }
+    }
+    pairing?.let { link ->
+        val bmp = remember(link) { com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, 640, 640) }
+        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Image(bmp.asImageBitmap(), null, Modifier.size(260.dp).background(Color.White).padding(8.dp))
+            Text("Dans MeloDyx sur ton autre appareil : Mes appareils › Scanner un QR code.", color = c.textSecondary, fontSize = 13.sp)
+            TextButton(onClick = { sync.endPairing() }) { Text("Fermer", color = c.accent) }
+        }
+    }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        OutlinedTextField(pasted, { pasted = it }, label = { Text("Ou colle un lien melodyx://jumeler…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row {
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { val l = pasted; pasted = ""; scope.launch { message = sync.pair(l) ?: "Jumelé" } }, enabled = pasted.isNotBlank()) { Text("Jumeler", color = c.accent) }
+        }
+        message?.let { Text(it, color = c.accent, fontSize = 14.sp) }
+        Spacer(Modifier.width(1.dp))
+        log.take(10).forEach { Text(it, color = c.textSecondary, fontSize = 12.sp) }
+    }
+}

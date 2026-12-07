@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
@@ -366,6 +367,8 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
 
         if (page == SettingsPage.ACCOUNT) item { ConcertsGroup(vm) }
 
+        if (page == SettingsPage.DEVICES) item { DevicesGroup() }
+
         if (page == SettingsPage.BACKUP) item {
             Group(stringResource(R.string.set_backup), stringResource(R.string.backup_footer)) {
                 Action(stringResource(R.string.backup_export), c.accent, last = false) {
@@ -495,8 +498,14 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             onDismissRequest = { pendingRestore = null },
             title = { Text(stringResource(R.string.restore_confirm_title)) },
             text = { Text(stringResource(R.string.restore_confirm_body)) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { pendingRestore = null; vm.restoreBackup(uri) }) {
-                Text(stringResource(R.string.restore_ok)) } },
+            confirmButton = {
+                Row {
+                    androidx.compose.material3.TextButton(onClick = { pendingRestore = null; vm.restoreBackup(uri, merge = true) }) {
+                        Text(stringResource(R.string.restore_merge)) }
+                    androidx.compose.material3.TextButton(onClick = { pendingRestore = null; vm.restoreBackup(uri) }) {
+                        Text(stringResource(R.string.restore_ok)) }
+                }
+            },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingRestore = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
@@ -561,6 +570,7 @@ internal enum class SettingsPage(val title: Int, val subtitle: Int, val icon: an
     PLAYBACK(R.string.set_cat_playback, R.string.set_cat_playback_sub, Icons.Rounded.PlayCircle),
     LIBRARY(R.string.set_cat_library, R.string.set_cat_library_sub, Icons.Rounded.LibraryMusic),
     ACCOUNT(R.string.set_cat_account, R.string.set_cat_account_sub, Icons.Rounded.AccountCircle),
+    DEVICES(R.string.set_cat_devices, R.string.set_cat_devices_sub, Icons.Rounded.Sync),
     BACKUP(R.string.set_cat_backup, R.string.set_cat_backup_sub, Icons.Rounded.Backup),
     APPEARANCE(R.string.set_cat_appearance, R.string.set_cat_appearance_sub, Icons.Rounded.Palette),
     ABOUT(R.string.set_cat_about, R.string.set_cat_about_sub, Icons.Rounded.Info),
