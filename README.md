@@ -119,8 +119,9 @@ dans Xcode, choisis ton équipe (*Signing & Capabilities*), ou écris `DEVELOPME
 `apple/local.xcconfig`. [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner) la réinstalle toute seule
 avant la fin des 7 jours, par le Wi-Fi, en récupérant le code à jour.
 
-**Ordinateur** : `bureau/packaging/macos.sh` (Mac) ; l'action GitHub « Ordinateur » construit aussi `MeloDyx.exe`
-et `MeloDyx-x86_64.AppImage` à chaque tag `bureau-vX.Y.Z`. yt-dlp, FFmpeg et Deno s'installent tout seuls au
+**Ordinateur** : `bureau/packaging/macos.sh` (Mac), `bureau/packaging/linux.sh` (Linux) ; le modèle d'action GitHub
+`bureau/packaging/ordinateur-workflow.yml` (à copier dans `.github/workflows/`) construit `MeloDyx-Mac.zip`, `MeloDyx.exe` et
+`MeloDyx-x86_64.AppImage` à chaque tag `bureau-vX.Y.Z`. yt-dlp, FFmpeg et Deno s'installent tout seuls au
 premier lancement (yt-dlp est mis à jour chaque jour).
 
 ## 📲 Installer (Android)
