@@ -1,0 +1,446 @@
+import MeloKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var s = app.settings
+        List {
+            Section {
+                NavigationLink { DevicesView() } label: {
+                    Label { VStack(alignment: .leading) {
+                        Text("Mes appareils")
+                        Text(app.sync.peers.isEmpty ? "Synchroniser avec Android, Mac, PC…" : app.sync.peers.map(\.name).joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    } } icon: { Image(systemName: "arrow.triangle.2.circlepath") }
+                }
+                NavigationLink { DomoTechView() } label: {
+                    Label { VStack(alignment: .leading) {
+                        Text("DomoTech (statistiques sur l'ordinateur)")
+                        Text(app.domotech.computers.isEmpty ? "Pas encore jumelé" : app.domotech.computers.map(\.name).joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    } } icon: { Image(systemName: "chart.bar.doc.horizontal") }
+                }
+            }
+            Section("Lecture") {
+                Picker("Fondu enchaîné", selection: $s.crossfadeSec) {
+                    Text("Désactivé").tag(0)
+                    ForEach([3, 5, 8, 10, 12], id: \.self) { Text("\($0) s").tag($0) }
+                }
+                Toggle("Égaliseur de volume (même niveau sonore)", isOn: $s.normalize)
+                Toggle("Lecture automatique quand la file se termine (∞)", isOn: $s.autoplay)
+                Toggle("Aléatoire + découvertes", isOn: $s.shuffleDiscoveries)
+                Toggle("Paroles (LRCLIB)", isOn: $s.lyrics)
+                NavigationLink { EqualizerView() } label: { LabeledContent("Égaliseur", value: s.eqEnabled ? s.eqPreset.label : "Désactivé") }
+            }
+            Section("Téléchargements") {
+                Toggle("Seulement en Wi-Fi", isOn: $s.wifiOnly).onChange(of: s.wifiOnly) { _, _ in app.downloads.pump() }
+                Stepper("\(s.parallelDownloads) à la fois", value: $s.parallelDownloads, in: 1...6)
+                NavigationLink { DownloadsView() } label: { LabeledContent("File", value: "\(app.downloads.jobs.count)") }
+                Text("Format : M4A (son d'origine de YouTube, lu partout sur iPhone et Mac). Les fichiers sont dans l'app Fichiers › Sur mon iPhone › MéloDyx.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Bibliothèque") {
+                Picker("Onglet d'ouverture", selection: $s.libraryStartTab) { ForEach(LibraryTab.allCases, id: \.self) { Text($0.label).tag($0) } }
+                NavigationLink { StorageView() } label: { Text("Stockage, doublons, libérer de la place") }
+                NavigationLink { RecapView() } label: { Text("Ton récap d'écoute") }
+                NavigationLink { HistorySettings() } label: { Text("Historique d'écoute") }
+            }
+            Section("Comptes") {
+                NavigationLink { ScrobbleView() } label: { Text("ListenBrainz et Last.fm") }
+            }
+            Section("Sauvegarde") {
+                NavigationLink { BackupView() } label: { Text("Sauvegarder, restaurer, fusionner") }
+            }
+            Section("Apparence") {
+                Picker("Thème", selection: $s.theme) { ForEach(ThemeMode.allCases, id: \.self) { Text($0.label).tag($0) } }
+            }
+            Section {
+                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                Link("Code source (GPL-3.0)", destination: URL(string: "https://github.com/TmzVQS/MeloDyx")!)
+                Text("Aucune pub, aucun pistage. Les mises à jour arrivent par Mac Wi-Fi Signer, qui reconstruit l'appli sur ton Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Réglages")
+    }
+}
+
+// MARK: - Mes appareils (synchronisation)
+
+struct DevicesView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var s = app.settings
+        List {
+            Section {
+                TextField("Nom de cet appareil", text: $s.deviceName)
+                Toggle("Synchroniser automatiquement", isOn: $s.sync.enabled)
+            } footer: { Text("Playlists, favoris, historique et corrections sont fusionnés entre tes appareils : rien n'est remplacé, ce qui manque d'un côté est repris de l'autre.") }
+
+            Section {
+                Picker("Titres manquants", selection: $s.sync.source) {
+                    ForEach(TrackSource.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                Picker("Recevoir", selection: $s.sync.scope) {
+                    ForEach(TrackScope.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            } header: { Text("Morceaux") } footer: {
+                Text("« Par le Wi-Fi seulement » : rien n'est téléchargé sur internet par l'iPhone, les morceaux arrivent de ton ordinateur ou de ton téléphone Android quand vous êtes sur le même Wi-Fi.")
+            }
+
+            Section("Appareils jumelés") {
+                if app.sync.peers.isEmpty { Text("Aucun pour l'instant").foregroundStyle(.secondary) }
+                ForEach(app.sync.peers) { p in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Image(systemName: icon(p.platform))
+                            Text(p.name).font(.headline)
+                            Spacer()
+                            Button("Synchroniser") { Task { await app.sync.syncNow(p) } }.buttonStyle(.bordered).controlSize(.small)
+                        }
+                        Text(state(p)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .swipeActions { Button("Oublier", role: .destructive) { app.sync.forget(p) } }
+                }
+                Button { app.sheet = .pairingCode } label: { Label("Afficher mon QR code", systemImage: "qrcode") }
+                Button { app.sheet = .scan(.device) } label: { Label("Scanner un QR code", systemImage: "qrcode.viewfinder") }
+            }
+            if !app.sync.log.isEmpty {
+                Section("Journal") {
+                    ForEach(app.sync.log, id: \.self) { Text($0).font(.caption.monospaced()) }
+                }
+            }
+        }
+        .navigationTitle("Mes appareils")
+    }
+
+    private func icon(_ platform: String) -> String {
+        switch platform.lowercased() {
+        case "android": "candybarphone"; case "ios", "ipados": "iphone"; case "macos": "desktopcomputer"
+        case "windows", "linux": "pc"; default: "display"
+        }
+    }
+
+    private func state(_ p: Peer) -> String {
+        switch app.sync.states[p.id] {
+        case .syncing(let s): return s
+        case .failed(let e): return "⚠️ " + e
+        case .ok(let d): return "Synchronisé \(d.formatted(.relative(presentation: .named)))"
+        default: return p.lastSync.map { "Dernière synchro \($0.formatted(.relative(presentation: .named)))" } ?? "Jamais synchronisé"
+        }
+    }
+}
+
+// MARK: - DomoTech
+
+struct DomoTechView: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        @Bindable var s = app.settings
+        List {
+            Section {
+                Text("MeloDyx envoie lui-même tes statistiques d'écoute à DomoTech sur ton ordinateur (Mac, Linux, Windows), par le Wi-Fi de la maison : pas besoin de DomoTech sur l'iPhone. Si tu as aussi MeloDyx sur Android, l'ordinateur réunit les écoutes des deux.")
+                    .font(.callout)
+            }
+            Section("Ordinateurs") {
+                if app.domotech.computers.isEmpty { Text("Aucun").foregroundStyle(.secondary) }
+                ForEach(app.domotech.computers) { c in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(c.name).font(.headline)
+                        if let e = c.lastError { Text("⚠️ " + e).font(.caption).foregroundStyle(.orange) }
+                        else if let d = c.lastSent { Text("Envoyé \(d.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    .swipeActions { Button("Oublier", role: .destructive) { app.domotech.forget(c) } }
+                }
+                Button { app.sheet = .scan(.domotech) } label: { Label("Jumeler un ordinateur (QR code de DomoTech)", systemImage: "qrcode.viewfinder") }
+            }
+            Section {
+                Toggle("Envoyer automatiquement (une fois par jour)", isOn: $s.sendToDomoTech)
+                Button { app.domotech.sendNow() } label: {
+                    if app.domotech.sending { ProgressView() } else { Label("Envoyer maintenant", systemImage: "paperplane") }
+                }
+                .disabled(app.domotech.computers.isEmpty)
+            } footer: { Text("Envoyé chiffré (HTTPS, certificat de l'ordinateur vérifié), jamais par la 4G.") }
+        }
+        .navigationTitle("DomoTech")
+    }
+}
+
+// MARK: - Égaliseur
+
+struct EqualizerView: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        @Bindable var s = app.settings
+        Form {
+            Toggle("Égaliseur", isOn: $s.eqEnabled)
+            Picker("Préréglage", selection: $s.eqPreset) { ForEach(EQPreset.allCases, id: \.self) { Text($0.label).tag($0) } }
+            if s.eqPreset == .CUSTOM {
+                ForEach(0..<10, id: \.self) { i in
+                    let f = EQPreset.frequencies[i]
+                    HStack {
+                        Text(f >= 1000 ? "\(Int(f / 1000)) kHz" : "\(Int(f)) Hz").frame(width: 60, alignment: .leading).font(.caption)
+                        Slider(value: Binding(get: { s.eqCustom[i] }, set: { s.eqCustom[i] = $0; app.player.applyEffects() }), in: -12...12)
+                        Text(String(format: "%+.0f", s.eqCustom[i])).font(.caption.monospacedDigit()).frame(width: 30)
+                    }
+                }
+            }
+            Section("Renfort des basses") {
+                Slider(value: $s.bassBoost, in: 0...12)
+            }
+            Section("Vitesse") {
+                Slider(value: $s.speed, in: 0.5...2, step: 0.05) { Text("Vitesse") }
+                Text(String(format: "%.2g× (la hauteur de la voix ne change pas)", s.speed)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Égaliseur")
+        .onChange(of: s.eqEnabled) { _, _ in app.player.applyEffects() }
+        .onChange(of: s.eqPreset) { _, _ in app.player.applyEffects() }
+        .onChange(of: s.bassBoost) { _, _ in app.player.applyEffects() }
+        .onChange(of: s.speed) { _, _ in app.player.applyEffects() }
+    }
+}
+
+// MARK: - Téléchargements
+
+struct DownloadsView: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let d = app.downloads!
+        List {
+            Section {
+                Toggle("En pause", isOn: Binding(get: { app.settings.downloadsPaused }, set: { d.setPaused($0) }))
+                if app.settings.wifiOnly && !d.onWiFi { Label("En attente du Wi-Fi", systemImage: "wifi.slash").foregroundStyle(.orange) }
+                if app.settings.sync.source == .wifi { Label("Morceaux reçus de tes appareils seulement (Mes appareils)", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary) }
+            }
+            if d.jobs.isEmpty { Placeholder(icon: "checkmark.circle", title: "Rien à télécharger") }
+            ForEach(d.jobs) { j in
+                HStack {
+                    CoverView(song: j.song, size: 40)
+                    VStack(alignment: .leading) {
+                        Text(j.song.title).lineLimit(1)
+                        Text(label(j.state)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer()
+                    if case .downloading(let p) = j.state { ProgressView(value: p).frame(width: 60) }
+                }
+                .swipeActions { Button("Annuler", role: .destructive) { d.cancel(j.id) } }
+            }
+        }
+        .navigationTitle("Téléchargements")
+        .toolbar {
+            Menu {
+                Button("Réessayer les échecs") { d.retryFailed() }
+                Button("Tout annuler", role: .destructive) { d.cancelAll() }
+            } label: { Image(systemName: "ellipsis.circle") }
+        }
+    }
+
+    private func label(_ s: DownloadJob.State) -> String {
+        switch s {
+        case .waiting: "En attente"
+        case .downloading(let p): "\(Int(p * 100)) %"
+        case .tagging: "Pochette et infos…"
+        case .failed(let e): "Échec : \(e)"
+        case .waitingForDevice: "Attend tes appareils (Wi-Fi)"
+        case .waitingForWiFi: "Attend le Wi-Fi"
+        }
+    }
+}
+
+// MARK: - Stockage
+
+/// Espace utilisé, doublons (le meilleur fichier est gardé), « libérer de la place ».
+struct StorageView: View {
+    @Environment(AppModel.self) private var app
+    @State private var cache: Int64 = 0
+    @State private var free: Int64 = 0
+
+    var body: some View {
+        let tracks = app.library.tracks
+        let byFormat = Dictionary(grouping: tracks, by: \.formatLabel).mapValues { $0.reduce(Int64(0)) { $0 + $1.sizeBytes } }
+        let dups = duplicates()
+        let unused = freeable()
+        List {
+            Section("Espace") {
+                LabeledContent("Morceaux (\(tracks.count))", value: app.library.totalBytes.fileSize)
+                ForEach(byFormat.sorted { $0.value > $1.value }, id: \.key) { LabeledContent("  \($0.key)", value: $0.value.fileSize) }
+                LabeledContent("Cache d'écoute et pochettes", value: cache.fileSize)
+                LabeledContent("Libre sur l'iPhone", value: free.fileSize)
+                Button("Vider le cache") { Task { await app.player.source.clear(); app.covers.clearCache(); await measure() } }
+            }
+            Section {
+                if dups.isEmpty { Text("Aucun doublon").foregroundStyle(.secondary) }
+                ForEach(dups, id: \.self) { group in
+                    VStack(alignment: .leading) {
+                        Text(group[0].title).font(.headline)
+                        Text(group.map { "\($0.formatLabel) \($0.sizeBytes.fileSize)" }.joined(separator: " / ")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if !dups.isEmpty {
+                    Button("Garder le meilleur fichier de chaque doublon", role: .destructive) {
+                        var gone = Set<String>()
+                        for g in dups {
+                            let best = g.max { ($0.isLossless ? 1 : 0, $0.bitrateKbps, $0.sizeBytes) < ($1.isLossless ? 1 : 0, $1.bitrateKbps, $1.sizeBytes) }!
+                            for t in g where t.id != best.id { gone.insert(t.id); app.playlists.relink(t.id, to: best.id); app.history.relink(t.id, to: best.id) }
+                        }
+                        app.deleteTracks(gone)
+                    }
+                }
+            } header: { Text("Doublons") }
+            Section {
+                Text("\(unused.count) morceaux plus écoutés depuis 6 mois et dans aucune playlist (\(unused.reduce(Int64(0)) { $0 + $1.sizeBytes }.fileSize)).")
+                if !unused.isEmpty {
+                    Button("Libérer de la place", role: .destructive) { app.deleteTracks(Set(unused.map(\.id))) }
+                }
+            } header: { Text("Libérer de la place") }
+        }
+        .navigationTitle("Stockage")
+        .task { await measure() }
+    }
+
+    private func measure() async {
+        cache = await app.player.source.size + app.covers.cacheSize
+        free = Int64((try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0)
+    }
+
+    private func duplicates() -> [[LocalTrack]] {
+        Dictionary(grouping: app.library.displayTracks) { TextTools.norm($0.title) + "|" + TextTools.norm(TextTools.mainArtist($0.artist)) }
+            .values.filter { $0.count > 1 }.map { $0 }
+    }
+
+    private func freeable() -> [LocalTrack] {
+        let inPlaylists = Set(app.playlists.all.flatMap { $0.entries.map(\.id) })
+        let limit = nowMillis() - 182 * 86_400_000
+        return app.library.tracks.filter { t in
+            !inPlaylists.contains(t.id) && t.addedAt < limit && (app.history.stat(t.id)?.lastPlayed ?? 0) < limit
+        }
+    }
+}
+
+// MARK: - Historique
+
+struct HistorySettings: View {
+    @Environment(AppModel.self) private var app
+    @State private var confirm: (String, Millis)?
+    var body: some View {
+        List {
+            LabeledContent("Écoutes enregistrées", value: "\(app.history.listens.count)")
+            LabeledContent("Titres", value: "\(app.history.stats.count)")
+            Section("Effacer") {
+                Button("La dernière heure", role: .destructive) { confirm = ("la dernière heure", nowMillis() - 3_600_000) }
+                Button("Aujourd'hui", role: .destructive) { confirm = ("aujourd'hui", Millis(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)) }
+                Button("Tout l'historique", role: .destructive) { confirm = ("tout l'historique", 0) }
+            }
+            Text("L'historique reste sur tes appareils (et passe à DomoTech pour les statistiques si tu l'as jumelé).").font(.caption).foregroundStyle(.secondary)
+        }
+        .navigationTitle("Historique")
+        .confirmationDialog("Effacer \(confirm?.0 ?? "") ?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
+            Button("Effacer", role: .destructive) { if let c = confirm { let n = app.history.clear(since: c.1); app.say("\(n) écoute(s) effacée(s)") } }
+        }
+    }
+}
+
+// MARK: - ListenBrainz et Last.fm
+
+struct ScrobbleView: View {
+    @Environment(AppModel.self) private var app
+    @State private var accounts = Scrobbler.Accounts()
+    @State private var lbToken = ""
+    @State private var key = ""
+    @State private var secret = ""
+    @State private var user = ""
+    @State private var password = ""
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            Section {
+                if accounts.listenBrainzOn {
+                    LabeledContent("Connecté", value: accounts.listenBrainzUser)
+                    Button("Se déconnecter", role: .destructive) { Task { await app.scrobbler.logoutListenBrainz(); await reload() } }
+                } else {
+                    SecureField("Jeton (listenbrainz.org › Paramètres)", text: $lbToken)
+                    Button("Connecter") { Task { do { _ = try await app.scrobbler.setListenBrainz(token: lbToken); await reload() } catch { message = error.localizedDescription } } }
+                        .disabled(lbToken.isEmpty)
+                }
+            } header: { Text("ListenBrainz (gratuit)") }
+            Section {
+                if accounts.lastFmOn {
+                    LabeledContent("Connecté", value: accounts.lastFmUser)
+                    Button("Se déconnecter", role: .destructive) { Task { await app.scrobbler.logoutLastFm(); await reload() } }
+                } else {
+                    TextField("Clé d'API", text: $key).textInputAutocapitalization(.never)
+                    SecureField("Secret partagé", text: $secret)
+                    TextField("Utilisateur", text: $user).textInputAutocapitalization(.never)
+                    SecureField("Mot de passe (sert une fois, jamais gardé)", text: $password)
+                    Button("Connecter") {
+                        Task { do { try await app.scrobbler.loginLastFm(apiKey: key, secret: secret, user: user, password: password); password = ""; await reload() } catch { message = error.localizedDescription } }
+                    }
+                    .disabled(key.isEmpty || secret.isEmpty || user.isEmpty || password.isEmpty)
+                }
+            } header: { Text("Last.fm") } footer: { Text("Last.fm demande un abonnement Pro pour créer une clé d'API.") }
+            if let message { Text(message).foregroundStyle(.orange) }
+        }
+        .navigationTitle("Envoi des écoutes")
+        .task { await reload() }
+    }
+
+    private func reload() async { accounts = await app.scrobbler.accounts }
+}
+
+// MARK: - Sauvegarde
+
+struct BackupView: View {
+    @Environment(AppModel.self) private var app
+    @State private var importing = false
+    @State private var merge = true
+    @State private var exportURL: URL?
+
+    var body: some View {
+        @Bindable var s = app.settings
+        Form {
+            Section {
+                Toggle("Sauvegarde automatique chaque jour", isOn: $s.autoBackup)
+                if let d = s.lastAutoBackup { LabeledContent("Dernière", value: d.formatted(date: .abbreviated, time: .shortened)) }
+                Text("Dans l'app Fichiers › Sur mon iPhone › MéloDyx › Sauvegardes (les 7 dernières).").font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Button { exportURL = makeExport() } label: { Label("Exporter une sauvegarde", systemImage: "square.and.arrow.up") }
+                if let exportURL { ShareLink(item: exportURL) { Label("Partager \(exportURL.lastPathComponent)", systemImage: "doc") } }
+            }
+            Section {
+                Picker("Mode", selection: $merge) {
+                    Text("Fusionner (rien n'est perdu)").tag(true)
+                    Text("Restaurer (comme sur Android)").tag(false)
+                }
+                .pickerStyle(.inline)
+                Button { importing = true } label: { Label("Choisir une sauvegarde…", systemImage: "square.and.arrow.down") }
+            } header: { Text("Restaurer") } footer: {
+                Text("Fonctionne avec les sauvegardes de MeloDyx Android (MeloDyx-auto-…json) et d'un autre iPhone. « Fusionner » réunit playlists, favoris et écoutes des deux.")
+            }
+        }
+        .navigationTitle("Sauvegarde")
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
+            guard case .success(let url) = r else { return }
+            let ok = url.startAccessingSecurityScopedResource()
+            defer { if ok { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let b = try BackupData.parse(try Data(contentsOf: url))
+                app.importBackup(b, merge: merge)
+                app.say("Sauvegarde \(merge ? "fusionnée" : "restaurée") : \(b.playlists.count) playlists, \(b.listens.count) écoutes")
+            } catch { app.say(error.localizedDescription) }
+        }
+    }
+
+    private func makeExport() -> URL? {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("MeloDyx-iPhone-\(f.string(from: Date())).json")
+        guard let d = try? app.exportBackup().data(), (try? d.write(to: url)) != nil else { return nil }
+        return url
+    }
+}

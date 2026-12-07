@@ -1,0 +1,270 @@
+import Foundation
+import MeloKit
+import Observation
+import UIKit
+
+/// Synchronisation avec mes autres appareils (MeloDyx sur Android, Mac, Linux, Windows, un autre iPhone).
+@MainActor
+@Observable
+final class SyncCoordinator {
+
+    enum PeerState: Equatable { case unknown, syncing(String), ok(Date), failed(String) }
+
+    private(set) var peers: [Peer] = []
+    private(set) var states: [String: PeerState] = [:]
+    /// Clé du QR code affiché (jumelage en attente).
+    private(set) var pairingKey: Data?
+    private(set) var log: [String] = []
+    private(set) var serverRunning = false
+
+    unowned let app: AppModel
+    @ObservationIgnored private var service: SyncService!
+    @ObservationIgnored private let host: Host
+    @ObservationIgnored private let discovery = SyncDiscovery()
+    @ObservationIgnored private var running: Task<Void, Never>?
+    private let file: URL
+
+    init(app: AppModel) {
+        self.app = app
+        file = app.dataFolder.appendingPathComponent("peers.json")
+        peers = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Peer].self, from: $0) } ?? []
+        host = Host()
+        host.coordinator = self
+        // L'iPhone ne lit ni l'Opus ni le WebM : il demande des M4A (l'ordinateur convertit au besoin)
+        service = SyncService(host: host, playable: ["m4a", "mp4", "aac", "mp3", "flac", "wav"])
+        discovery.onChange = { [weak self] found in Task { @MainActor in self?.found(found) } }
+    }
+
+    /// Serveur (pour que les autres appareils me joignent) et recherche des appareils jumelés.
+    func start() async {
+        if !serverRunning {
+            do { try await service.startServer(); serverRunning = true } catch { note("Serveur de synchronisation : \(error.localizedDescription)") }
+        }
+        discovery.start()
+        await syncAllSoon(reason: "ouverture")
+    }
+
+    func stop() {
+        service.stopServer()
+        serverRunning = false
+        discovery.stop()
+    }
+
+    var port: UInt16 { service.port }
+
+    // MARK: - Jumelage
+
+    /// Lien affiché en QR code pour qu'un autre appareil se jumelle avec celui-ci.
+    func beginPairing() -> String? {
+        guard let ip = LocalAddress.wifiIPv4(), service.port != 0 else { return nil }
+        let key = SyncProtocol.newKey()
+        pairingKey = key
+        return Peer.pairingLink(me: app.settings.device, host: ProcessInfo.processInfo.hostName, ip: ip, port: Int(service.port), key: key)
+    }
+
+    func endPairing() { pairingKey = nil }
+
+    /// QR code d'un autre appareil scanné (ou lien collé).
+    func pair(link: String) async -> String? {
+        guard let p = Peer.fromPairingLink(link) else { return "Ce n'est pas un QR code de jumelage MeloDyx." }
+        do {
+            let paired = try await service.pair(with: p)
+            add(paired)
+            app.say("Jumelé avec \(paired.name)")
+            Task { await syncNow(paired) }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func add(_ p: Peer) {
+        var p = p
+        if let old = peers.first(where: { $0.id == p.id }) { p.lastSync = old.lastSync; if p.ip == nil { p.ip = old.ip; p.port = old.port } }
+        peers.removeAll { $0.id == p.id }
+        peers.append(p)
+        if pairingKey != nil { pairingKey = nil }
+        persist()
+    }
+
+    func forget(_ p: Peer) { peers.removeAll { $0.id == p.id }; states[p.id] = nil; persist() }
+
+    func touch(_ id: String) {
+        guard let i = peers.firstIndex(where: { $0.id == id }) else { return }
+        peers[i].lastSeen = Date()
+        persist()
+    }
+
+    private func found(_ list: [SyncDiscovery.Found]) {
+        var changed = false
+        for f in list {
+            guard let i = peers.firstIndex(where: { $0.id == f.id }) else { continue }
+            if peers[i].ip != f.host || peers[i].port != f.port {
+                peers[i].ip = f.host; peers[i].port = f.port; changed = true
+            }
+        }
+        if changed { persist(); Task { await syncAllSoon(reason: "appareil trouvé") } }
+    }
+
+    // MARK: - Synchronisation
+
+    func syncAllSoon(reason: String) async {
+        guard app.settings.sync.enabled, running == nil else { return }
+        running = Task {
+            for p in peers { await syncNow(p) }
+            running = nil
+        }
+    }
+
+    func syncNow(_ p: Peer) async {
+        if case .syncing = states[p.id] { return }
+        states[p.id] = .syncing("Connexion…")
+        do {
+            let r = try await service.sync(with: p) { line in
+                Task { @MainActor in self.states[p.id] = .syncing(line) }
+            }
+            states[p.id] = .ok(Date())
+            if let i = peers.firstIndex(where: { $0.id == p.id }) { peers[i].lastSync = Date(); persist() }
+            if r.received > 0 { app.say("\(r.received) morceau(x) reçu(s) de \(p.name)") }
+            // Ce qui manque encore (pas sur l'autre appareil) : par internet si c'est permis
+            if app.settings.sync.source == .both { app.downloads.enqueue(missingFromPlaylists()) }
+        } catch {
+            states[p.id] = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Titres des playlists (non intelligentes) absents de l'appareil, pour les playlists à télécharger.
+    func missingFromPlaylists() -> [Song] {
+        let have = app.library.ids
+        var out: [Song] = []
+        var seen = Set<String>()
+        for p in app.playlists.all where p.autoDownload && !p.isSmart {
+            for e in p.entries where !have.contains(e.id) && !e.isLocalOnly && seen.insert(e.id).inserted { out.append(e.song) }
+        }
+        return out
+    }
+
+    func note(_ line: String) {
+        let f = DateFormatter(); f.dateFormat = "dd/MM HH:mm"
+        log.insert("\(f.string(from: Date()))  \(line)", at: 0)
+        log = Array(log.prefix(50))
+    }
+
+    private func persist() {
+        if let d = try? JSONEncoder().encode(peers) { try? d.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    }
+
+    // MARK: - Ce que le service demande (hors du fil principal)
+
+    final class Host: SyncHost, @unchecked Sendable {
+        weak var coordinator: SyncCoordinator?
+
+        func syncMe() async -> DeviceInfo { await MainActor.run { coordinator?.app.settings.device ?? DeviceInfo(id: "", name: "", platform: "iOS") } }
+        func syncPeers() async -> [Peer] { await MainActor.run { coordinator?.peers ?? [] } }
+        func syncPairingKey() async -> Data? { await MainActor.run { coordinator?.pairingKey } }
+        func syncDidPair(_ peer: Peer) async { await MainActor.run { coordinator?.add(peer); coordinator?.app.say("Jumelé avec \(peer.name)") } }
+        func syncTouch(_ peerID: String, ip: String?) async { await MainActor.run { coordinator?.touch(peerID) } }
+        func syncExport() async -> BackupData { await MainActor.run { coordinator?.app.exportBackup(withCovers: false) ?? BackupData() } }
+        func syncApply(_ merged: BackupData) async { await MainActor.run { coordinator?.app.applyMerged(merged) } }
+        func syncLog(_ line: String) async { await MainActor.run { coordinator?.note(line) } }
+
+        func syncManifest() async -> [TrackInfo] {
+            await MainActor.run { coordinator?.app.library.tracks.map { TrackInfo($0) } ?? [] }
+        }
+
+        func syncFile(id: String, accept: [String]) async -> URL? {
+            await MainActor.run {
+                guard let app = coordinator?.app, let t = app.library.track(id) else { return nil }
+                if !accept.isEmpty && !accept.contains(t.ext) { return nil }
+                return app.library.url(of: t)
+            }
+        }
+
+        func syncWanted(from theirs: [TrackInfo]) async -> [TrackInfo] {
+            await MainActor.run {
+                guard let app = coordinator?.app, app.settings.sync.source != .internet else { return [] }
+                return SyncWants.wanted(scope: app.settings.sync.scope, mine: app.library.ids, theirs: theirs,
+                                        playlists: app.playlists.all, canPlay: Playable.canPlay)
+            }
+        }
+
+        func syncReceive(_ info: TrackInfo, file: URL) async -> Bool {
+            await MainActor.run {
+                guard let app = coordinator?.app else { return false }
+                guard !app.library.contains(info.id) else { return true }
+                var name = info.name
+                let folder = app.library.musicFolder
+                if FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
+                    name = (info.name as NSString).deletingPathExtension + " (\(String(info.id.prefix(6)))).\(info.ext)"
+                }
+                do {
+                    try FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(name))
+                } catch { return false }
+                let size = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? Int64) ?? info.size
+                app.library.add(info.localTrack(fileName: name, size: size))
+                app.downloads.cancel(info.id)
+                return true
+            }
+        }
+    }
+}
+
+/// Ordinateurs DomoTech jumelés : MeloDyx leur envoie ses statistiques d'écoute (sa sauvegarde du jour),
+/// sans l'appli DomoTech sur l'iPhone.
+@MainActor
+@Observable
+final class DomoTechCoordinator {
+    private(set) var computers: [DomoTechComputer] = []
+    private(set) var sending = false
+    unowned let app: AppModel
+    private let file: URL
+
+    init(app: AppModel) {
+        self.app = app
+        file = app.dataFolder.appendingPathComponent("domotech.json")
+        computers = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([DomoTechComputer].self, from: $0) } ?? []
+    }
+
+    /// QR code « Jumeler un téléphone » de DomoTech sur l'ordinateur.
+    func pair(link: String) async -> String? {
+        guard let c = DomoTechComputer.parse(link) else { return "Ce n'est pas un QR code DomoTech." }
+        do {
+            _ = try await DomoTechClient(c).status()
+        } catch {
+            return error.localizedDescription
+        }
+        computers.removeAll { $0.fingerprint == c.fingerprint }
+        computers.append(c)
+        persist()
+        app.say("Jumelé avec \(c.name)")
+        app.runAutoBackupIfDue(force: true)
+        return nil
+    }
+
+    func forget(_ c: DomoTechComputer) { computers.removeAll { $0.id == c.id }; persist() }
+
+    func sendAll(data: Data, name: String) async {
+        guard !computers.isEmpty, !sending else { return }
+        sending = true
+        defer { sending = false }
+        for (i, c) in computers.enumerated() {
+            do {
+                try await DomoTechClient(c).send(data, name: name)
+                computers[i].lastSent = Date()
+                computers[i].lastError = nil
+            } catch {
+                computers[i].lastError = error.localizedDescription
+            }
+        }
+        persist()
+    }
+
+    /// Envoi tout de suite (bouton).
+    func sendNow() {
+        app.runAutoBackupIfDue(force: true)
+    }
+
+    private func persist() {
+        if let d = try? JSONEncoder().encode(computers) { try? d.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    }
+}

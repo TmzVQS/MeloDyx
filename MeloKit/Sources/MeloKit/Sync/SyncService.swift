@@ -1,0 +1,289 @@
+import Foundation
+
+/// Ce que la synchronisation demande à l'appli.
+public protocol SyncHost: AnyObject, Sendable {
+    func syncMe() async -> DeviceInfo
+    func syncPeers() async -> [Peer]
+    /// Clé du QR code affiché en ce moment (nil = pas de jumelage en cours).
+    func syncPairingKey() async -> Data?
+    func syncDidPair(_ peer: Peer) async
+    func syncTouch(_ peerID: String, ip: String?) async
+    /// Playlists, écoutes, corrections… de cet appareil.
+    func syncExport() async -> BackupData
+    /// Remplace par le résultat fusionné.
+    func syncApply(_ merged: BackupData) async
+    func syncManifest() async -> [TrackInfo]
+    /// Fichier d'un morceau, dans un format que l'autre sait lire (nil = absent ou format impossible).
+    func syncFile(id: String, accept: [String]) async -> URL?
+    /// Morceaux que cet appareil veut parmi ceux de l'autre.
+    func syncWanted(from theirs: [TrackInfo]) async -> [TrackInfo]
+    /// Un morceau reçu (fichier temporaire, à déplacer).
+    func syncReceive(_ info: TrackInfo, file: URL) async -> Bool
+    func syncLog(_ line: String) async
+}
+
+/// Serveur (ce que les autres appareils appellent) et client (ce que cet appareil fait chez les autres).
+public final class SyncService: @unchecked Sendable {
+
+    public enum Failure: LocalizedError {
+        case unreachable, refused(Int), badReply
+        public var errorDescription: String? {
+            switch self {
+            case .unreachable: return "Appareil injoignable (même Wi-Fi ? appli ouverte ?)."
+            case .refused(401): return "L'autre appareil ne reconnaît plus celui-ci : jumelez-les de nouveau."
+            case .refused(let c): return "L'autre appareil a répondu \(c)."
+            case .badReply: return "Réponse illisible."
+            }
+        }
+    }
+
+    weak var host: SyncHost?
+    private var server: MiniHTTPServer?
+    private let session: URLSession
+    /// Formats que cet appareil sait lire (l'iPhone ne lit pas l'Opus/WebM).
+    public let playable: [String]
+
+    public init(host: SyncHost, playable: [String]) {
+        self.host = host
+        self.playable = playable
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 20
+        c.timeoutIntervalForResource = 3600
+        c.waitsForConnectivity = false
+        session = URLSession(configuration: c)
+    }
+
+    // MARK: - Serveur
+
+    public var port: UInt16 { server?.port ?? 0 }
+
+    public func startServer(port: UInt16 = 0) async throws {
+        guard let host else { return }
+        let me = await host.syncMe()
+        let s = MiniHTTPServer { [weak self] req in
+            guard let self else { return .text("", status: 500) }
+            return await self.handle(req)
+        }
+        try s.start(port: port, serviceName: me.name, txt: ["id": me.id, "pf": me.platform, "v": String(SyncProtocol.version)])
+        server = s
+    }
+
+    public func stopServer() { server?.stop(); server = nil }
+
+    func handle(_ req: MiniHTTPServer.Request) async -> MiniHTTPServer.Response {
+        guard let host else { return .text("", status: 500) }
+        let deviceID = req.header("x-melo-device") ?? ""
+        let peers = await host.syncPeers()
+        var key = peers.first { $0.id == deviceID }?.key
+        let pairing = req.path == "/v1/jumeler"
+        if pairing { key = await host.syncPairingKey() }
+        guard let key, verify(req, key: key) else { return .text("Signature refusée", status: 401) }
+        if !pairing { await host.syncTouch(deviceID, ip: nil) }
+
+        do {
+            switch (req.method, req.path) {
+            case ("GET", "/v1/etat"):
+                let me = await host.syncMe()
+                return .json(["id": me.id, "name": me.name, "platform": me.platform, "version": SyncProtocol.version])
+
+            case ("POST", "/v1/jumeler"):
+                let o = try JSON(data: try SyncProtocol.open(req.body, key: key))
+                let d = o["device"]
+                guard let id = d["id"].string, !id.isEmpty else { return .text("", status: 400) }
+                await host.syncDidPair(Peer(id: id, name: d["name"].string ?? "Appareil", platform: d["platform"].string ?? "", key: key))
+                let me = await host.syncMe()
+                return try sealed(["device": me.json], key: key)
+
+            case ("POST", "/v1/synchro"):
+                let theirs = try BackupData.parse(try SyncProtocol.open(req.body, key: key))
+                let mine = await host.syncExport()
+                let merged = BackupData.merged(mine, theirs)
+                await host.syncApply(merged)
+                await host.syncLog("Synchronisé avec \(theirs.device?.name ?? "un appareil")")
+                return try sealedData(try merged.data(), key: key)
+
+            case ("GET", "/v1/morceaux"):
+                let list = await host.syncManifest()
+                return try sealedData(try JSONEncoder().encode(list), key: key)
+
+            case ("POST", "/v1/souhaits"):
+                let theirs = try JSONDecoder().decode([TrackInfo].self, from: try SyncProtocol.open(req.body, key: key))
+                let wanted = await host.syncWanted(from: theirs).map(\.id)
+                return try sealedData(try JSONEncoder().encode(wanted), key: key)
+
+            case ("GET", let p) where p.hasPrefix("/v1/morceaux/"):
+                let id = String(p.dropFirst("/v1/morceaux/".count))
+                let accept = (req.query["formats"] ?? "").split(separator: ",").map(String.init)
+                guard let url = await host.syncFile(id: id, accept: accept) else { return .text("Absent ou format impossible", status: 404) }
+                return MiniHTTPServer.Response(status: 200, headers: ["Content-Type": "application/octet-stream",
+                                                                      "X-Melo-Name": url.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""],
+                                               body: .file(url))
+
+            case ("PUT", let p) where p.hasPrefix("/v1/morceaux/"):
+                guard let infoText = req.header("x-melo-info"), let infoData = Data(base64URL: infoText),
+                      let info = try? JSONDecoder().decode(TrackInfo.self, from: infoData) else { return .text("", status: 400) }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("melo-recu-\(UUID().uuidString).\(info.ext)")
+                if let f = req.bodyFile { try FileManager.default.copyItem(at: f, to: tmp) } else { try req.body.write(to: tmp) }
+                let ok = await host.syncReceive(info, file: tmp)
+                try? FileManager.default.removeItem(at: tmp)
+                return .text(ok ? "reçu" : "refusé", status: ok ? 201 : 409)
+
+            default:
+                return .text("Inconnu", status: 404)
+            }
+        } catch {
+            return .text("Requête illisible", status: 400)
+        }
+    }
+
+    private func verify(_ req: MiniHTTPServer.Request, key: Data) -> Bool {
+        guard let time = req.header("x-melo-time"), let ms = Double(time), let sig = req.header("x-melo-sig"),
+              let bodySHA = req.header("x-body-sha256") else { return false }
+        guard abs(Date().timeIntervalSince1970 - ms / 1000) < SyncProtocol.maxClockSkew else { return false }
+        let actual: String
+        if let f = req.bodyFile { actual = (try? Data(contentsOf: f, options: .mappedIfSafe)).map(SyncProtocol.sha256Hex) ?? "" }
+        else { actual = SyncProtocol.sha256Hex(req.body) }
+        guard actual == bodySHA.lowercased() else { return false }
+        return SyncProtocol.signature(key: key, method: req.method, path: req.target, time: time, bodySHA: bodySHA.lowercased()) == sig
+    }
+
+    private func sealed(_ o: Any, key: Data) throws -> MiniHTTPServer.Response {
+        try sealedData(try JSONSerialization.data(withJSONObject: o), key: key)
+    }
+
+    private func sealedData(_ d: Data, key: Data) throws -> MiniHTTPServer.Response {
+        MiniHTTPServer.Response(status: 200, headers: ["Content-Type": "application/x-melodyx"], body: .data(try SyncProtocol.seal(d, key: key)))
+    }
+
+    // MARK: - Client
+
+    func request(_ peer: Peer, me: String, key: Data, method: String, target: String, body: Data = Data(),
+                 extraHeaders: [String: String] = [:], timeout: TimeInterval = 20) async throws -> (Data, HTTPURLResponse) {
+        var lastError: Error = Failure.unreachable
+        for base in addresses(peer) {
+            guard let url = URL(string: base + target) else { continue }
+            var r = URLRequest(url: url, timeoutInterval: timeout)
+            r.httpMethod = method
+            let time = String(Int64(Date().timeIntervalSince1970 * 1000))
+            let sha = SyncProtocol.sha256Hex(body)
+            r.setValue(me, forHTTPHeaderField: "X-Melo-Device")
+            r.setValue(time, forHTTPHeaderField: "X-Melo-Time")
+            r.setValue(sha, forHTTPHeaderField: "X-Body-SHA256")
+            r.setValue(SyncProtocol.signature(key: key, method: method, path: target, time: time, bodySHA: sha), forHTTPHeaderField: "X-Melo-Sig")
+            for (k, v) in extraHeaders { r.setValue(v, forHTTPHeaderField: k) }
+            if !body.isEmpty { r.httpBody = body }
+            do {
+                let (data, resp) = try await session.data(for: r)
+                guard let h = resp as? HTTPURLResponse else { throw Failure.badReply }
+                guard (200..<300).contains(h.statusCode) else { throw Failure.refused(h.statusCode) }
+                return (data, h)
+            } catch let e as Failure {
+                throw e
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError is Failure ? lastError : Failure.unreachable
+    }
+
+    func addresses(_ p: Peer) -> [String] {
+        guard let port = p.port else { return [] }
+        var out: [String] = []
+        if let ip = p.ip, !ip.isEmpty { out.append(ip.contains(":") ? "http://[\(ip)]:\(port)" : "http://\(ip):\(port)") }
+        if let h = p.host, !h.isEmpty { out.append("http://\(h):\(port)") }
+        return out
+    }
+
+    /// Termine un jumelage commencé en scannant le QR code de l'autre appareil.
+    public func pair(with peer: Peer) async throws -> Peer {
+        guard let host else { throw Failure.badReply }
+        let me = await host.syncMe()
+        let body = try SyncProtocol.seal(try JSONSerialization.data(withJSONObject: ["device": me.json]), key: peer.key)
+        let (data, _) = try await request(peer, me: me.id, key: peer.key, method: "POST", target: "/v1/jumeler", body: body)
+        let o = try JSON(data: try SyncProtocol.open(data, key: peer.key))
+        var p = peer
+        p.name = o.at("device.name").string ?? peer.name
+        p.platform = o.at("device.platform").string ?? peer.platform
+        p.lastSeen = Date()
+        await host.syncDidPair(p)
+        return p
+    }
+
+    public struct Report: Sendable {
+        public var received = 0
+        public var sent = 0
+        public var failed = 0
+        public var summary: String {
+            var parts = ["listes à jour"]
+            if received > 0 { parts.append("\(received) morceau(x) reçu(s)") }
+            if sent > 0 { parts.append("\(sent) envoyé(s)") }
+            if failed > 0 { parts.append("\(failed) en échec") }
+            return parts.joined(separator: " · ")
+        }
+    }
+
+    /// Une synchronisation complète avec un appareil : listes, puis morceaux dans les deux sens.
+    public func sync(with peer: Peer, progress: (@Sendable (String) -> Void)? = nil) async throws -> Report {
+        guard let host else { throw Failure.badReply }
+        let me = await host.syncMe()
+        var report = Report()
+
+        progress?("Listes…")
+        var mine = await host.syncExport()
+        mine.device = me
+        let (data, _) = try await request(peer, me: me.id, key: peer.key, method: "POST", target: "/v1/synchro",
+                                          body: try SyncProtocol.seal(try mine.data(), key: peer.key), timeout: 120)
+        let merged = try BackupData.parse(try SyncProtocol.open(data, key: peer.key))
+        await host.syncApply(merged)
+
+        // Morceaux que je veux chez l'autre
+        let (mdata, _) = try await request(peer, me: me.id, key: peer.key, method: "GET", target: "/v1/morceaux")
+        let theirs = try JSONDecoder().decode([TrackInfo].self, from: try SyncProtocol.open(mdata, key: peer.key))
+        let wanted = await host.syncWanted(from: theirs)
+        for (i, t) in wanted.enumerated() {
+            try Task.checkCancellation()
+            progress?("Réception \(i + 1)/\(wanted.count) : \(t.title)")
+            let formats = playable.joined(separator: ",")
+            let target = "/v1/morceaux/\(t.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? t.id)?formats=\(formats)"
+            do {
+                let (file, resp) = try await request(peer, me: me.id, key: peer.key, method: "GET", target: target, timeout: 600)
+                var info = t
+                if let n = resp.value(forHTTPHeaderField: "X-Melo-Name")?.removingPercentEncoding, !n.isEmpty {
+                    info.name = n
+                    info.ext = (n as NSString).pathExtension.lowercased()
+                }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("melo-\(UUID().uuidString).\(info.ext)")
+                try file.write(to: tmp)
+                info.size = Int64(file.count)
+                if await host.syncReceive(info, file: tmp) { report.received += 1 } else { report.failed += 1 }
+                try? FileManager.default.removeItem(at: tmp)
+            } catch {
+                report.failed += 1
+            }
+        }
+
+        // Morceaux que l'autre veut chez moi
+        let manifest = await host.syncManifest()
+        let (wdata, _) = try await request(peer, me: me.id, key: peer.key, method: "POST", target: "/v1/souhaits",
+                                           body: try SyncProtocol.seal(try JSONEncoder().encode(manifest), key: peer.key))
+        let theyWant = Set(try JSONDecoder().decode([String].self, from: try SyncProtocol.open(wdata, key: peer.key)))
+        let toSend = manifest.filter { theyWant.contains($0.id) }
+        for (i, t) in toSend.enumerated() {
+            try Task.checkCancellation()
+            progress?("Envoi \(i + 1)/\(toSend.count) : \(t.title)")
+            guard let url = await host.syncFile(id: t.id, accept: []), let body = try? Data(contentsOf: url) else { continue }
+            let info = (try? JSONEncoder().encode(t))?.base64URL ?? ""
+            let target = "/v1/morceaux/\(t.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? t.id)"
+            do {
+                _ = try await request(peer, me: me.id, key: peer.key, method: "PUT", target: target, body: body,
+                                      extraHeaders: ["X-Melo-Info": info, "Content-Type": "application/octet-stream"], timeout: 600)
+                report.sent += 1
+            } catch {
+                report.failed += 1
+            }
+        }
+        await host.syncTouch(peer.id, ip: nil)
+        await host.syncLog("Synchronisé avec \(peer.name) : \(report.summary)")
+        return report
+    }
+}

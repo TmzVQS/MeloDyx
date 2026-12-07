@@ -1,0 +1,429 @@
+import AVFoundation
+import CryptoKit
+import Foundation
+import MeloKit
+import Observation
+import UIKit
+
+/// Un titre qu'un import n'a pas retrouvé sur YouTube Music (à chercher soi-même).
+struct MissingTrack: Codable, Hashable, Identifiable {
+    var key: String
+    var title: String
+    var artist: String
+    var sourceKey: String?
+    var collection: String
+    var addedAt: Date
+    var id: String { key }
+    var query: String { [artist, title].filter { !$0.isEmpty }.joined(separator: " ") }
+    var label: String { [artist, title].filter { !$0.isEmpty }.joined(separator: " - ") }
+}
+
+/// Progression d'un import (affichée en bandeau).
+struct ImportProgress: Equatable {
+    var title: String
+    var done: Int
+    var total: Int
+}
+
+/// Tout l'état de l'appli : bibliothèque, playlists, historique, lecteur, téléchargements, synchronisation.
+@MainActor
+@Observable
+final class AppModel {
+
+    let settings = Settings()
+    let dataFolder: URL
+    let musicFolder: URL
+    let backupFolder: URL
+    let playlists: PlaylistStore
+    let history: HistoryStore
+    let library: LocalLibrary
+    let lyrics: LyricsService
+    let scrobbler: Scrobbler
+    @ObservationIgnored private(set) var player: Player!
+    @ObservationIgnored private(set) var downloads: DownloadManager!
+    @ObservationIgnored private(set) var covers: Covers!
+    @ObservationIgnored private(set) var sync: SyncCoordinator!
+    @ObservationIgnored private(set) var domotech: DomoTechCoordinator!
+
+    var coversVersion = 0
+    var toast: String?
+    var importProgress: ImportProgress?
+    private(set) var missing: [MissingTrack] = []
+    private(set) var newReleases: [NewRelease] = []
+    /// Ouvre une page depuis n'importe où (lien partagé, page d'artiste du lecteur…).
+    var route: Route?
+    var showPlayer = false
+    var sheet: AppSheet?
+    /// Recherche demandée depuis une autre page.
+    var pendingSearch: String?
+
+    enum Route: Hashable {
+        case album(String), artist(String), playlist(String), online(String, title: String), search(String)
+    }
+
+    init() {
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MeloDyx", isDirectory: true)
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        dataFolder = support
+        musicFolder = docs.appendingPathComponent("MeloDyx", isDirectory: true)
+        backupFolder = docs.appendingPathComponent("Sauvegardes", isDirectory: true)
+        for f in [support, musicFolder, backupFolder] { try? fm.createDirectory(at: f, withIntermediateDirectories: true) }
+        playlists = PlaylistStore(folder: support)
+        history = HistoryStore(folder: support)
+        library = LocalLibrary(dataFolder: support, musicFolder: musicFolder)
+        lyrics = LyricsService(folder: caches.appendingPathComponent("paroles"))
+        scrobbler = Scrobbler(folder: support)
+        missing = (try? Data(contentsOf: support.appendingPathComponent("not_found.json")))
+            .flatMap { try? JSONDecoder().decode([MissingTrack].self, from: $0) } ?? []
+
+        covers = Covers(app: self, cacheFolder: caches.appendingPathComponent("vignettes"), dataFolder: support)
+        player = Player(app: self, cacheFolder: caches.appendingPathComponent("ecoute"), dataFolder: support)
+        downloads = DownloadManager(app: self)
+        sync = SyncCoordinator(app: self)
+        domotech = DomoTechCoordinator(app: self)
+
+        let changed: () -> Void = { [weak self] in self?.dataChanged() }
+        playlists.onChange = changed
+        history.onChange = changed
+        library.onChange = changed
+    }
+
+    /// Versions de test seulement : `-meloTest "joue:daft punk"` cherche et joue le premier résultat,
+    /// `-meloTest "telecharge:daft punk"` le télécharge (vérifications dans le simulateur).
+    func runDebugCommand() {
+        #if DEBUG
+        guard let i = CommandLine.arguments.firstIndex(of: "-meloTest"), i + 1 < CommandLine.arguments.count else { return }
+        let cmd = CommandLine.arguments[i + 1]
+        settings.onboardingDone = true
+        Task {
+            let (verb, q) = (cmd.prefix { $0 != ":" }, String(cmd.drop { $0 != ":" }.dropFirst()))
+            if verb == "local" {
+                await scanLibrary()
+                print("MELOTEST bibliothèque : \(library.tracks.map { "\($0.title) — \($0.artist) (\($0.durationSec) s)" })")
+                play(library.displayTracks)
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                print("MELOTEST lecture : en cours=\(player.isPlaying) position=\(player.position) durée=\(player.duration) erreur=\(player.error ?? "-") \(player.debugState)")
+                player.seek(to: 20)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                print("MELOTEST après saut : position=\(player.position)")
+                showPlayer = true
+                return
+            }
+            do {
+                let first = try await InnerTube.shared.search(q, filter: .songs).items.compactMap(\.song).first!
+                print("MELOTEST trouvé : \(first.title) — \(first.artist)")
+                if verb == "joue" { player.play([first]); showPlayer = true }
+                if verb == "telecharge" {
+                    downloads.enqueue([first])
+                    for _ in 0..<120 where !library.contains(first.id) { try await Task.sleep(nanoseconds: 500_000_000) }
+                    print("MELOTEST téléchargé : \(library.contains(first.id)) \(downloads.jobs.map { "\($0.state)" })")
+                    if let t = library.track(first.id) { print("MELOTEST fichier : \(t.fileName) \(t.sizeBytes) octets"); play([t]); showPlayer = true }
+                }
+                try await Task.sleep(nanoseconds: 8_000_000_000)
+                print("MELOTEST lecture : en cours=\(player.isPlaying) position=\(player.position) durée=\(player.duration) erreur=\(player.error ?? "-")")
+            } catch { print("MELOTEST erreur : \(error)") }
+        }
+        #endif
+    }
+
+    /// Au lancement et à chaque retour au premier plan.
+    func onActive() {
+        runDebugCommandOnce()
+        Task {
+            await scanLibrary()
+            runAutoBackupIfDue()
+            await sync.start()
+            await refreshSyncedPlaylists()
+            await refreshNewReleases()
+            await scrobbler.flush()
+        }
+    }
+
+    @ObservationIgnored private var debugDone = false
+    private func runDebugCommandOnce() { if !debugDone { debugDone = true; runDebugCommand() } }
+
+    func say(_ text: String) {
+        toast = text
+        Task { try? await Task.sleep(nanoseconds: 3_000_000_000); if toast == text { toast = nil } }
+    }
+
+    private var changeTask: Task<Void, Never>?
+
+    /// Une donnée a changé : sauvegarde du jour et synchronisation, un peu plus tard (regroupées).
+    private func dataChanged() {
+        changeTask?.cancel()
+        changeTask = Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            await sync.syncAllSoon(reason: "modification")
+        }
+    }
+
+    // MARK: - Écoutes
+
+    func recordListen(_ song: Song) {
+        let local = library.track(song.id).map(library.display)
+        var e = PlaylistEntry(song)
+        if let local { e.title = local.title; e.artist = local.artist; if e.durationSec == 0 { e.durationSec = local.durationSec } }
+        history.record(e)
+        Task { await scrobbler.onListen(title: e.title, artist: e.artist, album: local?.album ?? song.album ?? "", durationSec: e.durationSec) }
+    }
+
+    // MARK: - Bibliothèque
+
+    func isDownloaded(_ id: String) -> Bool { library.contains(id) }
+
+    func localTrack(for song: Song) -> LocalTrack? { library.track(song.id).map(library.display) }
+
+    /// Fichiers déposés à la main dans le dossier MeloDyx (app Fichiers, AirDrop, ordinateur…) : ajoutés.
+    func scanLibrary() async {
+        for url in library.unknownFiles() {
+            let ext = url.pathExtension.lowercased()
+            let info = await Tagger.read(url)
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
+            let id = Song.localPrefix + Covers.key(url.lastPathComponent)
+            let t = LocalTrack(id: id, fileName: url.lastPathComponent, title: info.title, artist: info.artist, album: info.album,
+                               year: info.year, durationSec: info.duration, sizeBytes: size, bitrateKbps: ext == "flac" ? 1000 : info.bitrate)
+            library.add(t)
+        }
+        for t in library.missingFiles() { library.forget(t.id) }
+    }
+
+    /// Un morceau téléchargé remplace une copie « locale » du même titre (même nom, même artiste).
+    func relinkLocalCopies(of t: LocalTrack) {
+        let key = TextTools.norm(t.title) + "|" + TextTools.norm(t.artist)
+        for old in library.tracks where old.id.hasPrefix(Song.localPrefix) && TextTools.norm(old.title) + "|" + TextTools.norm(old.artist) == key {
+            playlists.relink(old.id, to: t.id)
+            history.relink(old.id, to: t.id)
+            player.relink(old.id, to: t.id)
+        }
+    }
+
+    /// Supprime des morceaux de l'appareil (ils restent dans les playlists, à retélécharger).
+    func deleteTracks(_ ids: Set<String>) {
+        library.delete(ids)
+        say(ids.count == 1 ? "Morceau supprimé" : "\(ids.count) morceaux supprimés")
+    }
+
+    func playlistMosaic(_ id: String) async -> UIImage? {
+        guard let p = playlists.playlist(id), let first = p.entries.first else { return nil }
+        return await covers.image(for: first.song, local: library.track(first.id))
+    }
+
+    /// Morceaux d'une playlist intelligente ou automatique.
+    func smartTracks(_ rules: SmartRules) -> [LocalTrack] {
+        SmartPlaylists.evaluate(rules, tracks: library.displayTracks, stat: { self.history.stat($0.id) },
+                                isFavorite: { self.playlists.isFavorite($0.id) })
+    }
+
+    func autoPlaylist(_ id: String) -> [Song] {
+        switch id {
+        case SmartPlaylists.autoRecent: return history.recent(SmartPlaylists.autoSize).map(\.entry.song)
+        case SmartPlaylists.autoTop: return history.top(SmartPlaylists.autoSize).map(\.entry.song)
+        default: return library.displayTracks.sorted { $0.addedAt > $1.addedAt }.prefix(SmartPlaylists.autoSize).map(\.song)
+        }
+    }
+
+    // MARK: - Imports
+
+    /// Lien collé ou partagé : YouTube (titre, playlist, album, artiste), Spotify, Deezer, Apple Music.
+    func open(link: String) async {
+        if let l = InnerTube.parseLink(link) {
+            switch l {
+            case .video(let id):
+                if let s = try? await InnerTube.shared.song(id) { player.play([s]); showPlayer = true }
+                else { say("Titre introuvable") }
+            case .playlist(let id): route = .playlist(id)
+            case .album(let id): route = .album(id)
+            case .artist(let id): route = .artist(id)
+            }
+            return
+        }
+        if PlaylistImport.source(of: link) != nil {
+            await importLink(link)
+            return
+        }
+        route = .search(link)
+    }
+
+    func importLink(_ link: String, download: Bool = true) async {
+        importProgress = ImportProgress(title: "Lecture du lien…", done: 0, total: 0)
+        do {
+            let imported = try await PlaylistImport.fromLink(link)
+            await importSongs(imported, sourceKey: link, download: download)
+        } catch {
+            importProgress = nil
+            say(error.localizedDescription)
+        }
+    }
+
+    /// Retrouve chaque titre sur YouTube Music, enregistre la playlist, garde les introuvables.
+    func importSongs(_ imported: ImportedPlaylist, sourceKey: String?, download: Bool, name: String? = nil) async {
+        let title = name ?? (imported.name.isEmpty ? "Import" : imported.name)
+        let total = imported.songs.count
+        importProgress = ImportProgress(title: title, done: 0, total: total)
+        let matches = await PlaylistImport.match(imported.songs) { n in
+            Task { @MainActor in self.importProgress?.done = n }
+        }
+        let found = matches.compactMap(\.song)
+        if found.count == 1 && total == 1 && imported.name.isEmpty {
+            player.play(found)
+        } else if !found.isEmpty {
+            let (p, added) = playlists.saveImported(name: title, sourceKey: sourceKey, songs: found, autoDownload: download)
+            if download { downloads.enqueue(found, playlistID: p.id) }
+            say("« \(p.name) » : \(added) titre(s) ajouté(s)")
+        }
+        recordMissing(sourceKey: sourceKey, collection: title, missing: matches.filter { $0.song == nil }.map(\.ref),
+                      found: matches.filter { $0.song != nil }.map(\.ref))
+        if imported.truncated { say("Spotify ne montre que les 100 premiers titres sans compte.") }
+        importProgress = nil
+    }
+
+    /// Playlist YouTube : enregistrée (et synchronisée avec sa source).
+    func saveYouTubePlaylist(_ page: OnlinePage, id: String, download: Bool) {
+        let key = "yt:" + (page.playlistId ?? id)
+        let (p, _) = playlists.saveImported(name: page.title, sourceKey: key, songs: page.songs, autoDownload: download)
+        if download { downloads.enqueue(page.songs, playlistID: p.id) }
+        say("« \(p.name) » enregistrée")
+    }
+
+    /// Playlists synchronisées avec leur source : les nouveaux titres arrivent (toutes les 12 h).
+    func refreshSyncedPlaylists(force: Bool = false) async {
+        for p in playlists.all where p.autoSync && p.canSync && !p.isSmart {
+            guard force || nowMillis() - p.lastSync > 12 * 3_600_000, let key = p.sourceKey else { continue }
+            var songs: [Song] = []
+            if key.hasPrefix("yt:") {
+                songs = (try? await InnerTube.shared.playlist(String(key.dropFirst(3))))?.songs ?? []
+            } else if PlaylistImport.source(of: key) != nil, let imported = try? await PlaylistImport.fromLink(key) {
+                let known = Set(p.entries.map { TextTools.norm($0.title) })
+                let fresh = imported.songs.filter { !known.contains(TextTools.norm($0.title)) }
+                songs = await PlaylistImport.match(fresh).compactMap(\.song)
+            }
+            guard !songs.isEmpty else { continue }
+            let (q, added) = playlists.saveImported(name: p.name, sourceKey: key, songs: songs)
+            if added > 0 && q.autoDownload { downloads.enqueue(Array(q.entries.suffix(added).map(\.song)), playlistID: q.id) }
+        }
+    }
+
+    func recordMissing(sourceKey: String?, collection: String, missing new: [SongRef], found: [SongRef]) {
+        func key(_ t: String, _ a: String) -> String { (sourceKey ?? "") + "|" + TextTools.norm(t) + "|" + TextTools.norm(a) }
+        let foundKeys = Set(found.map { key($0.title, $0.artist) })
+        var list = missing.filter { !foundKeys.contains($0.key) }
+        let known = Set(list.map(\.key))
+        for r in new where !known.contains(key(r.title, r.artist)) {
+            list.insert(MissingTrack(key: key(r.title, r.artist), title: r.title, artist: r.artist, sourceKey: sourceKey,
+                                     collection: collection, addedAt: Date()), at: 0)
+        }
+        saveMissing(list)
+    }
+
+    func resolveMissing(_ m: MissingTrack, with song: Song) {
+        if let key = m.sourceKey, let p = playlists.all.first(where: { $0.sourceKey == key }) {
+            playlists.add(p.id, [PlaylistEntry(song)])
+            downloads.enqueue([song], playlistID: p.id)
+        } else {
+            downloads.enqueue([song])
+        }
+        saveMissing(missing.filter { $0.key != m.key })
+    }
+
+    func dismissMissing(_ m: MissingTrack?) { saveMissing(m.map { x in missing.filter { $0.key != x.key } } ?? []) }
+
+    private func saveMissing(_ list: [MissingTrack]) {
+        missing = list
+        if let d = try? JSONEncoder().encode(list) { try? d.write(to: dataFolder.appendingPathComponent("not_found.json"), options: .atomic) }
+    }
+
+    // MARK: - Nouveautés
+
+    func refreshNewReleases() async {
+        let file = dataFolder.appendingPathComponent("new_releases.json")
+        if let d = try? Data(contentsOf: file), let cached = try? JSONDecoder().decode([NewRelease].self, from: d) { newReleases = cached }
+        let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { Date().timeIntervalSince($0) } ?? .infinity
+        guard age > 12 * 3600 else { return }
+        var artists: [String] = []
+        for s in history.top(200) {
+            let a = TextTools.mainArtist(s.entry.artist)
+            if !a.isEmpty && !artists.contains(a) { artists.append(a) }
+        }
+        guard !artists.isEmpty, let fresh = await NewReleases.fetch(artists: artists) else { return }
+        let owned = Set(library.tracks.map { TextTools.norm(TextTools.mainArtist($0.artist)) + "|" + TextTools.norm($0.album) })
+        newReleases = fresh.filter { !owned.contains(TextTools.norm(TextTools.mainArtist($0.artist)) + "|" + TextTools.norm($0.title)) }
+        if let d = try? JSONEncoder().encode(newReleases) { try? d.write(to: file, options: .atomic) }
+    }
+
+    // MARK: - Sauvegardes
+
+    /// Tout ce qui se sauvegarde (même format que MeloDyx Android).
+    func exportBackup(withCovers: Bool = true) -> BackupData {
+        var b = BackupData()
+        b.device = settings.device
+        b.prefs = settings.exportJSON()
+        b.playlists = playlists.all + playlists.trash
+        b.tombstones = playlists.tombstones
+        b.stats = Array(history.stats.values)
+        b.listens = history.listens
+        b.edits = library.edits
+        b.downloads = library.tracks.compactMap { t in t.youtubeID.map { ($0, t.fileName) } }
+        if withCovers {
+            for p in b.playlists { if let d = try? Data(contentsOf: covers.playlistCoverURL(p.id)) { b.playlistCovers[p.id] = d } }
+            for t in library.tracks { if let d = try? Data(contentsOf: covers.trackCoverURL(t.fileName)) { b.trackCovers[t.fileName] = d } }
+        }
+        return b
+    }
+
+    /// Restaure une sauvegarde (d'un iPhone ou d'Android). `merge` : rien n'est remplacé, tout est réuni.
+    func importBackup(_ b: BackupData, merge: Bool) {
+        if merge {
+            applyMerged(BackupData.merged(exportBackup(withCovers: false), b))
+        } else {
+            settings.importJSON(b.prefs)
+            playlists.importReplacing(PlaylistCodec.encode(b.playlists))
+            history.merge(stats: b.stats, listens: b.listens)
+            library.replaceEdits(library.edits.merging(b.edits) { _, new in new })
+        }
+        for (id, d) in b.playlistCovers where !FileManager.default.fileExists(atPath: covers.playlistCoverURL(id).path) {
+            covers.setPlaylistCover(id, UIImage(data: d))
+        }
+        for (name, d) in b.trackCovers where !FileManager.default.fileExists(atPath: covers.trackCoverURL(name).path) {
+            covers.setTrackCover(name, UIImage(data: d))
+        }
+        // Liens YouTube des fichiers : chaque fichier est retrouvé par son nom
+        for (id, name) in b.downloads {
+            if let t = library.tracks.first(where: { $0.fileName == name }), t.id != id, t.id.hasPrefix(Song.localPrefix) {
+                library.forget(t.id)
+                var n = t; n.id = id
+                library.add(n)
+                playlists.relink(t.id, to: id)
+                history.relink(t.id, to: id)
+            }
+        }
+    }
+
+    /// Résultat d'une fusion (synchronisation ou import fusionné).
+    func applyMerged(_ m: BackupData) {
+        playlists.replaceAll(m.playlists, tombstones: m.tombstones)
+        history.merge(stats: m.stats, listens: m.listens)
+        library.replaceEdits(m.edits)
+    }
+
+    /// Sauvegarde du jour dans « Sauvegardes » (visible dans l'app Fichiers), les 7 dernières gardées,
+    /// puis envoi à DomoTech sur l'ordinateur pour les statistiques.
+    func runAutoBackupIfDue(force: Bool = false) {
+        guard settings.autoBackup || force else { return }
+        let name = DomoTechClient.fileName(device: "iPhone")
+        let target = backupFolder.appendingPathComponent(name)
+        let doneToday = FileManager.default.fileExists(atPath: target.path)
+        guard force || !doneToday || (settings.lastAutoBackup.map { Date().timeIntervalSince($0) > 3 * 3600 } ?? true) else { return }
+        guard let data = try? exportBackup().data() else { return }
+        try? data.write(to: target, options: .atomic)
+        settings.lastAutoBackup = Date()
+        let old = ((try? FileManager.default.contentsOfDirectory(at: backupFolder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("MeloDyx-") && $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        for f in old.dropFirst(7) { try? FileManager.default.removeItem(at: f) }
+        if settings.sendToDomoTech { Task { await domotech.sendAll(data: data, name: name) } }
+    }
+}

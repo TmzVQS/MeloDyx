@@ -1,0 +1,171 @@
+import CryptoKit
+import Foundation
+
+/// Synchronisation entre les MeloDyx d'une même personne (iPhone, Android, Mac, Linux, Windows), par le Wi-Fi.
+/// Description complète : docs/SYNCHRO.md. En bref :
+/// - découverte Bonjour `_melodyx._tcp` ; jumelage une fois par QR code (`melodyx://jumeler?…`, clé de 32 octets) ;
+/// - chaque requête est signée (HMAC-SHA256 avec la clé du jumelage) ; les données (playlists, écoutes…) voyagent
+///   chiffrées (AES-256-GCM) ; les fichiers audio, eux, sont signés mais pas chiffrés ;
+/// - `POST /v1/synchro` : chacun envoie ses données, l'autre fusionne (rien n'est perdu) et renvoie le résultat ;
+/// - `POST /v1/souhaits` + `GET`/`PUT /v1/morceaux/{id}` : échange des morceaux téléchargés.
+public enum SyncProtocol {
+    public static let serviceType = "_melodyx._tcp"
+    public static let version = 1
+    public static let maxClockSkew: TimeInterval = 600
+
+    /// Clé de jumelage aléatoire.
+    public static func newKey() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
+
+    public static func sha256Hex(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+
+    /// Signature d'une requête : méthode, chemin (avec la requête), heure (ms), empreinte du corps.
+    public static func signature(key: Data, method: String, path: String, time: String, bodySHA: String) -> String {
+        let msg = "\(method.uppercased())\n\(path)\n\(time)\n\(bodySHA)"
+        let mac = HMAC<SHA256>.authenticationCode(for: Data(msg.utf8), using: SymmetricKey(data: key))
+        return Data(mac).base64URL
+    }
+
+    public static func seal(_ plain: Data, key: Data) throws -> Data {
+        try AES.GCM.seal(plain, using: SymmetricKey(data: key)).combined!
+    }
+
+    public static func open(_ sealed: Data, key: Data) throws -> Data {
+        try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: SymmetricKey(data: key))
+    }
+
+    public static let emptySHA = sha256Hex(Data())
+}
+
+/// Un appareil jumelé.
+public struct Peer: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var platform: String
+    public var key: Data
+    public var host: String?
+    public var ip: String?
+    public var port: Int?
+    public var lastSync: Date?
+    public var lastSeen: Date?
+
+    public init(id: String, name: String, platform: String, key: Data, host: String? = nil, ip: String? = nil, port: Int? = nil) {
+        self.id = id; self.name = name; self.platform = platform; self.key = key; self.host = host; self.ip = ip; self.port = port
+    }
+
+    /// Lien de jumelage affiché en QR code par l'appareil qui attend.
+    public static func pairingLink(me: DeviceInfo, host: String, ip: String, port: Int, key: Data) -> String {
+        var c = URLComponents()
+        c.scheme = "melodyx"; c.host = "jumeler"
+        c.queryItems = [.init(name: "n", value: me.name), .init(name: "id", value: me.id), .init(name: "pf", value: me.platform),
+                        .init(name: "h", value: host), .init(name: "ip", value: ip), .init(name: "p", value: String(port)),
+                        .init(name: "k", value: key.base64URL), .init(name: "v", value: String(SyncProtocol.version))]
+        return c.url!.absoluteString
+    }
+
+    public static func fromPairingLink(_ s: String) -> Peer? {
+        guard let c = URLComponents(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), c.scheme == "melodyx", c.host == "jumeler"
+        else { return nil }
+        let q = Dictionary((c.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        guard let id = q["id"], !id.isEmpty, let k = q["k"].flatMap(Data.init(base64URL:)), k.count == 32 else { return nil }
+        return Peer(id: id, name: q["n"] ?? "Appareil", platform: q["pf"] ?? "", key: k, host: q["h"], ip: q["ip"],
+                    port: q["p"].flatMap(Int.init))
+    }
+}
+
+/// Un morceau tel que décrit à un autre appareil.
+public struct TrackInfo: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var size: Int64
+    public var title: String
+    public var artist: String
+    public var album: String
+    public var year: Int
+    public var dur: Int
+    public var ext: String
+    public var added: Millis
+    public var thumb: String?
+    public var track: Int?
+    public var disc: Int?
+
+    public init(_ t: LocalTrack) {
+        id = t.id; name = t.fileName; size = t.sizeBytes; title = t.title; artist = t.artist; album = t.album; year = t.year
+        dur = t.durationSec; ext = t.ext; added = t.addedAt; thumb = t.thumbnailUrl; track = t.trackNumber; disc = t.discNumber
+    }
+
+    public func localTrack(fileName: String, size: Int64) -> LocalTrack {
+        LocalTrack(id: id, fileName: fileName, title: title, artist: artist, album: album, year: year, trackNumber: track ?? 0,
+                   discNumber: disc ?? 0, durationSec: dur, sizeBytes: size, addedAt: added, thumbnailUrl: thumb)
+    }
+}
+
+/// Où un appareil prend les morceaux qui lui manquent.
+public enum TrackSource: String, Codable, CaseIterable, Sendable {
+    /// Seulement depuis YouTube (par internet).
+    case internet
+    /// Seulement depuis mes autres appareils, par le Wi-Fi.
+    case wifi
+    /// Depuis mes appareils d'abord, sinon YouTube.
+    case both
+
+    public var label: String {
+        switch self {
+        case .internet: return "Par internet (YouTube)"
+        case .wifi: return "Par le Wi-Fi seulement (depuis mes appareils)"
+        case .both: return "Mes appareils d'abord, sinon internet"
+        }
+    }
+}
+
+/// Quels morceaux des autres appareils recevoir.
+public enum TrackScope: String, Codable, CaseIterable, Sendable {
+    /// Ceux des playlists et des favoris.
+    case playlists
+    /// Tous les morceaux de mes appareils.
+    case all
+    /// Aucun (seulement les playlists, l'historique…).
+    case none
+
+    public var label: String {
+        switch self {
+        case .playlists: return "Ceux de mes playlists et favoris"
+        case .all: return "Tous les morceaux de mes appareils"
+        case .none: return "Aucun (seulement les listes)"
+        }
+    }
+}
+
+public struct SyncSettings: Codable, Hashable, Sendable {
+    public var enabled = true
+    public var source: TrackSource = .both
+    public var scope: TrackScope = .playlists
+    public init() {}
+}
+
+/// Ce qu'un appareil veut recevoir parmi les morceaux d'un autre.
+public enum SyncWants {
+    public static func wanted(scope: TrackScope, mine: Set<String>, theirs: [TrackInfo], playlists: [LocalPlaylist],
+                              canPlay: (String) -> Bool = { _ in true }) -> [TrackInfo] {
+        let missing = theirs.filter { !mine.contains($0.id) && canPlay($0.ext) }
+        switch scope {
+        case .none: return []
+        case .all: return missing
+        case .playlists:
+            let wanted = Set(playlists.filter { $0.deletedAt == 0 && !$0.isSmart }.flatMap { $0.entries.map(\.id) })
+            return missing.filter { wanted.contains($0.id) }
+        }
+    }
+}
+
+extension Data {
+    public var base64URL: String {
+        base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    public init?(base64URL s: String) {
+        var b = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while b.count % 4 != 0 { b += "=" }
+        self.init(base64Encoded: b)
+    }
+}

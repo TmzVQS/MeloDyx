@@ -1,0 +1,104 @@
+import XCTest
+@testable import MeloKit
+
+/// Tests contre le vrai YouTube Music : lancés seulement avec MELO_LIVE=1
+/// (`MELO_LIVE=1 swift test --filter Live`), pour vérifier que l'API n'a pas changé.
+final class LiveYouTubeTests: XCTestCase {
+
+    override func setUpWithError() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MELO_LIVE"] == "1", "MELO_LIVE=1 pour les tests en ligne")
+    }
+
+    let yt = InnerTube()
+
+    func testSearchSongs() async throws {
+        let page = try await yt.search("daft punk one more time", filter: .songs)
+        XCTAssertGreaterThan(page.items.count, 5)
+        let first = try XCTUnwrap(page.items.first?.song)
+        print("Premier :", first)
+        XCTAssertFalse(first.artist.isEmpty)
+        XCTAssertGreaterThan(first.durationSec, 60)
+        XCTAssertNotNil(first.albumId)
+        let more = try await yt.searchMore(try XCTUnwrap(page.continuation))
+        XCTAssertGreaterThan(more.items.count, 5)
+    }
+
+    func testSearchVideosAndAll() async throws {
+        let v = try await yt.search("daft punk", filter: .videos)
+        XCTAssertGreaterThan(v.items.count, 5)
+        XCTAssertTrue(v.items.allSatisfy { $0.song != nil })
+        let all = try await yt.search("daft punk", filter: nil)
+        print(all.items.prefix(6).map { "\($0.kind) \($0.title) — \($0.subtitle)" })
+        XCTAssertGreaterThan(all.items.count, 3)
+    }
+
+    func testSuggestions() async throws {
+        let s = try await yt.suggestions("daft pu")
+        print(s)
+        XCTAssertFalse(s.isEmpty)
+    }
+
+    func testAlbumArtistPlaylist() async throws {
+        let album = try await yt.album("MPREb_uWQeJO6Z53u")
+        print(album.title, album.subtitle, album.artistName ?? "", album.playlistId ?? "", album.songs.map(\.title))
+        XCTAssertEqual(album.title, "One More Time")
+        XCTAssertEqual(album.year, 2000)
+        XCTAssertFalse(album.songs.isEmpty)
+        XCTAssertEqual(album.songs.first?.artist, "Daft Punk")
+
+        let artist = try await yt.artist("UCRr1xG_2WIDs18a6cIiCxeA")
+        print(artist.title, artist.shelves.map { "\($0.title) (\($0.items.count))" })
+        XCTAssertEqual(artist.title, "Daft Punk")
+        XCTAssertGreaterThan(artist.shelves.count, 3)
+
+        let pl = try await yt.playlist(try XCTUnwrap(album.playlistId))
+        XCTAssertFalse(pl.songs.isEmpty)
+    }
+
+    func testHomeMoodsCharts() async throws {
+        let home = try await yt.home()
+        print(home.shelves.map { "\($0.title) (\($0.items.count))" })
+        XCTAssertFalse(home.shelves.isEmpty)
+        let moods = try await yt.moods()
+        XCTAssertFalse(moods.shelves.isEmpty)
+        let mood = try XCTUnwrap(moods.shelves.first?.items.first)
+        let page = try await yt.page(mood.id, params: mood.params)
+        print(mood.title, page.shelves.map { "\($0.title) (\($0.items.count))" })
+        XCTAssertFalse(page.shelves.isEmpty)
+        let charts = try await yt.charts()
+        print(charts.shelves.map { "\($0.title) (\($0.items.count))" })
+    }
+
+    func testRadio() async throws {
+        let r = try await yt.next(videoId: "wU26xVT_vBU")
+        print(r.songs.prefix(5).map { "\($0.title) — \($0.artist)" }, r.lyricsId ?? "-", r.relatedId ?? "-")
+        XCTAssertGreaterThan(r.songs.count, 10)
+        let more = try await yt.nextMore(try XCTUnwrap(r.continuation))
+        XCTAssertFalse(more.songs.isEmpty)
+    }
+
+    func testDownload() async throws {
+        let stream = try await yt.player("wU26xVT_vBU")
+        print(stream.userAgent.prefix(30), stream.url.absoluteString.prefix(250), stream.itag, stream.mimeType, stream.contentLength, stream.loudnessDb ?? 0, stream.song)
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("melo-test.m4a")
+        let start = Date()
+        try await ChunkedDownload.fetch(stream, to: dest)
+        let size = try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64
+        print("Téléchargé en \(Date().timeIntervalSince(start)) s")
+        XCTAssertEqual(size, stream.contentLength)
+    }
+}
+
+final class LinkTests: XCTestCase {
+    func testLinks() {
+        XCTAssertEqual(InnerTube.parseLink("https://music.youtube.com/watch?v=abc123&list=RDAMVM"), .video("abc123"))
+        XCTAssertEqual(InnerTube.parseLink("regarde https://youtu.be/xyz?si=1"), .video("xyz"))
+        XCTAssertEqual(InnerTube.parseLink("https://www.youtube.com/playlist?list=PL123"), .playlist("PL123"))
+        XCTAssertEqual(InnerTube.parseLink("https://music.youtube.com/browse/MPREb_abc"), .album("MPREb_abc"))
+        XCTAssertEqual(InnerTube.parseLink("https://music.youtube.com/channel/UCabc"), .artist("UCabc"))
+        XCTAssertNil(InnerTube.parseLink("https://open.spotify.com/playlist/1"))
+        XCTAssertEqual(parseDuration("1:02:03"), 3723)
+        XCTAssertEqual(Song(id: "x", title: "One More Time", artist: "Daft Punk").fileName(extension: "m4a"), "Daft Punk - One More Time.m4a")
+        XCTAssertEqual(YTParse.upscale("https://yt3.googleusercontent.com/a=w60-h60-l90-rj"), "https://yt3.googleusercontent.com/a=w544-h544-l90-rj")
+    }
+}
