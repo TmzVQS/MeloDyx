@@ -16,6 +16,15 @@ import java.io.File
 class QueueStore(context: Context) {
 
     private val file = File(context.filesDir, "queue.json")
+    private val modes = context.getSharedPreferences("lecture", Context.MODE_PRIVATE)
+
+    /** Boucle (Player.REPEAT_MODE_…) et lecture aléatoire, gardées d'une ouverture à l'autre. */
+    var repeatMode: Int
+        get() = modes.getInt("boucle", 0)
+        set(v) = modes.edit().putInt("boucle", v).apply()
+    var shuffle: Boolean
+        get() = modes.getBoolean("aleatoire", false)
+        set(v) = modes.edit().putBoolean("aleatoire", v).apply()
 
     data class Saved(val items: List<MediaItem>, val index: Int, val positionMs: Long)
 

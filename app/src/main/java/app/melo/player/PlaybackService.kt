@@ -163,6 +163,8 @@ class PlaybackService : MediaLibraryService() {
         .build()
         // Session audio commune : l'égaliseur intégré s'applique à tous les lecteurs, fondu compris
         .also { p -> app.audioFx.sessionId.takeIf { it > 0 }?.let(p::setAudioSessionId) }
+        // Boucle et aléatoire comme à la dernière fermeture
+        .also { p -> p.repeatMode = app.queueStore.repeatMode; p.shuffleModeEnabled = app.queueStore.shuffle }
 
     /** Signale la session audio aux égaliseurs du système. */
     private fun announceAudioSession(id: Int) {
@@ -212,6 +214,8 @@ class PlaybackService : MediaLibraryService() {
     private val sessionListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) applyVolume()
+            if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) app.queueStore.repeatMode = player.repeatMode
+            if (events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) app.queueStore.shuffle = player.shuffleModeEnabled
             if (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) saveQueue(player)
             if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
                 savePosition(player)

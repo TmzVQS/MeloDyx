@@ -351,7 +351,8 @@ class PlayerConnection(private val context: Context) {
         val c = controller ?: return
         _error.value = null
         c.setMediaItems(items, start.coerceIn(0, (items.size - 1).coerceAtLeast(0)), 0L)
-        c.shuffleModeEnabled = shuffle
+        // « Aléatoire » demandé : activé ; sinon le choix de l'utilisateur reste (comme la boucle)
+        if (shuffle) c.shuffleModeEnabled = true
         c.prepare()
         c.play()
     }
