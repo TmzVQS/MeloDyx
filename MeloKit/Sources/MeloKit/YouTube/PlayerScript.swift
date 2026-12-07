@@ -112,24 +112,27 @@ public final class PlayerScript: @unchecked Sendable {
 
     // MARK: - Chargement (gardé sur disque par version du lecteur)
 
-    nonisolated(unsafe) private static var current: PlayerScript?
+    nonisolated(unsafe) private static var current: [String: PlayerScript] = [:]
     private static let loadLock = NSLock()
 
-    public static func load(cacheFolder: URL? = nil, session: URLSession = .shared) async throws -> PlayerScript {
+    /// `tv` : variante « téléviseur » du lecteur (client TVHTML5, comme yt-dlp).
+    public static func load(cacheFolder: URL? = nil, session: URLSession = .shared, tv: Bool = false) async throws -> PlayerScript {
         let (data, _) = try await session.data(from: URL(string: "https://www.youtube.com/iframe_api")!)
         guard let hash = match(#"player\\?/([a-z0-9]{8})\\?/"#, String(decoding: data, as: UTF8.self)) else { throw Failure.download }
-        if let c = loadLock.withLock({ current }), c.hash == hash { return c }
+        let variant = tv ? "tv" : "web"
+        if let c = loadLock.withLock({ current[variant] }), c.hash == hash { return c }
         let folder = cacheFolder ?? FileManager.default.temporaryDirectory
-        let file = folder.appendingPathComponent("youtube-player-\(hash).js")
+        let file = folder.appendingPathComponent("youtube-player-\(hash)-\(variant).js")
         var code = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         if code.isEmpty {
-            let (js, resp) = try await session.data(from: URL(string: "https://www.youtube.com/s/player/\(hash)/player_ias.vflset/en_GB/base.js")!)
+            let path = tv ? "tv-player-ias.vflset/tv-player-ias.js" : "player_ias.vflset/en_GB/base.js"
+            let (js, resp) = try await session.data(from: URL(string: "https://www.youtube.com/s/player/\(hash)/\(path)")!)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.download }
             code = String(decoding: js, as: UTF8.self)
             try? js.write(to: file)
         }
         let p = try PlayerScript(hash: hash, code: code)
-        loadLock.withLock { current = p }
+        loadLock.withLock { current[variant] = p }
         return p
     }
 

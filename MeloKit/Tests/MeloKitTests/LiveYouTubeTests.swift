@@ -97,6 +97,16 @@ final class LiveYouTubeTests: XCTestCase {
         let streaming = try await g.mint(visitor), player = try await g.mint("wU26xVT_vBU")
         let stream = try await yt.webPlayer("wU26xVT_vBU", script: script, playerPoToken: player, streamingPoToken: streaming)
         print("FLUX WEB itag=\(stream.itag) \(stream.contentLength) octets")
+        let comps = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)!
+        print("PARAMS", comps.queryItems!.map { "\($0.name)=\(($0.value ?? "").prefix(10))" }.joined(separator: " "))
+        for (label, ua, dropPot, range) in [("0-999", stream.userAgent, false, "0-999"), ("1000-9999", stream.userAgent, false, "1000-9999"),
+                                            ("0-4999", stream.userAgent, false, "0-4999"), ("0-999 encore", stream.userAgent, false, "0-999")] {
+            var c = comps
+            if dropPot { c.queryItems = c.queryItems!.filter { $0.name != "pot" } }
+            var r = URLRequest(url: c.url!); r.setValue(ua, forHTTPHeaderField: "User-Agent"); r.setValue("bytes=\(range)", forHTTPHeaderField: "Range")
+            let (_, resp) = try await URLSession.shared.data(for: r)
+            print("ESSAI \(label) → \((resp as! HTTPURLResponse).statusCode)")
+        }
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent("melo-web.m4a")
         let start = Date()
         do { try await ChunkedDownload.fetch(stream, to: dest) } catch { print("ERREUR TÉLÉCHARGEMENT \(type(of: error)) \(error)"); throw error }
@@ -104,6 +114,17 @@ final class LiveYouTubeTests: XCTestCase {
         let size = try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64
         print("WEB téléchargé en \(Date().timeIntervalSince(start)) s : \(size ?? 0) octets")
         XCTAssertEqual(size, stream.contentLength)
+    }
+
+    func testVisionOS() async throws {
+        let json = try await yt.call("player", client: InnerTube.visionOS, body: ["videoId": "wU26xVT_vBU", "contentCheckOk": true, "racyCheckOk": true])
+        print("VISION statut=\(json.at("playabilityStatus.status").string ?? "?") hls=\(json.at("streamingData.hlsManifestUrl").string != nil)",
+              json.at("streamingData.adaptiveFormats").array.filter { ($0["mimeType"].string ?? "").hasPrefix("audio") }
+                .map { "\($0["itag"].int ?? 0):\($0["url"].string != nil ? "url" : "chiffré")" })
+        let stream = try InnerTube.audioStream(from: json, videoId: "wU26xVT_vBU", userAgent: InnerTube.visionOS.userAgent)
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("melo-vision.m4a")
+        try await ChunkedDownload.fetch(stream, to: dest)
+        print("VISION téléchargé : \((try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0) / \(stream.contentLength)")
     }
 
     func testDownload() async throws {

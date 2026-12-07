@@ -27,6 +27,13 @@ public actor YouTubeStreams {
                 youtube.forget(videoId)
             }
         }
+        // Client téléviseur (comme yt-dlp), puis client web avec jetons BotGuard (comme NewPipe)
+        if let tv = try? await youtube.tvPlayer(videoId, script: PlayerScript.load(cacheFolder: cacheFolder, tv: true)) {
+            do {
+                try await ChunkedDownload.fetch(tv, to: destination, progress: progress)
+                return tv
+            } catch { firstError = firstError ?? error }
+        }
         do {
             let web = try await webStream(videoId)
             try await ChunkedDownload.fetch(web, to: destination, progress: progress)

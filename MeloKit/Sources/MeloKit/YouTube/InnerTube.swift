@@ -47,6 +47,8 @@ public final class InnerTube: @unchecked Sendable {
         let userAgent: String
         let host: String
         var extra: [String: Any] = [:]
+        /// Envoie l'identifiant de visiteur de la session (sinon YouTube demande de prouver qu'on n'est pas un robot).
+        var sendsVisitor = false
     }
 
     static let webRemix = Client(
@@ -61,6 +63,20 @@ public final class InnerTube: @unchecked Sendable {
         host: "https://www.youtube.com",
         extra: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"])
 
+    /// Client visionOS (comme yt-dlp) : adresses directes, sans lecteur JavaScript.
+    static let visionOS = Client(
+        name: "VISIONOS", version: "1.02", id: "101",
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        host: "https://www.youtube.com",
+        extra: ["deviceMake": "Apple", "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471"], sendsVisitor: true)
+
+    /// Client téléviseur Samsung (comme yt-dlp) : adresses à déchiffrer avec le lecteur « tv ».
+    static let tvSamsung = Client(
+        name: "TVHTML5", version: "5.20260707", id: "7",
+        userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
+        host: "https://www.youtube.com",
+        extra: ["deviceMake": "Samsung", "deviceModel": "UKS9800", "osName": "Tizen", "osVersion": "2.4.0"], sendsVisitor: true)
+
     static let androidVR = Client(
         name: "ANDROID_VR", version: "1.65.10", id: "28",
         userAgent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
@@ -73,7 +89,8 @@ public final class InnerTube: @unchecked Sendable {
         var clientContext: [String: Any] = ["clientName": client.name, "clientVersion": client.version, "hl": language, "gl": region]
         for (k, v) in client.extra { clientContext[k] = v }
         // L'identifiant de visiteur ne sert qu'au client web (il ne vaut pas pour les clients mobiles)
-        let visitor = client.host.contains("music.") ? lock.withLock { visitorData } : nil
+        if client.sendsVisitor && lock.withLock({ visitorData }) == nil { _ = try? await visitorData() }
+        let visitor = (client.host.contains("music.") || client.sendsVisitor) ? lock.withLock { visitorData } : nil
         if let visitor { clientContext["visitorData"] = visitor }
         var payload = body
         payload["context"] = ["client": clientContext]
@@ -227,7 +244,7 @@ public final class InnerTube: @unchecked Sendable {
     public func player(_ videoId: String) async throws -> AudioStream {
         if let cached = lock.withLock({ streamCache[videoId] }), cached.expiresAt.timeIntervalSinceNow > 600 { return cached }
         var lastError: Error = Failure.noAudio
-        for client in [InnerTube.ios, InnerTube.androidVR] {
+        for client in [InnerTube.visionOS, InnerTube.ios, InnerTube.androidVR] {
             do {
                 let json = try await call("player", client: client, body: [
                     "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true,
@@ -300,6 +317,26 @@ public final class InnerTube: @unchecked Sendable {
                            bitrate: best["bitrate"].int ?? 0, itag: best["itag"].int ?? 0,
                            loudnessDb: json.at("playerConfig.audioConfig.loudnessDb").raw as? Double, expiresAt: expires, song: song,
                            userAgent: InnerTube.webRemix.userAgent)
+    }
+
+    /// Flux du client téléviseur (comme yt-dlp) : adresses déchiffrées avec la variante « tv » du lecteur.
+    public func tvPlayer(_ videoId: String, script: PlayerScript) async throws -> AudioStream {
+        let json = try await call("player", client: InnerTube.tvSamsung, body: [
+            "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true,
+            "playbackContext": ["contentPlaybackContext": ["signatureTimestamp": script.signatureTimestamp, "html5Preference": "HTML5_PREF_WANTS"]],
+        ])
+        let status = json.at("playabilityStatus.status").string ?? ""
+        guard status == "OK" else { throw Failure.unplayable(json.at("playabilityStatus.reason").string ?? status) }
+        let formats = json.at("streamingData.adaptiveFormats").array.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") }
+        guard let best = formats.max(by: { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }) else { throw Failure.noAudio }
+        let url = try script.streamURL(format: best, poToken: nil)
+        let d = json["videoDetails"]
+        let song = Song(id: videoId, title: d["title"].string ?? "", artist: YTParse.cleanArtist(d["author"].string ?? ""),
+                        durationSec: d["lengthSeconds"].int ?? 0, thumbnailUrl: YTParse.bestThumbnail(d["thumbnail"]))
+        return AudioStream(url: url, contentLength: Int64(best["contentLength"].string ?? "") ?? 0, mimeType: best["mimeType"].string ?? "audio/mp4",
+                           bitrate: best["bitrate"].int ?? 0, itag: best["itag"].int ?? 0,
+                           loudnessDb: json.at("playerConfig.audioConfig.loudnessDb").raw as? Double,
+                           expiresAt: Date().addingTimeInterval(5 * 3600), song: song, userAgent: InnerTube.tvSamsung.userAgent)
     }
 
     public func forget(_ videoId: String) { lock.withLock { _ = streamCache.removeValue(forKey: videoId) } }
