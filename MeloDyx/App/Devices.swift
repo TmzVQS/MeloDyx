@@ -37,9 +37,9 @@ final class SyncCoordinator {
 
     /// Serveur (pour que les autres appareils me joignent) et recherche des appareils jumelés.
     func start() async {
-        if !serverRunning {
-            do { try await service.startServer(); serverRunning = true } catch { note("Serveur de synchronisation : \(error.localizedDescription)") }
-        }
+        // iOS coupe le serveur quand l'appli passe en arrière-plan : il est relancé à chaque retour
+        service.stopServer()
+        do { try await service.startServer(port: SyncProtocol.iPhonePort); serverRunning = true } catch { note("Serveur de synchronisation : \(error.localizedDescription)") }
         discovery.start()
         await syncAllSoon(reason: "ouverture")
     }

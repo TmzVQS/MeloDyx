@@ -63,6 +63,11 @@ public final class MiniHTTPServer: @unchecked Sendable {
         l.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             if case .ready = state { self.port = l.port?.rawValue ?? 0 }
+            // Port fixe déjà pris : n'importe quel port libre (Bonjour donne la bonne adresse aux autres)
+            if case .failed = state, wanted != 0 {
+                try? self.start(port: 0, serviceName: serviceName, txt: txt)
+                return
+            }
             self.onState?("\(state)")
         }
         l.newConnectionHandler = { [weak self] c in self?.accept(c) }

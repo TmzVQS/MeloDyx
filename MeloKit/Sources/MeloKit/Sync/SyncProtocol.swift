@@ -11,6 +11,8 @@ import Foundation
 public enum SyncProtocol {
     public static let serviceType = "_melodyx._tcp"
     public static let version = 1
+    /// Ports fixes : l'adresse d'un appareil ne change pas d'un lancement à l'autre.
+    public static let iPhonePort: UInt16 = 47412
     public static let maxClockSkew: TimeInterval = 600
 
     /// Clé de jumelage aléatoire.
