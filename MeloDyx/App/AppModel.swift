@@ -84,6 +84,8 @@ final class AppModel {
         sync = SyncCoordinator(app: self)
         domotech = DomoTechCoordinator(app: self)
 
+        let playerCache = caches
+        Task { await YouTubeStreams.shared.setCacheFolder(playerCache) }
         let changed: () -> Void = { [weak self] in self?.dataChanged() }
         playlists.onChange = changed
         history.onChange = changed

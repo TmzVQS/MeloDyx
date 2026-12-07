@@ -99,6 +99,14 @@ public final class InnerTube: @unchecked Sendable {
         return json
     }
 
+    /// Identifiant de visiteur de cette session (pour les jetons poToken).
+    public func visitorData() async throws -> String {
+        if let v = lock.withLock({ visitorData }) { return v }
+        _ = try await call("music/get_search_suggestions", body: ["input": "a"])
+        guard let v = lock.withLock({ visitorData }) else { throw Failure.badResponse }
+        return v
+    }
+
     // MARK: - Recherche
 
     /// Filtres de YouTube Music : titres, vidéos, albums, artistes, playlists de la communauté.
@@ -263,6 +271,35 @@ public final class InnerTube: @unchecked Sendable {
                            bitrate: best["bitrate"].int ?? 0, itag: best["itag"].int ?? 0,
                            loudnessDb: json.at("playerConfig.audioConfig.loudnessDb").raw as? Double,
                            expiresAt: expires, song: song, userAgent: userAgent)
+    }
+
+    /// Flux par le client web de YouTube Music, avec jetons poToken (BotGuard) et adresses déchiffrées
+    /// par le lecteur JavaScript : la voie qu'utilise NewPipe (MeloDyx Android).
+    public func webPlayer(_ videoId: String, script: PlayerScript, playerPoToken: String, streamingPoToken: String) async throws -> AudioStream {
+        let json = try await call("player", client: InnerTube.webRemix, body: [
+            "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true,
+            "playbackContext": ["contentPlaybackContext": ["signatureTimestamp": script.signatureTimestamp, "html5Preference": "HTML5_PREF_WANTS"]],
+            "serviceIntegrityDimensions": ["poToken": playerPoToken],
+        ])
+        let status = json.at("playabilityStatus.status").string ?? ""
+        guard status == "OK" else { throw Failure.unplayable(json.at("playabilityStatus.reason").string ?? status) }
+        let formats = json.at("streamingData.adaptiveFormats").array.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/") }
+        let sorted = formats.sorted { a, b in
+            let am = (a["mimeType"].string ?? "").contains("mp4") ? 1 : 0, bm = (b["mimeType"].string ?? "").contains("mp4") ? 1 : 0
+            if am != bm { return am > bm }
+            return (a["bitrate"].int ?? 0) > (b["bitrate"].int ?? 0)
+        }
+        guard let best = sorted.first else { throw Failure.noAudio }
+        let url = try script.streamURL(format: best, poToken: streamingPoToken)
+        let details = json["videoDetails"]
+        let song = Song(id: videoId, title: details["title"].string ?? "", artist: YTParse.cleanArtist(details["author"].string ?? ""),
+                        durationSec: details["lengthSeconds"].int ?? 0, thumbnailUrl: YTParse.bestThumbnail(details["thumbnail"]))
+        let expires = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "expire" }?.value
+            .flatMap(Double.init).map(Date.init(timeIntervalSince1970:)) ?? Date().addingTimeInterval(5 * 3600)
+        return AudioStream(url: url, contentLength: Int64(best["contentLength"].string ?? "") ?? 0, mimeType: best["mimeType"].string ?? "audio/mp4",
+                           bitrate: best["bitrate"].int ?? 0, itag: best["itag"].int ?? 0,
+                           loudnessDb: json.at("playerConfig.audioConfig.loudnessDb").raw as? Double, expiresAt: expires, song: song,
+                           userAgent: InnerTube.webRemix.userAgent)
     }
 
     public func forget(_ videoId: String) { lock.withLock { _ = streamCache.removeValue(forKey: videoId) } }

@@ -39,15 +39,14 @@ actor AudioSource {
         if let c = cached(id) { return c }
         if let t = inFlight[id] { return try await t.value }
         let dest = cacheFolder.appendingPathComponent(safe(id) + ".m4a")
-        let task = Task<URL, Error> {
-            let stream = try await InnerTube.shared.player(id)
-            try await ChunkedDownload.fetch(stream, to: dest)
-            return dest
+        let task = Task<(URL, Double?), Error> {
+            let stream = try await YouTubeStreams.shared.download(id, to: dest)
+            return (dest, stream.loudnessDb)
         }
-        inFlight[id] = task
+        inFlight[id] = Task { try await task.value.0 }
         defer { inFlight[id] = nil }
-        let url = try await task.value
-        if let s = try? await InnerTube.shared.player(id), let l = s.loudnessDb { loudness[id] = l }
+        let (url, l) = try await task.value
+        if let l { loudness[id] = l }
         trim()
         return url
     }

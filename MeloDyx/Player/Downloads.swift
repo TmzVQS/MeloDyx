@@ -119,14 +119,18 @@ final class DownloadManager {
 
     func download(_ song: Song, progress: @escaping @Sendable (Double) -> Void) async throws -> LocalTrack {
         guard let id = song.youtubeID else { throw AudioSource.Failure.offline }
-        let stream = try await InnerTube.shared.player(id)
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let raw = tmpDir.appendingPathComponent("brut.m4a")
         // Déjà en cache après une écoute : pas besoin de retélécharger
-        if let cached = await app.player.source.cached(id) { try FileManager.default.copyItem(at: cached, to: raw); progress(1) }
-        else { try await ChunkedDownload.fetch(stream, to: raw, progress: progress) }
+        let stream: InnerTube.AudioStream
+        if let cached = await app.player.source.cached(id) {
+            try FileManager.default.copyItem(at: cached, to: raw); progress(1)
+            stream = try await InnerTube.shared.player(id)
+        } else {
+            stream = try await YouTubeStreams.shared.download(id, to: raw, progress: progress)
+        }
 
         // Infos les plus complètes : celles de la recherche, sinon celles du lecteur YouTube
         var meta = song
