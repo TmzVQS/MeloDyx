@@ -1,5 +1,4 @@
 local.xcconfig
-*.xcodeproj
 build/
 .build/
 DerivedData/

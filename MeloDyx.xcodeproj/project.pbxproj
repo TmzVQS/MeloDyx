@@ -1,0 +1,484 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1B97DFDD6B083104CB425920 /* AudioSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF8DA48C7DE1D3D62DDEB66B /* AudioSource.swift */; };
+		258C1515E5155D65A9621845 /* OnlineViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CEA626ABAC4E53DF10E7439 /* OnlineViews.swift */; };
+		32F5F784BDB3D8994E93B131 /* LibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 326EE941651760D7AAEC8C55 /* LibraryViews.swift */; };
+		3552D3205F45CE0BF30FAB45 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CAF38A09403FD1CECFFE747 /* AppModel.swift */; };
+		51D0AEB44F7822983C0F35C4 /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B48EB7418FFFBBAE1EEF56DD /* PlayerView.swift */; };
+		524AE33FEE5FB67E53B470D6 /* SettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 454FFC7260002287E46B1B4A /* SettingsViews.swift */; };
+		6B20FF9C458860C3D8B17614 /* RecapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715FFC5C6A65EB98125FB83F /* RecapView.swift */; };
+		6CC8BEF1A70647AE9EFBD46F /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5055CC5998071F291B72EA99 /* Sheets.swift */; };
+		88A249C6A4A276C1CBADE6B0 /* MeloKit in Frameworks */ = {isa = PBXBuildFile; productRef = 98A4CFDD70C15F89ACAEA84A /* MeloKit */; };
+		8BE781BB887832477EFF8585 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4C3CF4B5DDC3FDE4449C321 /* RootView.swift */; };
+		A286D4F389772BE37771764B /* Downloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CC6FD880989B6E094402E16 /* Downloads.swift */; };
+		B030A80CF7B2E4BEBE74EA10 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2FD7444264B6A652FD91D9E4 /* Assets.xcassets */; };
+		B6C4E90105CE22C1390F40A2 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05DEC859CCCF8E8AAD5AE988 /* Player.swift */; };
+		B713C19680DC1957BD4C6E79 /* HomeSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F837B366DF22C6364FDA00B /* HomeSearch.swift */; };
+		C037B80F8227BE898FA1EAA7 /* MeloDyxApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 632EED126BBAF9B557643F85 /* MeloDyxApp.swift */; };
+		D321EE0D8D0109895E497608 /* Covers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6645A2C2C92BA2AC659D16CF /* Covers.swift */; };
+		DC20BD87177FBC058485B22B /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 707036CCBDAADD91FFC56566 /* Settings.swift */; };
+		DEBBCA11049D9EDCBCE4308A /* Devices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E102BF858F9F5A6B75415D3 /* Devices.swift */; };
+		E67F6D113FA828343344DD43 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60E6221FFE3965ADC0283312 /* Components.swift */; };
+		E957547A053C2406F89FC3BD /* AppActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CF816137BCD3F44D246A763 /* AppActions.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		05DEC859CCCF8E8AAD5AE988 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		0CAF38A09403FD1CECFFE747 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		2FD7444264B6A652FD91D9E4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		326EE941651760D7AAEC8C55 /* LibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViews.swift; sourceTree = "<group>"; };
+		3CEA626ABAC4E53DF10E7439 /* OnlineViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineViews.swift; sourceTree = "<group>"; };
+		3E102BF858F9F5A6B75415D3 /* Devices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Devices.swift; sourceTree = "<group>"; };
+		454FFC7260002287E46B1B4A /* SettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViews.swift; sourceTree = "<group>"; };
+		5055CC5998071F291B72EA99 /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
+		60E6221FFE3965ADC0283312 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		632EED126BBAF9B557643F85 /* MeloDyxApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeloDyxApp.swift; sourceTree = "<group>"; };
+		6645A2C2C92BA2AC659D16CF /* Covers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Covers.swift; sourceTree = "<group>"; };
+		699BF5ADDF24DC67CA18C7C0 /* MeloKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MeloKit; path = MeloKit; sourceTree = SOURCE_ROOT; };
+		6CC6FD880989B6E094402E16 /* Downloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Downloads.swift; sourceTree = "<group>"; };
+		707036CCBDAADD91FFC56566 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
+		715FFC5C6A65EB98125FB83F /* RecapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecapView.swift; sourceTree = "<group>"; };
+		7CF816137BCD3F44D246A763 /* AppActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActions.swift; sourceTree = "<group>"; };
+		7F837B366DF22C6364FDA00B /* HomeSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSearch.swift; sourceTree = "<group>"; };
+		81B76488B55030BD20D2B5A6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		94D195660DE45132F5B7EAD6 /* MeloDyx.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MeloDyx.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B48EB7418FFFBBAE1EEF56DD /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
+		BF8DA48C7DE1D3D62DDEB66B /* AudioSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSource.swift; sourceTree = "<group>"; };
+		E4C3CF4B5DDC3FDE4449C321 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		"TEMP_D323B267-F29B-46A2-A81D-E61729038697" /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A62CA982F6356E91B1C6C00B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				88A249C6A4A276C1CBADE6B0 /* MeloKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0E1A99E007070E10852B2BF6 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				94D195660DE45132F5B7EAD6 /* MeloDyx.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		13B0EABF1BC9B0F477BD46DA /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				60E6221FFE3965ADC0283312 /* Components.swift */,
+				7F837B366DF22C6364FDA00B /* HomeSearch.swift */,
+				326EE941651760D7AAEC8C55 /* LibraryViews.swift */,
+				3CEA626ABAC4E53DF10E7439 /* OnlineViews.swift */,
+				B48EB7418FFFBBAE1EEF56DD /* PlayerView.swift */,
+				715FFC5C6A65EB98125FB83F /* RecapView.swift */,
+				E4C3CF4B5DDC3FDE4449C321 /* RootView.swift */,
+				454FFC7260002287E46B1B4A /* SettingsViews.swift */,
+				5055CC5998071F291B72EA99 /* Sheets.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		2038FF4EB4E9CE84ED6686C6 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				7CF816137BCD3F44D246A763 /* AppActions.swift */,
+				0CAF38A09403FD1CECFFE747 /* AppModel.swift */,
+				6645A2C2C92BA2AC659D16CF /* Covers.swift */,
+				3E102BF858F9F5A6B75415D3 /* Devices.swift */,
+				632EED126BBAF9B557643F85 /* MeloDyxApp.swift */,
+				707036CCBDAADD91FFC56566 /* Settings.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		5B40A2A179B96ECFC27508DC /* Player */ = {
+			isa = PBXGroup;
+			children = (
+				BF8DA48C7DE1D3D62DDEB66B /* AudioSource.swift */,
+				6CC6FD880989B6E094402E16 /* Downloads.swift */,
+				05DEC859CCCF8E8AAD5AE988 /* Player.swift */,
+			);
+			path = Player;
+			sourceTree = "<group>";
+		};
+		6420FA6CA3C0FFECD5B38B62 /* MeloDyx */ = {
+			isa = PBXGroup;
+			children = (
+				81B76488B55030BD20D2B5A6 /* Info.plist */,
+				2038FF4EB4E9CE84ED6686C6 /* App */,
+				5B40A2A179B96ECFC27508DC /* Player */,
+				887142708D27335E0CD187D4 /* Resources */,
+				13B0EABF1BC9B0F477BD46DA /* Views */,
+			);
+			path = MeloDyx;
+			sourceTree = "<group>";
+		};
+		7DD5541FD6ED7A1112F9E7D6 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				699BF5ADDF24DC67CA18C7C0 /* MeloKit */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		887142708D27335E0CD187D4 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				2FD7444264B6A652FD91D9E4 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		EF64F47D42DED12F35821CD8 = {
+			isa = PBXGroup;
+			children = (
+				6420FA6CA3C0FFECD5B38B62 /* MeloDyx */,
+				7DD5541FD6ED7A1112F9E7D6 /* Packages */,
+				0E1A99E007070E10852B2BF6 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		"TEMP_F0FB45CE-52B8-4BB5-BAB7-B26FAC3DE02E" /* apple */ = {
+			isa = PBXGroup;
+			children = (
+				"TEMP_D323B267-F29B-46A2-A81D-E61729038697" /* Base.xcconfig */,
+			);
+			path = apple;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		07CB035EAF07E63EAFC1A31C /* MeloDyx */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB4D5F481946FD1DD9ECAB19 /* Build configuration list for PBXNativeTarget "MeloDyx" */;
+			buildPhases = (
+				910DEC789B6C0ECBEAFC6CA0 /* Sources */,
+				7B08CBD305F17B71EB9BA864 /* Resources */,
+				A62CA982F6356E91B1C6C00B /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MeloDyx;
+			packageProductDependencies = (
+				98A4CFDD70C15F89ACAEA84A /* MeloKit */,
+			);
+			productName = MeloDyx;
+			productReference = 94D195660DE45132F5B7EAD6 /* MeloDyx.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		21A8CF9AE5501413F7D8CB61 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					07CB035EAF07E63EAFC1A31C = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = B79F20DE7D94C97B758BECB8 /* Build configuration list for PBXProject "MeloDyx" */;
+			developmentRegion = fr;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				fr,
+			);
+			mainGroup = EF64F47D42DED12F35821CD8;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				AB08844BE2B6575C8487F946 /* XCLocalSwiftPackageReference "MeloKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 0E1A99E007070E10852B2BF6 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				07CB035EAF07E63EAFC1A31C /* MeloDyx */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7B08CBD305F17B71EB9BA864 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B030A80CF7B2E4BEBE74EA10 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		910DEC789B6C0ECBEAFC6CA0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E957547A053C2406F89FC3BD /* AppActions.swift in Sources */,
+				3552D3205F45CE0BF30FAB45 /* AppModel.swift in Sources */,
+				1B97DFDD6B083104CB425920 /* AudioSource.swift in Sources */,
+				E67F6D113FA828343344DD43 /* Components.swift in Sources */,
+				D321EE0D8D0109895E497608 /* Covers.swift in Sources */,
+				DEBBCA11049D9EDCBCE4308A /* Devices.swift in Sources */,
+				A286D4F389772BE37771764B /* Downloads.swift in Sources */,
+				B713C19680DC1957BD4C6E79 /* HomeSearch.swift in Sources */,
+				32F5F784BDB3D8994E93B131 /* LibraryViews.swift in Sources */,
+				C037B80F8227BE898FA1EAA7 /* MeloDyxApp.swift in Sources */,
+				258C1515E5155D65A9621845 /* OnlineViews.swift in Sources */,
+				B6C4E90105CE22C1390F40A2 /* Player.swift in Sources */,
+				51D0AEB44F7822983C0F35C4 /* PlayerView.swift in Sources */,
+				6B20FF9C458860C3D8B17614 /* RecapView.swift in Sources */,
+				8BE781BB887832477EFF8585 /* RootView.swift in Sources */,
+				DC20BD87177FBC058485B22B /* Settings.swift in Sources */,
+				524AE33FEE5FB67E53B470D6 /* SettingsViews.swift in Sources */,
+				6CC8BEF1A70647AE9EFBD46F /* Sheets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		80F7AD19C09108E6D085A855 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = "TEMP_D323B267-F29B-46A2-A81D-E61729038697" /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		96335E35F13B7F052C5A19E9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = "TEMP_D323B267-F29B-46A2-A81D-E61729038697" /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		D6887DBB606C6F9C42E77B48 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MeloDyx/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "MéloDyx";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Pour importer tes playlists Apple Music (seuls les noms des titres sont lus).";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Pour scanner le QR code d'un autre appareil (MeloDyx ou DomoTech) à jumeler.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pour synchroniser tes playlists et tes morceaux avec tes autres appareils, et envoyer tes statistiques à DomoTech, sur le Wi-Fi de la maison.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Pour choisir une image comme pochette de playlist.";
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.tmzvqs.melodyx;
+				PRODUCT_NAME = MeloDyx;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D8DD21BD4F275B0219D93A31 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = MeloDyx/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "MéloDyx";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Pour importer tes playlists Apple Music (seuls les noms des titres sont lus).";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Pour scanner le QR code d'un autre appareil (MeloDyx ou DomoTech) à jumeler.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pour synchroniser tes playlists et tes morceaux avec tes autres appareils, et envoyer tes statistiques à DomoTech, sur le Wi-Fi de la maison.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Pour choisir une image comme pochette de playlist.";
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.tmzvqs.melodyx;
+				PRODUCT_NAME = MeloDyx;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AB4D5F481946FD1DD9ECAB19 /* Build configuration list for PBXNativeTarget "MeloDyx" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D6887DBB606C6F9C42E77B48 /* Debug */,
+				D8DD21BD4F275B0219D93A31 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B79F20DE7D94C97B758BECB8 /* Build configuration list for PBXProject "MeloDyx" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				80F7AD19C09108E6D085A855 /* Debug */,
+				96335E35F13B7F052C5A19E9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AB08844BE2B6575C8487F946 /* XCLocalSwiftPackageReference "MeloKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = MeloKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		98A4CFDD70C15F89ACAEA84A /* MeloKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MeloKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 21A8CF9AE5501413F7D8CB61 /* Project object */;
+}

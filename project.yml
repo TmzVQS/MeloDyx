@@ -14,8 +14,8 @@ settings:
     # Équipe : ton compte Apple connecté dans Xcode (local.xcconfig, jamais versionné)
     CODE_SIGN_STYLE: Automatic
 configFiles:
-  Debug: local.xcconfig
-  Release: local.xcconfig
+  Debug: Base.xcconfig
+  Release: Base.xcconfig
 packages:
   MeloKit:
     path: MeloKit
