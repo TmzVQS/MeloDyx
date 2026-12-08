@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * Fusion des données de deux appareils (iPhone, ordinateur, autre Android) : rien n'est remplacé,
  * ce qui manque d'un côté est repris de l'autre. Mêmes règles que MeloDyx iPhone
- * (apple/MeloKit/…/Merge.swift) et ordinateur (bureau/src/merge.rs), décrites dans docs/SYNCHRO.md.
+ * (MeloKit/…/Merge.swift) et ordinateur (MeloDyx-Desktop, src/merge.rs), décrites dans docs/SYNCHRO.md.
  */
 object Merge {
 

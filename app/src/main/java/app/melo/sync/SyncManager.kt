@@ -303,9 +303,17 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                     if (!r.isSuccessful) error("L'autre appareil a répondu ${r.code}")
                     return r.body.bytes() to r.header("X-Melo-Name")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
                 }
-            } catch (t: IllegalStateException) { throw t } catch (t: Throwable) { last = t }
+            } catch (t: IllegalStateException) { throw t } catch (t: Throwable) {
+                // Un nom « .local » qu'Android ne sait pas résoudre ne doit pas masquer l'erreur de l'adresse IP
+                if (t !is java.net.UnknownHostException || p.bases().size == 1) last = t
+            }
         }
-        throw last
+        val where = listOfNotNull(p.ip, p.port).joinToString(":")
+        throw IllegalStateException(when (last) {
+            is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.NoRouteToHostException, is java.net.UnknownHostException ->
+                "${p.name} injoignable${if (where.isNotEmpty()) " ($where)" else ""} : MéloDyx doit être ouvert dessus, sur le même Wi-Fi"
+            else -> last.message ?: "${p.name} injoignable"
+        }, last)
     }
 
     // ---------------------------------------------------------------- Données de l'appareil

@@ -11,7 +11,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Synchronisation entre les MeloDyx d'une même personne (iPhone, Android, Mac, Linux, Windows), par le
- * Wi-Fi. Même protocole que MeloDyx iPhone (MeloKit) et ordinateur (bureau/src/sync.rs) : docs/SYNCHRO.md.
+ * Wi-Fi. Même protocole que MeloDyx iPhone (MeloKit) et ordinateur (MeloDyx-Desktop, src/sync.rs) : docs/SYNCHRO.md.
  */
 object SyncProtocol {
     const val SERVICE_TYPE = "_melodyx._tcp."

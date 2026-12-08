@@ -1,7 +1,7 @@
 # Synchronisation entre appareils MeloDyx
 
 Les MeloDyx d'une même personne (téléphone, Mac, Linux, Windows) se synchronisent entre eux par le Wi-Fi de la
-maison, sans compte ni cloud. Code : `bureau/src/sync.rs` et `bureau/src/merge.rs` (ordinateur, avec leurs tests),
+maison, sans compte ni cloud. Code : `src/sync.rs` et `src/merge.rs` de [MeloDyx-Desktop](https://github.com/TmzVQS/MeloDyx-Desktop) (ordinateur, avec leurs tests),
 `app/src/main/java/app/melo/sync/` et `data/Merge.kt` (Android) ; toutes les versions suivent exactement les mêmes règles.
 
 ## Ce qui est synchronisé
