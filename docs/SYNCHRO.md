@@ -45,7 +45,8 @@ Chaque requête porte :
 
 ```
 X-Melo-Device: <identifiant de l'appelant>
-X-Melo-Time:   <heure en ms depuis 1970>         (refusé à plus de 10 min d'écart)
+X-Melo-Time:   <heure en ms depuis 1970>         (refusé à plus de 10 min d'écart ; 24 h pour /v1/morceaux/…,
+                                                  qu'un téléphone peut confier à un transfert d'arrière-plan)
 X-Body-SHA256: <sha256 hexadécimal du corps>
 X-Melo-Sig:    base64url(HMAC-SHA256(clé, MÉTHODE + "\n" + chemin?requête + "\n" + heure + "\n" + sha256))
 ```
@@ -67,6 +68,14 @@ Les corps marqués 🔒 sont chiffrés en AES-256-GCM avec la clé : `nonce (12)
 
 Une synchronisation complète (faite par l'appelant) : `POST /v1/synchro`, puis `GET /v1/morceaux` et
 téléchargement de ce qu'il veut, puis `POST /v1/souhaits` et envoi de ce que l'autre veut.
+
+## Écran éteint
+
+Un même son n'est jamais copié deux fois : un morceau est reconnu par son identifiant **ou** par son contenu
+(titre et artiste normalisés, durée à 3 s près). Android reste joignable écran éteint (service au premier plan,
+Wi-Fi gardé allumé, processeur réveillé le temps d'un échange). Un téléphone qui ne peut pas rester joignable
+(fermé par son système) lance lui-même la synchronisation quand il en a l'occasion et confie les morceaux à un
+transfert d'arrière-plan ; il ne demande à l'autre appareil de télécharger un titre qu'une fois.
 
 ## DomoTech (statistiques)
 

@@ -61,6 +61,36 @@ internal fun DevicesGroup() {
             Text("Synchroniser automatiquement", color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
             Switch(enabled, sync::setEnabled, colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
         }
+        val background by sync.background.collectAsStateWithLifecycle()
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Même écran éteint", color = c.text, fontSize = 17.sp)
+                Text("Reste joignable en arrière-plan (notification discrète)", color = c.textSecondary, fontSize = 13.sp)
+            }
+            Switch(background, { on ->
+                sync.setBackground(on)
+                // Sans exemption d'économie de batterie, Android coupe le réseau de l'appli en veille prolongée
+                val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+                if (on && !pm.isIgnoringBatteryOptimizations(ctx.packageName)) runCatching {
+                    @android.annotation.SuppressLint("BatteryLife")
+                    val i = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + ctx.packageName))
+                    ctx.startActivity(i)
+                }
+            }, colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+        }
+        val exempt = remember(background) { ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName) }
+        if (background && !exempt) {
+            TextButton(onClick = {
+                runCatching {
+                    @android.annotation.SuppressLint("BatteryLife")
+                    val i = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + ctx.packageName))
+                    ctx.startActivity(i)
+                }
+            }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text("⚠ Autoriser MéloDyx en arrière-plan (sinon Android coupe le Wi-Fi de l'appli en veille)", color = c.accent, fontSize = 14.sp)
+            }
+        }
     }
     Group("Titres manquants", "« Par le Wi-Fi seulement » : rien n'est téléchargé par internet sur ce téléphone, les morceaux viennent de tes autres appareils.") {
         listOf("both" to "Mes appareils d'abord, sinon internet", "wifi" to "Par le Wi-Fi seulement (depuis mes appareils)", "internet" to "Par internet (YouTube)")

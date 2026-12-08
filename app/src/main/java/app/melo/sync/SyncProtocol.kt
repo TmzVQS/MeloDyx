@@ -33,7 +33,11 @@ object SyncProtocol {
         return b64url(mac.doFinal("${method.uppercase()}\n$path\n$time\n$bodySha".toByteArray()))
     }
 
-    fun timeOk(time: String): Boolean = time.toLongOrNull()?.let { kotlin.math.abs(System.currentTimeMillis() - it) < MAX_SKEW_MS } ?: false
+    fun timeOk(time: String, path: String = ""): Boolean {
+        // Un morceau (GET/PUT /v1/morceaux/…) peut partir plus tard : transferts d'arrière-plan de l'iPhone
+        val max = if (path.startsWith("/v1/morceaux/")) 24 * 3600_000L else MAX_SKEW_MS
+        return time.toLongOrNull()?.let { kotlin.math.abs(System.currentTimeMillis() - it) < max } ?: false
+    }
 
     /** AES-256-GCM : nonce (12) | données chiffrées | tag (16), comme CryptoKit et aes-gcm (Rust). */
     fun seal(plain: ByteArray, key: ByteArray): ByteArray {

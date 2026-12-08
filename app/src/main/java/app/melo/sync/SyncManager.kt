@@ -67,7 +67,22 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
 
     fun setSource(v: String) { sp.edit().putString("source", v).apply(); source.value = v }
     fun setScope(v: String) { sp.edit().putString("scope", v).apply(); scopeSetting.value = v }
-    fun setEnabled(v: Boolean) { sp.edit().putBoolean("enabled", v).apply(); enabled.value = v }
+    fun setEnabled(v: Boolean) { sp.edit().putBoolean("enabled", v).apply(); enabled.value = v; keepAlive() }
+
+    /** Rester joignable écran éteint (service au premier plan) : réglage, activé par défaut. */
+    val background = MutableStateFlow(sp.getBoolean("background", true))
+    fun setBackground(v: Boolean) { sp.edit().putBoolean("background", v).apply(); background.value = v; keepAlive() }
+    private fun keepAlive() = SyncService.update(app, enabled.value && background.value && _peers.value.isNotEmpty())
+
+    /** Processeur gardé éveillé le temps d'un échange (écran éteint). */
+    private val wake by lazy {
+        app.getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeloDyx:echange").apply { setReferenceCounted(true) }
+    }
+    private inline fun <T> awake(block: () -> T): T {
+        wake.acquire(15 * 60_000L)
+        try { return block() } finally { runCatching { if (wake.isHeld) wake.release() } }
+    }
 
     private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.MINUTES)
         .writeTimeout(10, TimeUnit.MINUTES).build()
@@ -79,6 +94,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
     // ---------------------------------------------------------------- Démarrage
 
     fun start() {
+        keepAlive()
         scope.launch(Dispatchers.IO) { runCatching { startServer() }.onFailure { note("Serveur : ${it.message}") } }
         scope.launch(Dispatchers.IO) { runCatching { startNsd() } }
         scope.launch {
@@ -103,7 +119,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         Thread {
             while (!s.isClosed) {
                 val socket = runCatching { s.accept() }.getOrNull() ?: continue
-                Thread { runCatching { handle(socket) }; runCatching { socket.close() } }.start()
+                Thread { runCatching { awake { handle(socket) } }; runCatching { socket.close() } }.start()
             }
         }.apply { isDaemon = true }.start()
     }
@@ -183,7 +199,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         persistPeers()
     }
 
-    fun forget(id: String) { _peers.value = _peers.value.filter { it.id != id }; persistPeers() }
+    fun forget(id: String) { _peers.value = _peers.value.filter { it.id != id }; persistPeers(); keepAlive() }
 
     private fun savePeer(p: Peer) {
         val old = _peers.value.firstOrNull { it.id == p.id }
@@ -191,6 +207,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             send = old.send, receive = old.receive) else p
         _peers.value = _peers.value.filter { it.id != p.id } + merged
         persistPeers()
+        if (old == null) keepAlive()
     }
 
     // ---------------------------------------------------------------- Synchronisation (client)
@@ -201,7 +218,9 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         try { _peers.value.forEach { syncWith(it) } } finally { running.unlock() }
     }
 
-    suspend fun syncWith(p: Peer) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    suspend fun syncWith(p: Peer) = kotlinx.coroutines.withContext(Dispatchers.IO) { awake { syncWithAwake(p) } }
+
+    private suspend fun syncWithAwake(p: Peer) = run {
         setState(p.id, State.Busy("Connexion…"))
         try {
             val key = p.keyBytes
@@ -402,7 +421,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             val sendTo = caller?.send ?: true
             val receiveFrom = caller?.receive ?: true
             val time = headers["x-melo-time"].orEmpty()
-            val ok = key != null && SyncProtocol.timeOk(time) && headers["x-body-sha256"]?.lowercase() == sha &&
+            val ok = key != null && SyncProtocol.timeOk(time, path) && headers["x-body-sha256"]?.lowercase() == sha &&
                 SyncProtocol.signature(key, method, target, time, sha) == headers["x-melo-sig"]
             if (!ok || key == null) return respond(out, 401, "Signature refusée".toByteArray())
             // L'appareil qui appelle : on retient son adresse actuelle (un iPhone a le port fixe 47412)
