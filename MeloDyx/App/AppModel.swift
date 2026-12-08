@@ -235,8 +235,29 @@ final class AppModel {
         }
     }
 
-    /// Supprime des morceaux de l'appareil (ils restent dans les playlists, à retélécharger).
+    /// Morceaux supprimés ces 8 derniers jours (ici ou sur un autre appareil) : transmis à la synchronisation.
+    @ObservationIgnored private(set) lazy var deletedTracks: [DeletedTrack] = {
+        let d = try? Data(contentsOf: dataFolder.appendingPathComponent("morceaux-supprimes.json"))
+        return DeletedTrack.merge(d.flatMap { try? JSONDecoder().decode([DeletedTrack].self, from: $0) } ?? [], [])
+    }()
+
+    private func saveDeleted() {
+        if let d = try? JSONEncoder().encode(deletedTracks) { try? d.write(to: dataFolder.appendingPathComponent("morceaux-supprimes.json"), options: .atomic) }
+    }
+
+    /// Supprimé ces derniers jours (ici ou ailleurs) : pas de retéléchargement ni de réception automatiques.
+    func wasDeleted(id: String, title: String, artist: String, dur: Int, added: Millis = 0) -> Bool {
+        deletedTracks.contains { $0.covers(id: id, title: title, artist: artist, dur: dur, added: added) }
+    }
+
+    /// Supprime des morceaux de l'appareil, et des autres appareils à la prochaine synchronisation.
     func deleteTracks(_ ids: Set<String>) {
+        let gone = library.tracks.filter { ids.contains($0.id) && !$0.id.hasPrefix(Song.localPrefix) }.map { t in
+            let d = library.display(t)
+            return DeletedTrack(id: t.id, title: d.title, artist: d.artist, dur: t.durationSec)
+        }
+        deletedTracks = DeletedTrack.merge(deletedTracks, gone)
+        saveDeleted()
         library.delete(ids)
         say(ids.count == 1 ? "Morceau supprimé" : "\(ids.count) morceaux supprimés")
     }
@@ -401,6 +422,7 @@ final class AppModel {
         b.listens = history.listens
         b.edits = library.edits
         b.downloads = library.tracks.compactMap { t in t.youtubeID.map { ($0, t.fileName) } }
+        b.deletedTracks = deletedTracks
         if withCovers {
             for p in b.playlists { if let d = try? Data(contentsOf: covers.playlistCoverURL(p.id)) { b.playlistCovers[p.id] = d } }
             for t in library.tracks { if let d = try? Data(contentsOf: covers.trackCoverURL(t.fileName)) { b.trackCovers[t.fileName] = d } }
@@ -441,6 +463,11 @@ final class AppModel {
         playlists.replaceAll(m.playlists, tombstones: m.tombstones)
         history.merge(stats: m.stats, listens: m.listens)
         library.replaceEdits(m.edits)
+        // Morceaux supprimés sur un autre appareil : supprimés ici aussi (s'ils étaient là avant)
+        deletedTracks = DeletedTrack.merge(deletedTracks, m.deletedTracks)
+        saveDeleted()
+        let gone = Set(library.tracks.filter { t in deletedTracks.contains { $0.covers(id: t.id, title: t.title, artist: t.artist, dur: t.durationSec, added: t.addedAt) } }.map(\.id))
+        if !gone.isEmpty { library.delete(gone) }
     }
 
     /// Sauvegarde du jour dans « Sauvegardes » (visible dans l'app Fichiers), les 7 dernières gardées,

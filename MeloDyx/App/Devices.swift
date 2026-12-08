@@ -223,7 +223,7 @@ final class SyncCoordinator {
                 out.append(e.song)
             }
         }
-        return out
+        return out.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.durationSec) }
     }
 
     /// « Tout télécharger » : d'abord tous les morceaux de mes appareils par le Wi-Fi, puis internet pour le reste.
@@ -253,7 +253,7 @@ final class SyncCoordinator {
         for p in app.playlists.all where p.autoDownload && !p.isSmart {
             for e in p.entries where !have.contains(e.id) && !e.isLocalOnly && app.library.track(for: e.song) == nil && seen.insert(e.id).inserted { out.append(e.song) }
         }
-        return out
+        return out.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.durationSec) }
     }
 
     func note(_ line: String) {
@@ -301,6 +301,8 @@ final class SyncCoordinator {
         func syncWanted(from theirs: [TrackInfo]) async -> [TrackInfo] {
             await MainActor.run {
                 guard let app = coordinator?.app, app.settings.sync.source != .internet else { return [] }
+                // Pas ce qu'on a supprimé (ici ou ailleurs) depuis que l'autre appareil l'a
+                let theirs = theirs.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.dur, added: $0.added) }
                 let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
                 return SyncWants.wanted(scope: coordinator?.forceAll == true ? .all : app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
                                         playlists: app.playlists.all)

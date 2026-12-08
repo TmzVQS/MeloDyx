@@ -98,3 +98,20 @@ final class MergeTests: XCTestCase {
         XCTAssertEqual(m.playlists.count, 2)
     }
 }
+
+final class DeletedTracksTests: XCTestCase {
+    func testMergeExpiryAndCover() throws {
+        let now = nowMillis()
+        let d = { (id: String, at: Millis) in DeletedTrack(id: id, title: "Sh-Boom", artist: "The Chords", dur: 147, at: at) }
+        let m = DeletedTrack.merge([d("a", now - 10), d("b", now - 9 * 86_400_000)], [d("a", now)], now: now)
+        XCTAssertEqual(m.count, 1)
+        XCTAssertEqual(m[0].at, now)
+        XCTAssertTrue(m[0].covers(id: "x", title: "Sh-Boom (Remastered)", artist: "the chords", dur: 149, added: now - 1000))
+        XCTAssertFalse(m[0].covers(id: "x", title: "Sh-Boom", artist: "The Chords", dur: 147, added: now + 1000))
+        var b = BackupData(); b.deletedTracks = m
+        XCTAssertEqual(try BackupData.parse(try b.data()).deletedTracks, m)
+        // Format écrit par l'ordinateur (Rust)
+        let rust = #"{"format":"melodyx-backup","version":1,"created":1,"deletedTracks":[{"id":"z","title":"T","artist":"A","dur":10,"at":5}]}"#
+        XCTAssertEqual(try BackupData.parse(Data(rust.utf8)).deletedTracks.first?.id, "z")
+    }
+}

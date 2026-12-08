@@ -15,6 +15,8 @@ public struct BackupData {
     public var downloads: [(id: String, name: String)] = []
     public var playlistCovers: [String: Data] = [:]
     public var trackCovers: [String: Data] = [:]
+    /// Morceaux supprimés ces 8 derniers jours, à supprimer aussi sur les autres appareils.
+    public var deletedTracks: [DeletedTrack] = []
 
     public init() {}
 
@@ -40,6 +42,7 @@ public struct BackupData {
         ]
         if let device { o["device"] = device.json }
         if !tombstones.isEmpty { o["tombstones"] = tombstones }
+        if !deletedTracks.isEmpty { o["deletedTracks"] = deletedTracks.map(\.json) }
         return o
     }
 
@@ -62,6 +65,7 @@ public struct BackupData {
         }
         b.playlistCovers = (o["playlistCovers"].dict ?? [:]).compactMapValues { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
         b.trackCovers = (o["trackCovers"].dict ?? [:]).compactMapValues { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
+        b.deletedTracks = DeletedTrack.decode(o["deletedTracks"].raw)
         return b
     }
 
@@ -80,6 +84,7 @@ public struct BackupData {
         out.playlistCovers = a.playlistCovers.merging(b.playlistCovers) { x, _ in x }
         out.trackCovers = a.trackCovers.merging(b.trackCovers) { x, _ in x }
         out.created = max(a.created, b.created)
+        out.deletedTracks = DeletedTrack.merge(a.deletedTracks, b.deletedTracks)
         return out
     }
 }
