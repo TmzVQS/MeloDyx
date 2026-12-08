@@ -82,6 +82,11 @@ final class AppModel {
         player = Player(app: self, cacheFolder: caches.appendingPathComponent("ecoute"), dataFolder: support)
         downloads = DownloadManager(app: self)
         sync = SyncCoordinator(app: self)
+        AppDelegate.onNightSync = { [weak self] in
+            guard let self else { return }
+            await self.sync.start()
+            await self.sync.syncAllSoon(reason: "nuit")
+        }
         domotech = DomoTechCoordinator(app: self)
 
         let playerCache = caches

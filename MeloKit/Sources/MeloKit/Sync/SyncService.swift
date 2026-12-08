@@ -28,6 +28,14 @@ extension SyncHost {
     public func syncReceived(from peerID: String) async {}
 }
 
+/// Transferts de morceaux confiés à iOS (session d'arrière-plan) : ils continuent écran verrouillé et appli fermée.
+public protocol SyncTransfers: AnyObject, Sendable {
+    /// Identifiants des morceaux déjà en cours de transfert (pas mis deux fois en file).
+    func pending() async -> Set<String>
+    func enqueueDownload(_ request: URLRequest, info: TrackInfo) async
+    func enqueueUpload(_ request: URLRequest, file: URL, info: TrackInfo) async
+}
+
 /// Serveur (ce que les autres appareils appellent) et client (ce que cet appareil fait chez les autres).
 public final class SyncService: @unchecked Sendable {
 
@@ -44,6 +52,8 @@ public final class SyncService: @unchecked Sendable {
     }
 
     weak var host: SyncHost?
+    /// Si présent, les morceaux passent par les transferts d'arrière-plan d'iOS.
+    public var transfers: SyncTransfers?
     private var server: MiniHTTPServer?
     private let session: URLSession
     /// Formats que cet appareil sait lire (l'iPhone ne lit pas l'Opus/WebM).
@@ -151,7 +161,8 @@ public final class SyncService: @unchecked Sendable {
     private func verify(_ req: MiniHTTPServer.Request, key: Data) -> Bool {
         guard let time = req.header("x-melo-time"), let ms = Double(time), let sig = req.header("x-melo-sig"),
               let bodySHA = req.header("x-body-sha256") else { return false }
-        guard abs(Date().timeIntervalSince1970 - ms / 1000) < SyncProtocol.maxClockSkew else { return false }
+        let skew = req.path.hasPrefix("/v1/morceaux/") ? SyncProtocol.maxTransferDelay : SyncProtocol.maxClockSkew
+        guard abs(Date().timeIntervalSince1970 - ms / 1000) < skew else { return false }
         let actual: String
         if let f = req.bodyFile { actual = (try? Data(contentsOf: f, options: .mappedIfSafe)).map(SyncProtocol.sha256Hex) ?? "" }
         else { actual = SyncProtocol.sha256Hex(req.body) }
@@ -198,6 +209,20 @@ public final class SyncService: @unchecked Sendable {
         throw lastError is Failure ? lastError : Failure.unreachable
     }
 
+    /// Requête signée vers la première adresse connue de l'appareil (pour un transfert d'arrière-plan).
+    func signedRequest(_ peer: Peer, me: String, method: String, target: String, bodySHA: String, extraHeaders: [String: String] = [:]) -> URLRequest? {
+        guard let base = addresses(peer).first, let url = URL(string: base + target) else { return nil }
+        var r = URLRequest(url: url, timeoutInterval: 300)
+        r.httpMethod = method
+        let time = String(Int64(Date().timeIntervalSince1970 * 1000))
+        r.setValue(me, forHTTPHeaderField: "X-Melo-Device")
+        r.setValue(time, forHTTPHeaderField: "X-Melo-Time")
+        r.setValue(bodySHA, forHTTPHeaderField: "X-Body-SHA256")
+        r.setValue(SyncProtocol.signature(key: peer.key, method: method, path: target, time: time, bodySHA: bodySHA), forHTTPHeaderField: "X-Melo-Sig")
+        for (k, v) in extraHeaders { r.setValue(v, forHTTPHeaderField: k) }
+        return r
+    }
+
     func addresses(_ p: Peer) -> [String] {
         guard let port = p.port else { return [] }
         var out: [String] = []
@@ -225,8 +250,11 @@ public final class SyncService: @unchecked Sendable {
         public var received = 0
         public var sent = 0
         public var failed = 0
+        /// Confiés aux transferts d'arrière-plan (finissent même écran verrouillé).
+        public var queued = 0
         public var summary: String {
             var parts = ["listes à jour"]
+            if queued > 0 { parts.append("\(queued) morceau(x) en transfert") }
             if received > 0 { parts.append("\(received) morceau(x) reçu(s)") }
             if sent > 0 { parts.append("\(sent) envoyé(s)") }
             if failed > 0 { parts.append("\(failed) en échec") }
@@ -261,7 +289,17 @@ public final class SyncService: @unchecked Sendable {
         // Morceaux que je veux chez l'autre
         let (mdata, _) = try await request(peer, me: me.id, key: peer.key, method: "GET", target: "/v1/morceaux")
         let theirs = try JSONDecoder().decode([TrackInfo].self, from: try SyncProtocol.open(mdata, key: peer.key))
-        let wanted = peer.receive ? await host.syncWanted(from: theirs) : []
+        var wanted = peer.receive ? await host.syncWanted(from: theirs) : []
+        if let transfers {
+            let busy = await transfers.pending()
+            for t in wanted where !busy.contains(t.id) {
+                let target = "/v1/morceaux/\(t.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? t.id)?formats=\(playable.joined(separator: ","))"
+                guard let r = signedRequest(peer, me: me.id, method: "GET", target: target, bodySHA: SyncProtocol.sha256Hex(Data())) else { continue }
+                await transfers.enqueueDownload(r, info: t)
+                report.queued += 1
+            }
+            wanted = []
+        }
         for (i, t) in wanted.enumerated() {
             try Task.checkCancellation()
             progress?("Réception \(i + 1)/\(wanted.count) : \(t.title)")
@@ -289,7 +327,21 @@ public final class SyncService: @unchecked Sendable {
         let (wdata, _) = try await request(peer, me: me.id, key: peer.key, method: "POST", target: "/v1/souhaits",
                                            body: try SyncProtocol.seal(try JSONEncoder().encode(manifest), key: peer.key))
         let theyWant = Set(try JSONDecoder().decode([String].self, from: try SyncProtocol.open(wdata, key: peer.key)))
-        let toSend = manifest.filter { theyWant.contains($0.id) }
+        var toSend = manifest.filter { theyWant.contains($0.id) }
+        if let transfers {
+            let busy = await transfers.pending()
+            for t in toSend where !busy.contains(t.id) {
+                guard let url = await host.syncFile(id: t.id, accept: []),
+                      let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { continue }
+                let info = (try? JSONEncoder().encode(t))?.base64URL ?? ""
+                let target = "/v1/morceaux/\(t.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? t.id)"
+                guard let r = signedRequest(peer, me: me.id, method: "PUT", target: target, bodySHA: SyncProtocol.sha256Hex(data),
+                                            extraHeaders: ["X-Melo-Info": info, "Content-Type": "application/octet-stream"]) else { continue }
+                await transfers.enqueueUpload(r, file: url, info: t)
+                report.queued += 1
+            }
+            toSend = []
+        }
         for (i, t) in toSend.enumerated() {
             try Task.checkCancellation()
             progress?("Envoi \(i + 1)/\(toSend.count) : \(t.title)")

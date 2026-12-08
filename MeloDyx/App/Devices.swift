@@ -23,6 +23,9 @@ final class SyncCoordinator {
     @ObservationIgnored private let discovery = SyncDiscovery()
     @ObservationIgnored private var running: Task<Void, Never>?
     private let file: URL
+    /// Morceaux passés par les transferts d'arrière-plan depuis le lancement.
+    var transferred = 0
+    var receivedInBackground = 0
 
     init(app: AppModel) {
         self.app = app
@@ -37,6 +40,18 @@ final class SyncCoordinator {
         host.coordinator = self
         // L'iPhone ne lit ni l'Opus ni le WebM : il demande des M4A (l'ordinateur convertit au besoin)
         service = SyncService(host: host, playable: ["m4a", "mp4", "aac", "mp3", "flac", "wav"])
+        // Morceaux confiés à iOS : ils finissent de passer écran verrouillé ou appli fermée
+        let bg = BackgroundTransfers.shared
+        service.transfers = bg
+        let h = host
+        bg.receive = { info, file in await h.syncReceive(info, file: file) }
+        bg.onFinish = { [weak self] received in
+            Task { @MainActor in
+                guard let self else { return }
+                self.transferred += 1
+                if received { self.receivedInBackground += 1 }
+            }
+        }
         discovery.onChange = { [weak self] found in Task { @MainActor in self?.found(found) } }
     }
 
@@ -167,8 +182,13 @@ final class SyncCoordinator {
             states[p.id] = .ok(Date())
             if let i = peers.firstIndex(where: { $0.id == p.id }) { peers[i].lastSync = Date(); persist() }
             if r.received > 0 { app.say("\(r.received) morceau(x) reçu(s) de \(p.name)") }
+            if r.queued > 0 { app.say("\(r.queued) morceau(x) en transfert avec \(p.name) : ça continue même écran verrouillé") }
             // Ce qui manque encore (pas sur l'autre appareil) : par internet si c'est permis
-            if app.settings.sync.source == .both { app.downloads.enqueue(missingFromPlaylists()) }
+            // (sauf ce qui arrive déjà par le Wi-Fi)
+            if app.settings.sync.source == .both {
+                let busy = await BackgroundTransfers.shared.pending()
+                app.downloads.enqueue(missingFromPlaylists().filter { !busy.contains($0.id) })
+            }
         } catch {
             states[p.id] = .failed(error.localizedDescription)
         }
@@ -180,7 +200,7 @@ final class SyncCoordinator {
         var out: [Song] = []
         var seen = Set<String>()
         for p in app.playlists.all where p.autoDownload && !p.isSmart {
-            for e in p.entries where !have.contains(e.id) && !e.isLocalOnly && seen.insert(e.id).inserted { out.append(e.song) }
+            for e in p.entries where !have.contains(e.id) && !e.isLocalOnly && app.library.track(for: e.song) == nil && seen.insert(e.id).inserted { out.append(e.song) }
         }
         return out
     }

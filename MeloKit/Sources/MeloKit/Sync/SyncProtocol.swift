@@ -14,6 +14,8 @@ public enum SyncProtocol {
     /// Ports fixes : l'adresse d'un appareil ne change pas d'un lancement à l'autre.
     public static let iPhonePort: UInt16 = 47412
     public static let maxClockSkew: TimeInterval = 600
+    /// Un morceau (GET/PUT /v1/morceaux/…) peut partir plus tard : transferts d'arrière-plan d'iOS.
+    public static let maxTransferDelay: TimeInterval = 24 * 3600
 
     /// Clé de jumelage aléatoire.
     public static func newKey() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
