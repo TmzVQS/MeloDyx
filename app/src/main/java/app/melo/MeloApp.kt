@@ -3,6 +3,7 @@ package app.melo
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import androidx.core.content.edit
 import androidx.core.content.getSystemService
 import app.melo.account.Account
 import app.melo.data.LibraryRepo
@@ -179,9 +180,18 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
             Engine.init(this@MeloApp)
             // Mise à jour hebdomadaire du moteur, si l'utilisateur l'a laissée active.
             val week = 7L * 24 * 3600 * 1000
-            if (prefs.autoUpdateEngine.value && System.currentTimeMillis() - prefs.lastEngineUpdateCheck > week) {
+            // Après une mise à jour de l'appli, yt-dlp revient à la version livrée avec elle (parfois vieille de
+            // plusieurs mois, que YouTube refuse) alors que la version affichée reste la dernière : on le remet
+            // à jour tout de suite, même si la vérification hebdomadaire a déjà eu lieu.
+            val appVersion = BuildConfig.VERSION_CODE.toLong()
+            val appChanged = prefs.engineAppVersion != appVersion
+            // La version mémorisée par youtubedl-android ne suit pas ce retour en arrière : on l'oublie, sinon
+            // la mise à jour croirait le moteur déjà à jour et ne le réinstallerait pas
+            if (appChanged) getSharedPreferences("youtubedl-android", MODE_PRIVATE).edit { remove("dlpVersion"); remove("dlpVersionName") }
+            if (appChanged || (prefs.autoUpdateEngine.value && System.currentTimeMillis() - prefs.lastEngineUpdateCheck > week)) {
                 if (Engine.update(this@MeloApp) !is Engine.UpdateResult.Error) {
                     prefs.lastEngineUpdateCheck = System.currentTimeMillis()
+                    prefs.engineAppVersion = appVersion
                 }
             }
         }

@@ -324,6 +324,11 @@ class Prefs(context: Context) {
         get() = sp.getLong(KEY_LAST_UPDATE, 0L)
         set(value) = sp.edit { putLong(KEY_LAST_UPDATE, value) }
 
+    /** Version de l'appli lors de la dernière mise à jour du moteur (une mise à jour de l'appli le remet d'origine). */
+    var engineAppVersion: Long
+        get() = sp.getLong("engine_app_version", 0L)
+        set(value) = sp.edit { putLong("engine_app_version", value) }
+
     var askedPermissions: Boolean
         get() = sp.getBoolean(KEY_ASKED_PERM, false)
         set(value) = sp.edit { putBoolean(KEY_ASKED_PERM, value) }
