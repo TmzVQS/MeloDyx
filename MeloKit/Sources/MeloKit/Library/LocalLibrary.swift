@@ -80,7 +80,19 @@ public struct LocalTrack: Codable, Hashable, Identifiable, Sendable {
 @Observable
 public final class LocalLibrary {
 
-    public private(set) var tracks: [LocalTrack] = []
+    public private(set) var tracks: [LocalTrack] = [] { didSet { reindex() } }
+    /// Position de chaque morceau par identifiant, et les identifiants : retrouvés sans parcourir 2 000 morceaux.
+    private var byID: [String: Int] = [:]
+    public private(set) var ids: Set<String> = []
+    private func reindex() {
+        var m = [String: Int](minimumCapacity: tracks.count)
+        for (i, t) in tracks.enumerated() where m[t.id] == nil { m[t.id] = i }
+        byID = m
+        ids = Set(m.keys)
+        byName = nil
+    }
+    /// Morceaux par titre et artiste normalisés, construit à la première recherche (et après chaque changement).
+    @ObservationIgnored private var byName: [String: [Int]]?
     public private(set) var edits: [String: TrackEdit] = [:]
     /// Dossier des fichiers audio.
     public let musicFolder: URL
@@ -100,18 +112,22 @@ public final class LocalLibrary {
     }
 
     public func url(of t: LocalTrack) -> URL { musicFolder.appendingPathComponent(t.fileName) }
-    public func track(_ id: String) -> LocalTrack? { tracks.first { $0.id == id } }
-    public func contains(_ id: String) -> Bool { tracks.contains { $0.id == id } }
+    public func track(_ id: String) -> LocalTrack? { byID[id].map { tracks[$0] } }
+    public func contains(_ id: String) -> Bool { byID[id] != nil }
 
     /// Le fichier de ce son : par identifiant, sinon le même son sous un autre identifiant (même titre, artiste et
     /// durée à 3 s près, autre vidéo YouTube d'une autre playlist) : un son = un seul fichier.
     public func track(for song: Song) -> LocalTrack? {
         if let t = track(song.id) { return t }
         guard !song.title.isEmpty else { return nil }
-        let (nt, na) = (TextTools.norm(song.title), TextTools.norm(song.artist))
-        return tracks.first { abs($0.durationSec - song.durationSec) <= 3 && TextTools.norm($0.title) == nt && TextTools.norm($0.artist) == na }
+        if byName == nil {
+            var m: [String: [Int]] = [:]
+            for (i, t) in tracks.enumerated() { m[TextTools.norm(t.title) + "|" + TextTools.norm(t.artist), default: []].append(i) }
+            byName = m
+        }
+        let key = TextTools.norm(song.title) + "|" + TextTools.norm(song.artist)
+        return byName?[key]?.lazy.map { self.tracks[$0] }.first { abs($0.durationSec - song.durationSec) <= 3 }
     }
-    public var ids: Set<String> { Set(tracks.map(\.id)) }
 
     /// Le morceau tel qu'affiché, corrections appliquées.
     public func display(_ t: LocalTrack) -> LocalTrack {

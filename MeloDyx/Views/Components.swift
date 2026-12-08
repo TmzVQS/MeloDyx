@@ -79,11 +79,12 @@ struct InPlaylistsNote: View {
     let song: Song
     var body: some View {
         let names = app.playlistNames(containing: song)
-        if !names.isEmpty {
-            Section("Dans : " + names.joined(separator: ", ")) {}
-        } else {
-            Section("Dans aucune playlist") {}
+        // Une ligne grisée en tête du menu (une section sans contenu n'est pas affichée par iOS)
+        Button {} label: {
+            Label(names.isEmpty ? "Dans aucune playlist" : "Dans : " + names.joined(separator: ", "), systemImage: "music.note.list")
         }
+        .disabled(true)
+        Divider()
     }
 }
 

@@ -18,6 +18,7 @@ struct AddToPlaylistSheet: View {
                 Button { app.sheet = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.sheet = .newPlaylist(songs) } } label: {
                     Label("Nouvelle playlist", systemImage: "plus")
                 }
+                let already = songs.count == 1 ? Set(app.playlistNames(containing: songs[0])) : []
                 ForEach(app.playlists.all.filter { !$0.isSmart }) { p in
                     Button {
                         let n = app.playlists.add(p.id, songs.map { PlaylistEntry($0) })
@@ -28,7 +29,7 @@ struct AddToPlaylistSheet: View {
                             CoverView(playlistID: p.id, size: 40, symbol: p.isFavorites ? "heart.fill" : "music.note.list")
                             Text(p.name).foregroundStyle(.primary)
                             Spacer()
-                            if songs.count == 1 && app.playlistNames(containing: songs[0]).contains(p.name) { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                            if already.contains(p.name) { Image(systemName: "checkmark").foregroundStyle(.secondary) }
                         }
                     }
                 }

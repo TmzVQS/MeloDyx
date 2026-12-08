@@ -254,9 +254,8 @@ final class AppModel {
     /// Supprime des morceaux de l'appareil, et des autres appareils à la prochaine synchronisation.
     /// Playlists (pas intelligentes) qui contiennent ce titre, sous cet identifiant ou celui du même fichier.
     func playlistNames(containing song: Song) -> [String] {
-        let local = library.track(for: song)
-        let ids = Set([song.id, local?.id].compactMap { $0 })
-        return playlists.all.filter { !$0.isSmart && !$0.isFavorites && $0.deletedAt == 0 && $0.entries.contains { ids.contains($0.id) } }.map(\.name)
+        let id = song.id
+        return playlists.all.filter { !$0.isSmart && !$0.isFavorites && $0.deletedAt == 0 && $0.entries.contains { $0.id == id } }.map(\.name)
     }
 
     /// Titres supprimés (ici ou sur un autre appareil) qui traînent encore dans des playlists : retirés, sinon ils
