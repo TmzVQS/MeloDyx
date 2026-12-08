@@ -1,9 +1,8 @@
 # Synchronisation entre appareils MeloDyx
 
-MeloDyx sur iPhone, Android, Mac, Linux et Windows se synchronisent entre eux par le Wi-Fi de la maison,
-sans compte ni cloud. Le code de référence est en Swift : `apple/MeloKit/Sources/MeloKit/Sync/` et
-`Library/Merge.swift` (tests : `apple/MeloKit/Tests/MeloKitTests/SyncTests.swift`, `MergeTests.swift`).
-Les autres versions (Kotlin) suivent exactement les mêmes règles.
+Les MeloDyx d'une même personne (téléphone, Mac, Linux, Windows) se synchronisent entre eux par le Wi-Fi de la
+maison, sans compte ni cloud. Code : `bureau/src/sync.rs` et `bureau/src/merge.rs` (ordinateur, avec leurs tests),
+`app/src/main/java/app/melo/sync/` et `data/Merge.kt` (Android) ; toutes les versions suivent exactement les mêmes règles.
 
 ## Ce qui est synchronisé
 
@@ -25,8 +24,8 @@ Ces champs sont ceux de la sauvegarde `melodyx-backup` (version 1) ; les champs 
 - **Titres manquants** : par internet (YouTube) seulement, par le Wi-Fi seulement (depuis mes appareils), ou
   mes appareils d'abord puis internet.
 - **Recevoir** : les morceaux de mes playlists et favoris, tous les morceaux de mes appareils, ou aucun.
-- Chaque appareil indique les formats qu'il sait lire (`formats=` dans la requête) : l'iPhone demande du
-  M4A/MP3/FLAC ; un ordinateur qui a FFmpeg peut convertir un Opus à la demande.
+- Chaque appareil indique les formats qu'il sait lire (`formats=` dans la requête) ; un ordinateur qui a FFmpeg
+  convertit en M4A à la demande.
 
 ## Jumelage
 
@@ -72,6 +71,5 @@ téléchargement de ce qu'il veut, puis `POST /v1/souhaits` et envoi de ce que l
 ## DomoTech (statistiques)
 
 Indépendamment de la synchronisation, chaque MeloDyx peut envoyer sa sauvegarde du jour à DomoTech sur
-l'ordinateur (iPhone : directement, sans l'appli DomoTech ; Android : par DomoTech Android). Le fichier de
-l'iPhone s'appelle `MeloDyx-iPhone-AAAA-MM-JJ.json` ; DomoTech garde une sauvegarde par jour **et par
+l'ordinateur (Android : par DomoTech Android). DomoTech garde une sauvegarde par jour **et par
 appareil**, et fusionne la plus récente de chaque appareil (mêmes règles) pour ses statistiques.

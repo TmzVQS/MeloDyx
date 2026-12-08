@@ -102,27 +102,21 @@
 </div>
 
 
-## 🍎 iPhone, 💻 Mac, Windows et Linux
+## 💻 Mac, Windows et Linux
 
-MéloDyx existe aussi pour **iPhone** (`apple/`, SwiftUI) et pour **ordinateur** (`bureau/`, Rust : Mac, Windows,
-Linux), avec les mêmes fonctions et le même format de données.
+MéloDyx existe aussi pour **ordinateur** (`bureau/`, Rust : Mac, Windows, Linux), avec les mêmes fonctions et le même
+format de données.
 
 | | |
 |---|---|
 | 🔄 **Mes appareils** | Jumelage une fois par QR code, puis tout se synchronise par le Wi-Fi de la maison : playlists, favoris, historique, corrections **fusionnés** (rien n'est remplacé) et morceaux téléchargés échangés. Détails : [docs/SYNCHRO.md](docs/SYNCHRO.md). |
-| 📶 **Internet ou Wi-Fi** | Sur chaque appareil : télécharger les titres manquants par internet (YouTube), seulement depuis mes appareils par le Wi-Fi, ou les deux. L'ordinateur convertit en M4A ce que l'iPhone ne lit pas (Opus). |
-| 📊 **DomoTech** | MéloDyx sur iPhone envoie lui-même ses statistiques à DomoTech sur l'ordinateur (pas besoin de DomoTech sur l'iPhone) ; l'ordinateur réunit les écoutes de l'iPhone et d'Android. |
-| 💼 **Sauvegardes** | Une sauvegarde iPhone se restaure sur Android et inversement ; « Fusionner » réunit les deux. |
-
-**iPhone** (compte Apple gratuit suffisant, CarPlay et widget non disponibles) : ouvre `apple/MeloDyx.xcodeproj`
-dans Xcode, choisis ton équipe (*Signing & Capabilities*), ou écris `DEVELOPMENT_TEAM = …` dans
-`apple/local.xcconfig`. [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner) la réinstalle toute seule
-avant la fin des 7 jours, par le Wi-Fi, en récupérant le code à jour.
+| 📶 **Internet ou Wi-Fi** | Sur chaque appareil : télécharger les titres manquants par internet (YouTube), seulement depuis mes appareils par le Wi-Fi, ou les deux. L'ordinateur convertit en M4A les fichiers qu'un appareil ne sait pas lire. |
+| 💼 **Sauvegardes** | Une sauvegarde d'un appareil se restaure sur un autre ; « Fusionner » réunit les deux. |
 
 **Ordinateur** : `bureau/packaging/macos.sh` (Mac), `bureau/packaging/linux.sh` (Linux) ; l'action GitHub
 « Ordinateur » (`.github/workflows/bureau.yml`) construit `MeloDyx-Mac.zip`, `MeloDyx.exe` et
-`MeloDyx-x86_64.AppImage` à chaque tag `bureau-vX.Y.Z`. yt-dlp, FFmpeg et Deno s'installent tout seuls au
-premier lancement (yt-dlp est mis à jour chaque jour).
+`MeloDyx-x86_64.AppImage` à chaque tag `bureau-vX.Y.Z`. yt-dlp, FFmpeg et Deno s'installent tout seuls au premier
+lancement (yt-dlp est mis à jour chaque jour).
 
 ## 📲 Installer (Android)
 
