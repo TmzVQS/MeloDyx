@@ -273,9 +273,14 @@ final class AppModel {
     }
 
     func deleteTracks(_ ids: Set<String>) {
+        let remaining = library.tracks.filter { !ids.contains($0.id) }.map(library.display)
         let gone = library.tracks.filter { ids.contains($0.id) && !$0.id.hasPrefix(Song.localPrefix) }.map { t in
             let d = library.display(t)
-            return DeletedTrack(id: t.id, title: d.title, artist: d.artist, dur: t.durationSec)
+            var g = DeletedTrack(id: t.id, title: d.title, artist: d.artist, dur: t.durationSec)
+            // Doublon retiré (le même son reste) : la suppression ne vaut que pour cet identifiant, sinon elle
+            // effacerait aussi la copie gardée, ici et sur les autres appareils
+            if remaining.contains(where: { g.covers(id: "", title: $0.title, artist: $0.artist, dur: $0.durationSec, added: 0) }) { g.title = ""; g.artist = "" }
+            return g
         }
         deletedTracks = DeletedTrack.merge(deletedTracks, gone)
         saveDeleted()
