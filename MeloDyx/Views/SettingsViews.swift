@@ -35,6 +35,11 @@ struct SettingsView: View {
                 Toggle("Paroles (LRCLIB)", isOn: $s.lyrics)
                 NavigationLink { EqualizerView() } label: { LabeledContent("Égaliseur", value: s.eqEnabled ? s.eqPreset.label : "Désactivé") }
             }
+            Section {
+                DownloadAllMissingRow()
+            } footer: {
+                Text("Tous les titres de tes playlists et favoris absents de l'iPhone, et tous les morceaux de tes appareils jumelés : d'abord par le Wi-Fi depuis tes appareils, puis sur internet pour le reste (selon « Titres manquants » dans Mes appareils). Un titre déjà présent n'est jamais retéléchargé.")
+            }
             Section("Téléchargements") {
                 Toggle("Seulement en Wi-Fi", isOn: $s.wifiOnly).onChange(of: s.wifiOnly) { _, _ in app.downloads.pump() }
                 Stepper("\(s.parallelDownloads) à la fois", value: $s.parallelDownloads, in: 1...6)
@@ -448,5 +453,34 @@ struct BackupView: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("MeloDyx-iPhone-\(f.string(from: Date())).json")
         guard let d = try? app.exportBackup().data(), (try? d.write(to: url)) != nil else { return nil }
         return url
+    }
+}
+
+
+/// Bouton « Télécharger tout ce qui manque » (Réglages).
+struct DownloadAllMissingRow: View {
+    @Environment(AppModel.self) private var app
+    @State private var missing: Int?
+    @State private var working = false
+    @State private var result: String?
+
+    var body: some View {
+        Button {
+            working = true
+            Task {
+                result = await app.sync.downloadAllMissing()
+                missing = app.sync.missingEverywhere().count
+                working = false
+            }
+        } label: {
+            HStack {
+                Label("Télécharger tout ce qui manque", systemImage: "arrow.down.circle.fill")
+                Spacer()
+                if working { ProgressView() } else if let missing { Text(missing == 0 ? "rien" : "\(missing)").foregroundStyle(.secondary) }
+            }
+        }
+        .disabled(working)
+        .task { missing = app.sync.missingEverywhere().count }
+        if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
     }
 }

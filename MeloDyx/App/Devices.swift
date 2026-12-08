@@ -194,6 +194,44 @@ final class SyncCoordinator {
         }
     }
 
+    /// Pendant « Tout télécharger » : on prend tous les morceaux des autres appareils, quel que soit le réglage.
+    @ObservationIgnored var forceAll = false
+
+    /// Tous les titres de mes playlists et favoris absents de l'iPhone (un son = un fichier : un titre déjà là
+    /// sous un autre identifiant ne compte pas).
+    func missingEverywhere() -> [Song] {
+        let have = app.library.ids
+        let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
+        var out: [Song] = []
+        var seen = Set<String>()
+        for p in app.playlists.all where !p.isSmart {
+            for e in p.entries where !have.contains(e.id) && !e.isLocalOnly && e.song.youtubeID != nil
+                && !songs.has(title: e.song.title, artist: e.song.artist, dur: e.song.durationSec) && seen.insert(e.id).inserted {
+                out.append(e.song)
+            }
+        }
+        return out
+    }
+
+    /// « Tout télécharger » : d'abord tous les morceaux de mes appareils par le Wi-Fi, puis internet pour le reste.
+    func downloadAllMissing() async -> String {
+        let source = app.settings.sync.source
+        var parts: [String] = []
+        if source != .internet && !peers.isEmpty {
+            forceAll = true
+            for p in peers where p.receive { await syncNow(p) }
+            forceAll = false
+            let n = await BackgroundTransfers.shared.pending().count
+            if n > 0 { parts.append("\(n) depuis tes appareils (Wi-Fi)") }
+        }
+        if source != .wifi {
+            let busy = await BackgroundTransfers.shared.pending()
+            let n = app.downloads.enqueue(missingEverywhere().filter { !busy.contains($0.id) })
+            if n > 0 { parts.append("\(n) sur internet") }
+        }
+        return parts.isEmpty ? "Rien ne manque" + (source == .wifi ? " sur tes appareils" : "") : "En cours : " + parts.joined(separator: ", ")
+    }
+
     /// Titres des playlists (non intelligentes) absents de l'appareil, pour les playlists à télécharger.
     func missingFromPlaylists() -> [Song] {
         let have = app.library.ids
@@ -251,7 +289,7 @@ final class SyncCoordinator {
             await MainActor.run {
                 guard let app = coordinator?.app, app.settings.sync.source != .internet else { return [] }
                 let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
-                return SyncWants.wanted(scope: app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
+                return SyncWants.wanted(scope: coordinator?.forceAll == true ? .all : app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
                                         playlists: app.playlists.all)
             }
         }
