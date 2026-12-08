@@ -49,7 +49,12 @@ final class DownloadManager {
     func enqueue(_ songs: [Song], playlistID: String? = nil) -> Int {
         let have = app.library.ids
         var added = 0
-        for s in songs where s.youtubeID != nil && !have.contains(s.id) && !isQueued(s.id) && app.library.track(for: s) == nil {
+        for s in songs where s.youtubeID != nil && !have.contains(s.id) && app.library.track(for: s) == nil {
+            if let i = jobs.firstIndex(where: { $0.id == s.id }) {
+                // Déjà en file mais en échec (souvent coupé par iOS quand l'appli est passée en arrière-plan) : on le relance
+                if case .failed = jobs[i].state { jobs[i].state = .waiting; added += 1 }
+                continue
+            }
             jobs.append(DownloadJob(song: s, playlistID: playlistID))
             added += 1
         }
@@ -85,6 +90,9 @@ final class DownloadManager {
     private func start(_ job: DownloadJob) {
         running.insert(job.id)
         set(job.id, .downloading(0))
+        // iOS n'accorde qu'environ 30 s une fois l'appli quittée : tant que la file tourne, l'écran ne se verrouille
+        // pas tout seul (l'appli ouverte, sur le chargeur, télécharge tout)
+        UIApplication.shared.isIdleTimerDisabled = true
         if backgroundTask == .invalid {
             backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Téléchargements") { [weak self] in
                 Task { @MainActor in self?.endBackground() }
@@ -107,7 +115,10 @@ final class DownloadManager {
                 }
             }
             running.remove(job.id)
-            if running.isEmpty && !jobs.contains(where: { $0.state == .waiting }) { endBackground() }
+            if running.isEmpty && !jobs.contains(where: { $0.state == .waiting }) {
+                endBackground()
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
             pump()
         }
     }
