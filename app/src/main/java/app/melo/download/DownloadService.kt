@@ -109,6 +109,7 @@ class DownloadService : Service() {
     }
 
     private fun notify(n: Notification) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching { NotificationManagerCompat.from(this).notify(NOTIF_ID, n) }
     }
 
