@@ -115,14 +115,6 @@ final class LiveYouTubeTests: XCTestCase {
         print("FLUX WEB itag=\(stream.itag) \(stream.contentLength) octets")
         let comps = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)!
         print("PARAMS", comps.queryItems!.map { "\($0.name)=\(($0.value ?? "").prefix(10))" }.joined(separator: " "))
-        for (label, ua, dropPot, range) in [("0-999", stream.userAgent, false, "0-999"), ("1000-9999", stream.userAgent, false, "1000-9999"),
-                                            ("0-4999", stream.userAgent, false, "0-4999"), ("0-999 encore", stream.userAgent, false, "0-999")] {
-            var c = comps
-            if dropPot { c.queryItems = c.queryItems!.filter { $0.name != "pot" } }
-            var r = URLRequest(url: c.url!); r.setValue(ua, forHTTPHeaderField: "User-Agent"); r.setValue("bytes=\(range)", forHTTPHeaderField: "Range")
-            let (_, resp) = try await URLSession.shared.data(for: r)
-            print("ESSAI \(label) → \((resp as! HTTPURLResponse).statusCode)")
-        }
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent("melo-web.m4a")
         let start = Date()
         do { try await ChunkedDownload.fetch(stream, to: dest) } catch { print("ERREUR TÉLÉCHARGEMENT \(type(of: error)) \(error)"); throw error }

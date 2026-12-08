@@ -120,9 +120,21 @@ public final class InnerTube: @unchecked Sendable {
         }
         if let visitor { req.setValue(visitor, forHTTPHeaderField: "X-Goog-Visitor-Id") }
 
-        let (data, resp) = try await session.data(for: req)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 200 else { throw Failure.http(code) }
+        // YouTube répond parfois 5xx/429 ou coupe la connexion un instant : deux nouvelles tentatives
+        var attempt = 0
+        var data = Data()
+        while true {
+            do {
+                let (d, resp) = try await session.data(for: req)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if code == 200 { data = d; break }
+                guard (code >= 500 || code == 429) && attempt < 2 else { throw Failure.http(code) }
+            } catch let e as URLError where attempt < 2 && [.timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed].contains(e.code) {
+                // nouvelle tentative ci-dessous
+            }
+            attempt += 1
+            try await Task.sleep(nanoseconds: UInt64(attempt) * 600_000_000)
+        }
         let json = try JSON(data: data)
         if let v = json.at("responseContext.visitorData").string { lock.withLock { if visitorData == nil { visitorData = v } } }
         return json
