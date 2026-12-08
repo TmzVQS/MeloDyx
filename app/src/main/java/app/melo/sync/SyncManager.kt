@@ -7,6 +7,8 @@ import android.os.Build
 import app.melo.MeloApp
 import app.melo.data.Backup
 import app.melo.data.Merge
+import app.melo.data.Track
+import app.melo.net.Endpoints
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,7 +62,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
     /** « internet », « wifi » ou « both ». */
     val source = MutableStateFlow(sp.getString("source", "both") ?: "both")
     /** « playlists », « all » ou « none ». */
-    val scopeSetting = MutableStateFlow(sp.getString("scope", "playlists") ?: "playlists")
+    val scopeSetting = MutableStateFlow(sp.getString("scope", "all") ?: "all")
     val enabled = MutableStateFlow(sp.getBoolean("enabled", true))
 
     fun setSource(v: String) { sp.edit().putString("source", v).apply(); source.value = v }
@@ -374,7 +376,26 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                     val merged = Merge.backups(Backup.snapshot(), theirs, app)
                     Merge.apply(merged, app)
                     note("Synchronisé avec ${theirs.optJSONObject("device")?.optString("name") ?: "un appareil"}")
+                    // Synchronisation reçue de l'autre appareil : elle compte comme réussie
+                    _peers.value.firstOrNull { it.id == headers["x-melo-device"] }?.let { p ->
+                        savePeer(p.copy(lastSync = System.currentTimeMillis()))
+                        setState(p.id, State.Ok(System.currentTimeMillis(), "synchronisé par ${p.name}"))
+                    }
                     sealed(merged.toString())
+                }
+                method == "POST" && path == "/v1/telecharger" -> {
+                    // Un autre appareil (iPhone) demande ces titres : téléchargés ici, envoyés à la synchronisation suivante
+                    val a = JSONArray(String(SyncProtocol.open(body, key)))
+                    var n = 0
+                    for (i in 0 until a.length()) {
+                        val o = a.getJSONObject(i)
+                        val id = o.optString("id").takeIf { it.isNotBlank() && !it.startsWith("local:") } ?: continue
+                        app.downloads.enqueue(Track(id, Endpoints.watch(id), o.optString("title"), o.optString("artist"),
+                            o.optLong("dur"), o.optString("thumb").ifBlank { null }))
+                        n++
+                    }
+                    note("$n titre(s) demandé(s) par un autre appareil")
+                    sealed(JSONObject().put("enFile", n).toString())
                 }
                 method == "GET" && path == "/v1/morceaux" -> sealed(JSONArray().apply { manifest().forEach { put(it.toJson()) } }.toString())
                 method == "POST" && path == "/v1/souhaits" -> {
