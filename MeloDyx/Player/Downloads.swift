@@ -134,7 +134,7 @@ final class DownloadManager {
             try FileManager.default.copyItem(at: cached, to: raw); progress(1)
             stream = try await InnerTube.shared.player(id)
         } else {
-            stream = try await YouTubeStreams.shared.download(id, to: raw, progress: progress)
+            stream = try await YouTubeStreams.shared.download(id, to: raw, hint: song, progress: progress)
         }
 
         // Infos les plus complètes : celles de la recherche, sinon celles du lecteur YouTube

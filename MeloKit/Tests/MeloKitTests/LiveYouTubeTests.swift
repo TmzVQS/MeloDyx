@@ -11,6 +11,22 @@ final class LiveYouTubeTests: XCTestCase {
 
     let yt = InnerTube()
 
+    /// Clip soumis à une limite d'âge (Lloyd) : refusé tel quel, téléchargé par sa version audio.
+    func testAgeLimitedClip() async throws {
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("age-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: dest) }
+        do { _ = try await yt.player("6kLq3WMV1nU"); print("Clip lisible tel quel") } catch { print("Clip refusé :", error.localizedDescription, YouTubeStreams.isAgeRestricted(error)) }
+        let o = await YouTubeStreams.oembed("6kLq3WMV1nU")
+        print("oEmbed :", o as Any)
+        let alt = await YouTubeStreams.audioVersion(of: "6kLq3WMV1nU", hint: nil, youtube: yt)
+        print("Version audio :", alt as Any)
+        XCTAssertNotNil(alt)
+        let s = try await YouTubeStreams.shared.download("6kLq3WMV1nU", to: dest)
+        let size = (try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
+        print("Téléchargé :", s.song.id, size, "octets")
+        XCTAssertGreaterThan(size, 1_000_000)
+    }
+
     func testSearchSongs() async throws {
         let page = try await yt.search("daft punk one more time", filter: .songs)
         XCTAssertGreaterThan(page.items.count, 5)

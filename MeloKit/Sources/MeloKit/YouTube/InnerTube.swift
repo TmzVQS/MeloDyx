@@ -6,12 +6,24 @@ import Foundation
 public final class InnerTube: @unchecked Sendable {
 
     public enum Failure: LocalizedError {
+        static func refusal(_ json: JSON) -> Failure {
+            let status = json.at("playabilityStatus.status").string ?? ""
+            let reason = json.at("playabilityStatus.reason").string ?? ""
+            if status == "LOGIN_REQUIRED" || status.hasPrefix("AGE_") || status == "CONTENT_CHECK_REQUIRED" {
+                return .restricted(status: status, reason: reason)
+            }
+            return .unplayable(reason.isEmpty ? status : reason)
+        }
+
         case http(Int), unplayable(String), noAudio, badResponse
+        /// Refus qui demande un compte (limite d'âge, connexion) : statut de YouTube, qui ne dépend pas de la langue.
+        case restricted(status: String, reason: String)
 
         public var errorDescription: String? {
             switch self {
             case .http(let c): return "YouTube a répondu \(c)."
             case .unplayable(let why): return why.isEmpty ? "Ce titre n'est pas disponible." : why
+            case .restricted(_, let why): return why.isEmpty ? "Ce titre demande une connexion (limite d'âge)." : why
             case .noAudio: return "Aucun flux audio pour ce titre."
             case .badResponse: return "Réponse de YouTube illisible."
             }
@@ -261,7 +273,7 @@ public final class InnerTube: @unchecked Sendable {
 
     static func audioStream(from json: JSON, videoId: String, userAgent: String) throws -> AudioStream {
         let status = json.at("playabilityStatus.status").string ?? ""
-        guard status == "OK" else { throw Failure.unplayable(json.at("playabilityStatus.reason").string ?? "") }
+        guard status == "OK" else { throw Failure.refusal(json) }
         let formats = json.at("streamingData.adaptiveFormats").array.filter {
             ($0["mimeType"].string ?? "").hasPrefix("audio/") && $0["url"].string != nil
         }
@@ -299,7 +311,7 @@ public final class InnerTube: @unchecked Sendable {
             "serviceIntegrityDimensions": ["poToken": playerPoToken],
         ])
         let status = json.at("playabilityStatus.status").string ?? ""
-        guard status == "OK" else { throw Failure.unplayable(json.at("playabilityStatus.reason").string ?? status) }
+        guard status == "OK" else { throw Failure.refusal(json) }
         let formats = json.at("streamingData.adaptiveFormats").array.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/") }
         let sorted = formats.sorted { a, b in
             let am = (a["mimeType"].string ?? "").contains("mp4") ? 1 : 0, bm = (b["mimeType"].string ?? "").contains("mp4") ? 1 : 0
@@ -326,7 +338,7 @@ public final class InnerTube: @unchecked Sendable {
             "playbackContext": ["contentPlaybackContext": ["signatureTimestamp": script.signatureTimestamp, "html5Preference": "HTML5_PREF_WANTS"]],
         ])
         let status = json.at("playabilityStatus.status").string ?? ""
-        guard status == "OK" else { throw Failure.unplayable(json.at("playabilityStatus.reason").string ?? status) }
+        guard status == "OK" else { throw Failure.refusal(json) }
         let formats = json.at("streamingData.adaptiveFormats").array.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") }
         guard let best = formats.max(by: { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }) else { throw Failure.noAudio }
         let url = try script.streamURL(format: best, poToken: nil)
