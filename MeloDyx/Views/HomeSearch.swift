@@ -141,6 +141,7 @@ struct SearchView: View {
                         }
                         Button { app.sheet = .importLink } label: { Label("Importer une playlist (lien, liste…)", systemImage: "square.and.arrow.down") }
                     }
+                    .labelStyle(AlignedIconLabelStyle())
                     BrowseMoods()
                 }
             } else {
@@ -245,5 +246,15 @@ struct BrowseMoods: View {
             }
         }
         .task { if page == nil { page = try? await InnerTube.shared.moods() } }
+    }
+}
+
+/// Icônes de liste dans une colonne de largeur fixe : les icônes larges (masques…) ne dépassent plus à gauche.
+struct AlignedIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) {
+            configuration.icon.foregroundStyle(.tint).frame(width: 28, alignment: .center)
+            configuration.title
+        }
     }
 }

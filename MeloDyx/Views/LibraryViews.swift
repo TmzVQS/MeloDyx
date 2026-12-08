@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @State private var tab: LibraryTab?
     @State private var filter = ""
+    @State private var debugPlaylist: String?
 
     var body: some View {
         @Bindable var settings = app.settings
@@ -25,6 +26,16 @@ struct LibraryView: View {
         }
         .navigationTitle("Bibliothèque")
         .searchable(text: $filter, prompt: "Filtrer")
+        #if DEBUG
+        .navigationDestination(item: $debugPlaylist) { PlaylistDetailView(playlistID: $0) }
+        .task {
+            let a = CommandLine.arguments
+            if let i = a.firstIndex(of: "-meloEcran"), i + 1 < a.count, a[i + 1].hasPrefix("playlist:") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                debugPlaylist = app.playlists.all.first { $0.name == String(a[i + 1].dropFirst(9)) }?.id
+            }
+        }
+        #endif
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -458,11 +469,15 @@ struct PlaylistDetailView: View {
     @State private var folder = ""
     @State private var askFolder = false
     @State private var pickCover = false
+    @State private var filter = ""
 
     var body: some View {
         if let p = app.playlists.playlist(playlistID) {
             let songs: [Song] = p.smart.map { app.smartTracks($0).map(\.song) } ?? p.entries.map(\.song)
             let missing = songs.filter { !app.isDownloaded($0) && !$0.isLocalOnly }
+            let q = TextTools.norm(filter)
+            // Pendant une recherche : seuls les titres trouvés, mais la lecture enchaîne sur toute la playlist
+            let shown: [(Int, Song)] = Array(songs.enumerated()).filter { q.isEmpty || TextTools.norm($0.element.title + " " + $0.element.artist + " " + ($0.element.album ?? "")).contains(q) }
             List {
                 CollectionHeader(playlistID: p.id, title: p.name,
                                  detail: "\(songs.count) titres · \((songs.reduce(0) { $0 + $1.durationSec } / 60).listenTime)",
@@ -478,13 +493,17 @@ struct PlaylistDetailView: View {
                         Label("Remettre les \(p.removedEntries.count) titres retirés", systemImage: "arrow.uturn.backward")
                     }
                 }
-                ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
+                ForEach(shown, id: \.1.id) { i, s in
                     SongRow(song: s, playlistID: p.isSmart ? nil : p.id) { app.player.play(songs, startAt: i) }
                 }
-                .onMove(perform: p.isSmart ? nil : { from, to in app.playlists.move(p.id, from: from, to: to) })
-                .onDelete(perform: p.isSmart ? nil : { idx in app.playlists.remove(p.id, ids: Set(idx.map { songs[$0].id })) })
+                .onMove(perform: p.isSmart || !q.isEmpty ? nil : { from, to in app.playlists.move(p.id, from: from, to: to) })
+                .onDelete(perform: p.isSmart ? nil : { idx in app.playlists.remove(p.id, ids: Set(idx.map { shown[$0].1.id })) })
+                if !q.isEmpty && shown.isEmpty {
+                    Text("Aucun titre ne correspond").foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowSeparator(.hidden)
+                }
             }
             .listStyle(.plain)
+            .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "Rechercher dans la playlist")
             .navigationTitle(p.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

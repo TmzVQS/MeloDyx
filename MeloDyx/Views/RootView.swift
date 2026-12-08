@@ -37,6 +37,23 @@ struct RootView: View {
             }
             app.route = nil
         }
+        #if DEBUG
+        // Captures du simulateur : -meloEcran accueil|recherche|biblio|reglages|lecteur|playlist:<nom>
+        .task {
+            let a = CommandLine.arguments
+            guard let i = a.firstIndex(of: "-meloEcran"), i + 1 < a.count else { return }
+            let e = a[i + 1]
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            switch e {
+            case "recherche": tab = .search
+            case "biblio": tab = .library
+            case "reglages": tab = .settings
+            case "lecteur": app.showPlayer = true
+            default:
+                if e.hasPrefix("playlist:") { tab = .library }
+            }
+        }
+        #endif
         .fullScreenCover(isPresented: Binding(get: { !app.settings.onboardingDone }, set: { _ in })) {
             OnboardingView().environment(app)
         }
