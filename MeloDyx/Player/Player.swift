@@ -322,7 +322,7 @@ final class Player {
 
     /// Fichier sur l'appareil d'abord (même hors ligne), sinon en cache, sinon sur YouTube.
     private func resolve(_ song: Song) async throws -> URL {
-        if let t = app.library.track(song.id) {
+        if let t = app.library.track(for: song) {
             let url = app.library.url(of: t)
             if FileManager.default.fileExists(atPath: url.path) {
                 guard Playable.canPlay(t.ext) else { throw AudioSource.Failure.unreadable(t.ext) }
@@ -341,7 +341,7 @@ final class Player {
     private func applyGain(for song: Song, url: URL, node: Int) async {
         var db: Double = 0
         if app.settings.normalize {
-            if let g = app.library.track(song.id)?.gainDb { db = g }
+            if let g = app.library.track(for: song)?.gainDb { db = g }
             else if let l = await source.loudnessDb(song.id) { db = -l }
         }
         gains[node].globalGain = Float(max(-12, min(9, db)))
@@ -512,7 +512,7 @@ final class Player {
     func updateNowPlaying() {
         let center = MPNowPlayingInfoCenter.default()
         guard let song = current?.song else { center.nowPlayingInfo = nil; return }
-        let local = app.library.track(song.id).map(app.library.display)
+        let local = app.library.track(for: song).map(app.library.display)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: local?.title ?? song.title,
             MPMediaItemPropertyArtist: local?.artist ?? song.artist,

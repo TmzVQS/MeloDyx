@@ -166,7 +166,7 @@ final class AppModel {
     // MARK: - Écoutes
 
     func recordListen(_ song: Song) {
-        let local = library.track(song.id).map(library.display)
+        let local = library.track(for: song).map(library.display)
         var e = PlaylistEntry(song)
         if let local { e.title = local.title; e.artist = local.artist; if e.durationSec == 0 { e.durationSec = local.durationSec } }
         history.record(e)
@@ -177,7 +177,8 @@ final class AppModel {
 
     func isDownloaded(_ id: String) -> Bool { library.contains(id) }
 
-    func localTrack(for song: Song) -> LocalTrack? { library.track(song.id).map(library.display) }
+    func localTrack(for song: Song) -> LocalTrack? { library.track(for: song).map(library.display) }
+    func isDownloaded(_ song: Song) -> Bool { library.track(for: song) != nil }
 
     /// Fichiers déposés à la main dans le dossier MeloDyx (app Fichiers, AirDrop, ordinateur…) : ajoutés.
     func scanLibrary() async {

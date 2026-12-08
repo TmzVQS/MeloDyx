@@ -54,6 +54,8 @@ final class Settings {
     var searchMode: SearchMode { didSet { d.set(searchMode.rawValue, forKey: "searchMode") } }
     var librarySort: LibrarySort { didSet { d.set(librarySort.rawValue, forKey: "sort") } }
     var libraryStartTab: LibraryTab { didSet { d.set(libraryStartTab.rawValue, forKey: "libStart") } }
+    /// Onglets de la bibliothèque affichés en carrés (pochettes) plutôt qu'en liste.
+    var gridTabs: Set<String> { didSet { d.set(Array(gridTabs), forKey: "gridTabs") } }
     var crossfadeSec: Int { didSet { d.set(crossfadeSec, forKey: "crossfade") } }
     var normalize: Bool { didSet { d.set(normalize, forKey: "normalize") } }
     var autoplay: Bool { didSet { d.set(autoplay, forKey: "autoplay") } }
@@ -81,6 +83,7 @@ final class Settings {
         searchMode = SearchMode(rawValue: d.string(forKey: "searchMode") ?? "") ?? .music
         librarySort = LibrarySort(rawValue: d.string(forKey: "sort") ?? "") ?? .DATE_ADDED
         libraryStartTab = LibraryTab(rawValue: d.string(forKey: "libStart") ?? "") ?? .SONGS
+        gridTabs = Set(d.stringArray(forKey: "gridTabs") ?? ["ALBUMS"])
         crossfadeSec = d.integer(forKey: "crossfade")
         normalize = d.object(forKey: "normalize") as? Bool ?? true
         autoplay = d.object(forKey: "autoplay") as? Bool ?? true

@@ -40,7 +40,7 @@ struct OnlineAlbumView: View {
                                  detail: [page.subtitle, page.secondSubtitle].filter { !$0.isEmpty }.joined(separator: " · "),
                                  play: { app.player.play(page.songs) }, shuffle: { app.player.play(page.songs, shuffled: true) })
                     .listRowSeparator(.hidden)
-                let missing = page.songs.filter { !app.isDownloaded($0.id) }
+                let missing = page.songs.filter { !app.isDownloaded($0) }
                 if !page.songs.isEmpty {
                     if missing.isEmpty {
                         Label("Album complet sur l'iPhone", systemImage: "checkmark.circle.fill").foregroundStyle(.green)

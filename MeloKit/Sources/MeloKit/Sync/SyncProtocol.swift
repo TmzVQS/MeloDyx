@@ -49,6 +49,12 @@ public struct Peer: Codable, Hashable, Identifiable, Sendable {
     public var port: Int?
     public var lastSync: Date?
     public var lastSeen: Date?
+    /// Envoyer mes morceaux à cet appareil (absent = oui).
+    public var sendTracks: Bool?
+    /// Recevoir les morceaux de cet appareil (absent = oui).
+    public var receiveTracks: Bool?
+    public var send: Bool { get { sendTracks ?? true } set { sendTracks = newValue } }
+    public var receive: Bool { get { receiveTracks ?? true } set { receiveTracks = newValue } }
 
     public init(id: String, name: String, platform: String, key: Data, host: String? = nil, ip: String? = nil, port: Int? = nil) {
         self.id = id; self.name = name; self.platform = platform; self.key = key; self.host = host; self.ip = ip; self.port = port
@@ -144,11 +150,26 @@ public struct SyncSettings: Codable, Hashable, Sendable {
     public init() {}
 }
 
+/// Les morceaux d'un appareil reconnus par leur contenu (titre, artiste, durée à 3 s près) : un même son
+/// n'a pas toujours le même identifiant d'un appareil à l'autre (fichiers importés, autre vidéo YouTube).
+public struct SongIndex: Sendable {
+    private var map: [String: [Int]] = [:]
+    public init() {}
+    public init(_ items: [(title: String, artist: String, dur: Int)]) {
+        for i in items { map[Self.key(i.title, i.artist), default: []].append(i.dur) }
+    }
+    static func key(_ t: String, _ a: String) -> String { TextTools.norm(t) + "|" + TextTools.norm(a) }
+    public func has(title: String, artist: String, dur: Int) -> Bool {
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, let ds = map[Self.key(title, artist)] else { return false }
+        return ds.contains { abs($0 - dur) <= 3 || $0 == 0 || dur == 0 }
+    }
+}
+
 /// Ce qu'un appareil veut recevoir parmi les morceaux d'un autre.
 public enum SyncWants {
-    public static func wanted(scope: TrackScope, mine: Set<String>, theirs: [TrackInfo], playlists: [LocalPlaylist],
+    public static func wanted(scope: TrackScope, mine: Set<String>, songs: SongIndex = SongIndex(), theirs: [TrackInfo], playlists: [LocalPlaylist],
                               canPlay: (String) -> Bool = { _ in true }) -> [TrackInfo] {
-        let missing = theirs.filter { !mine.contains($0.id) && canPlay($0.ext) }
+        let missing = theirs.filter { !mine.contains($0.id) && !songs.has(title: $0.title, artist: $0.artist, dur: $0.dur) && canPlay($0.ext) }
         switch scope {
         case .none: return []
         case .all: return missing

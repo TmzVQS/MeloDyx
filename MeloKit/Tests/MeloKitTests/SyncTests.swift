@@ -120,3 +120,12 @@ final class SyncTests: XCTestCase {
         XCTAssertTrue(SyncWants.wanted(scope: .none, mine: [], theirs: theirs, playlists: pl).isEmpty)
     }
 }
+
+final class SongIndexTests: XCTestCase {
+    func testMemeSonAutreIdentifiant() {
+        let idx = SongIndex([("Go the Distance (From \"Hercules\")", "Michael Bolton", 200)])
+        XCTAssertTrue(idx.has(title: "Go The Distance", artist: "michael bolton", dur: 202))
+        XCTAssertFalse(idx.has(title: "Go The Distance", artist: "michael bolton", dur: 260))
+        XCTAssertFalse(idx.has(title: "Zero to Hero", artist: "Michael Bolton", dur: 200))
+    }
+}

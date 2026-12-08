@@ -92,7 +92,7 @@ struct DevicesView: View {
                 Text("« Par le Wi-Fi seulement » : rien n'est téléchargé sur internet par l'iPhone, les morceaux arrivent de ton ordinateur ou de ton téléphone Android quand vous êtes sur le même Wi-Fi.")
             }
 
-            Section("Appareils jumelés") {
+            Section {
                 if app.sync.peers.isEmpty { Text("Aucun pour l'instant").foregroundStyle(.secondary) }
                 ForEach(app.sync.peers) { p in
                     VStack(alignment: .leading, spacing: 4) {
@@ -103,11 +103,17 @@ struct DevicesView: View {
                             Button("Synchroniser") { Task { await app.sync.syncNow(p) } }.buttonStyle(.bordered).controlSize(.small)
                         }
                         Text(state(p)).font(.caption).foregroundStyle(.secondary)
+                        Toggle("Envoyer mes morceaux à \(p.name)", isOn: Binding(get: { p.send }, set: { app.sync.setExchange(p.id, send: $0, receive: p.receive) }))
+                            .font(.subheadline)
+                        Toggle("Recevoir ses morceaux", isOn: Binding(get: { p.receive }, set: { app.sync.setExchange(p.id, send: p.send, receive: $0) }))
+                            .font(.subheadline)
                     }
                     .swipeActions { Button("Oublier", role: .destructive) { app.sync.forget(p) } }
                 }
                 Button { app.sheet = .pairingCode } label: { Label("Afficher mon QR code", systemImage: "qrcode") }
                 Button { app.sheet = .scan(.device) } label: { Label("Scanner un QR code", systemImage: "qrcode.viewfinder") }
+            } header: { Text("Appareils jumelés") } footer: {
+                Text("Playlists, favoris et historique sont toujours réunis ; les deux réglages de chaque appareil ne concernent que l'échange des morceaux.")
             }
             if !app.sync.log.isEmpty {
                 Section("Journal") {

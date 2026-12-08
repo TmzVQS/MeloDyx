@@ -49,7 +49,7 @@ final class DownloadManager {
     func enqueue(_ songs: [Song], playlistID: String? = nil) -> Int {
         let have = app.library.ids
         var added = 0
-        for s in songs where s.youtubeID != nil && !have.contains(s.id) && !isQueued(s.id) {
+        for s in songs where s.youtubeID != nil && !have.contains(s.id) && !isQueued(s.id) && app.library.track(for: s) == nil {
             jobs.append(DownloadJob(song: s, playlistID: playlistID))
             added += 1
         }

@@ -27,7 +27,12 @@ final class SyncCoordinator {
     init(app: AppModel) {
         self.app = app
         file = app.dataFolder.appendingPathComponent("peers.json")
-        peers = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Peer].self, from: $0) } ?? []
+        if let d = try? Data(contentsOf: file) {
+            if let list = try? JSONDecoder().decode([Peer].self, from: d) { peers = list } else {
+                // Illisible : gardé de côté plutôt qu'écrasé par une liste vide
+                try? d.write(to: file.appendingPathExtension("illisible"))
+            }
+        }
         host = Host()
         host.coordinator = self
         // L'iPhone ne lit ni l'Opus ni le WebM : il demande des M4A (l'ordinateur convertit au besoin)
@@ -80,7 +85,10 @@ final class SyncCoordinator {
 
     func add(_ p: Peer) {
         var p = p
-        if let old = peers.first(where: { $0.id == p.id }) { p.lastSync = old.lastSync; if p.ip == nil { p.ip = old.ip; p.port = old.port } }
+        if let old = peers.first(where: { $0.id == p.id }) {
+            p.lastSync = old.lastSync; p.sendTracks = old.sendTracks; p.receiveTracks = old.receiveTracks
+            if p.ip == nil { p.ip = old.ip; p.port = old.port }
+        }
         peers.removeAll { $0.id == p.id }
         peers.append(p)
         if pairingKey != nil { pairingKey = nil }
@@ -97,12 +105,27 @@ final class SyncCoordinator {
     /// Titres que YouTube refuse à l'iPhone : demandés aux autres appareils (ordinateur, Android),
     /// qui les téléchargent ; ils arrivent à la synchronisation suivante.
     func askPeers(_ songs: [Song]) async -> Bool {
+        // Une seule demande par titre : pas de boucle si l'autre ne peut pas l'envoyer
+        let fresh = songs.filter { !askedIDs.contains($0.id) }
+        guard !fresh.isEmpty else { return false }
+        askedIDs.formUnion(fresh.map(\.id))
+        let songs = fresh
         var asked = false
-        for p in peers {
+        for p in peers where p.receive {
             if (try? await service.requestDownloads(songs, from: p)) != nil { asked = true }
         }
         if asked { Task { try? await Task.sleep(nanoseconds: 90_000_000_000); await syncAllSoon(reason: "titres demandés") } }
         return asked
+    }
+
+    @ObservationIgnored private var askedIDs = Set<String>()
+
+    /// Échange des morceaux avec un appareil : lui envoyer les miens, recevoir les siens.
+    func setExchange(_ id: String, send: Bool, receive: Bool) {
+        guard let i = peers.firstIndex(where: { $0.id == id }) else { return }
+        peers[i].send = send
+        peers[i].receive = receive
+        persist()
     }
 
     func forget(_ p: Peer) { peers.removeAll { $0.id == p.id }; states[p.id] = nil; persist() }
@@ -207,8 +230,9 @@ final class SyncCoordinator {
         func syncWanted(from theirs: [TrackInfo]) async -> [TrackInfo] {
             await MainActor.run {
                 guard let app = coordinator?.app, app.settings.sync.source != .internet else { return [] }
-                return SyncWants.wanted(scope: app.settings.sync.scope, mine: app.library.ids, theirs: theirs,
-                                        playlists: app.playlists.all, canPlay: Playable.canPlay)
+                let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
+                return SyncWants.wanted(scope: app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
+                                        playlists: app.playlists.all)
             }
         }
 
@@ -216,6 +240,8 @@ final class SyncCoordinator {
             await MainActor.run {
                 guard let app = coordinator?.app else { return false }
                 guard !app.library.contains(info.id) else { return true }
+                // Déjà là sous un autre identifiant (même titre, artiste et durée) : pas de copie
+                if SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) }).has(title: info.title, artist: info.artist, dur: info.dur) { return true }
                 var name = info.name
                 let folder = app.library.musicFolder
                 if FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {

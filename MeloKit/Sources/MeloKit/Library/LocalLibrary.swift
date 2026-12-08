@@ -102,6 +102,15 @@ public final class LocalLibrary {
     public func url(of t: LocalTrack) -> URL { musicFolder.appendingPathComponent(t.fileName) }
     public func track(_ id: String) -> LocalTrack? { tracks.first { $0.id == id } }
     public func contains(_ id: String) -> Bool { tracks.contains { $0.id == id } }
+
+    /// Le fichier de ce son : par identifiant, sinon le même son sous un autre identifiant (même titre, artiste et
+    /// durée à 3 s près, autre vidéo YouTube d'une autre playlist) : un son = un seul fichier.
+    public func track(for song: Song) -> LocalTrack? {
+        if let t = track(song.id) { return t }
+        guard !song.title.isEmpty else { return nil }
+        let (nt, na) = (TextTools.norm(song.title), TextTools.norm(song.artist))
+        return tracks.first { abs($0.durationSec - song.durationSec) <= 3 && TextTools.norm($0.title) == nt && TextTools.norm($0.artist) == na }
+    }
     public var ids: Set<String> { Set(tracks.map(\.id)) }
 
     /// Le morceau tel qu'affiché, corrections appliquées.

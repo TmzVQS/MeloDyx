@@ -15,11 +15,12 @@ struct LibraryView: View {
                 ForEach(LibraryTab.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented).padding(.horizontal).padding(.bottom, 6)
+            let grid = app.settings.gridTabs.contains(current.rawValue)
             switch current {
-            case .SONGS: SongsList(filter: filter)
-            case .ALBUMS: AlbumsGrid(filter: filter)
-            case .ARTISTS: ArtistsList(filter: filter)
-            case .PLAYLISTS: PlaylistsList(filter: filter)
+            case .SONGS: if grid { SongsGrid(filter: filter) } else { SongsList(filter: filter) }
+            case .ALBUMS: if grid { AlbumsGrid(filter: filter) } else { AlbumsList(filter: filter) }
+            case .ARTISTS: if grid { ArtistsGrid(filter: filter) } else { ArtistsList(filter: filter) }
+            case .PLAYLISTS: if grid { PlaylistsGrid(filter: filter) } else { PlaylistsList(filter: filter) }
             }
         }
         .navigationTitle("Bibliothèque")
@@ -27,6 +28,11 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Picker("Affichage", selection: Binding(get: { app.settings.gridTabs.contains(current.rawValue) },
+                                                           set: { on in if on { app.settings.gridTabs.insert(current.rawValue) } else { app.settings.gridTabs.remove(current.rawValue) } })) {
+                        Label("Carrés", systemImage: "square.grid.2x2").tag(true)
+                        Label("Liste", systemImage: "list.bullet").tag(false)
+                    }
                     if current == .SONGS {
                         Picker("Trier", selection: $settings.librarySort) {
                             ForEach(LibrarySort.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -102,6 +108,129 @@ struct SongsList: View {
         case .ALBUM: list.sorted { ($0.album.lowercased(), $0.discNumber, $0.trackNumber) < ($1.album.lowercased(), $1.discNumber, $1.trackNumber) }
         case .MOST_PLAYED: list.sorted { (app.history.stat($0.id)?.count ?? 0) > (app.history.stat($1.id)?.count ?? 0) }
         case .DURATION: list.sorted { $0.durationSec > $1.durationSec }
+        }
+    }
+}
+
+// MARK: - Affichage en carrés
+
+/// Une case de grille : pochette carrée (ronde pour un artiste), titre, sous-titre.
+struct Tile<Cover: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder let cover: (CGFloat) -> Cover
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { g in cover(g.size.width) }.aspectRatio(1, contentMode: .fit)
+            Text(title).font(.subheadline).lineLimit(1)
+            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private let tileColumns = [GridItem(.adaptive(minimum: 104), spacing: 12, alignment: .top)]
+
+struct SongsGrid: View {
+    @Environment(AppModel.self) private var app
+    let filter: String
+    var body: some View {
+        let tracks = app.library.displayTracks.filter { filter.isEmpty || [$0.title, $0.artist, $0.album].contains { $0.localizedCaseInsensitiveContains(filter) } }
+            .sorted { $0.addedAt > $1.addedAt }
+        ScrollView {
+            if tracks.isEmpty { Placeholder(icon: "music.note", title: "Aucun morceau sur l'iPhone") }
+            LazyVGrid(columns: tileColumns, spacing: 16) {
+                ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
+                    Button { app.play(tracks, startAt: i) } label: {
+                        Tile(title: t.title, subtitle: t.artist) { w in CoverView(local: t, size: w, corner: 8) }
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button { app.player.playNext([t.song]) } label: { Label("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                        Button { app.player.addToQueue([t.song]) } label: { Label("Ajouter à la file", systemImage: "text.append") }
+                        Button { app.sheet = .addToPlaylist([t.song]) } label: { Label("Ajouter à une playlist", systemImage: "music.note.list") }
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+}
+
+struct AlbumsList: View {
+    @Environment(AppModel.self) private var app
+    let filter: String
+    var body: some View {
+        let albums = app.localAlbums.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) || $0.artist.localizedCaseInsensitiveContains(filter) }
+        List(albums) { a in
+            NavigationLink { LocalAlbumView(album: a) } label: {
+                HStack(spacing: 12) {
+                    CoverView(local: a.tracks[0], size: 52, corner: 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(a.name).lineLimit(1)
+                        Text(a.artist + (a.year > 0 ? " · \(a.year)" : "") + " · \(a.tracks.count) titres").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .overlay { if albums.isEmpty { Placeholder(icon: "square.stack", title: "Aucun album") } }
+    }
+}
+
+struct ArtistsGrid: View {
+    @Environment(AppModel.self) private var app
+    let filter: String
+    var body: some View {
+        let list = app.localArtists.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+        ScrollView {
+            if list.isEmpty { Placeholder(icon: "person.2", title: "Aucun artiste") }
+            LazyVGrid(columns: tileColumns, spacing: 16) {
+                ForEach(list, id: \.name) { a in
+                    NavigationLink { LocalArtistView(name: a.name, tracks: a.tracks) } label: {
+                        Tile(title: a.name, subtitle: "\(a.tracks.count) morceau(x)") { w in CoverView(local: a.tracks[0], size: w, corner: w / 2, symbol: "person.fill") }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding()
+        }
+    }
+}
+
+struct PlaylistsGrid: View {
+    @Environment(AppModel.self) private var app
+    let filter: String
+    var body: some View {
+        let lists = app.playlists.all.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+        ScrollView {
+            HStack {
+                Button { app.sheet = .newPlaylist([]) } label: { Label("Nouvelle", systemImage: "plus").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                Button { app.sheet = .importLink } label: { Label("Importer", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+            }
+            .padding(.horizontal)
+            LazyVGrid(columns: tileColumns, spacing: 16) {
+                ForEach([(SmartPlaylists.autoRecent, "Écoutés récemment", "clock"), (SmartPlaylists.autoTop, "Les plus écoutés", "flame"),
+                         (SmartPlaylists.autoAdded, "Ajoutés récemment", "sparkles")], id: \.0) { id, name, icon in
+                    NavigationLink { AutoPlaylistView(id: id, name: name) } label: {
+                        Tile(title: name, subtitle: "Automatique") { w in
+                            RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
+                                .overlay(Image(systemName: icon).font(.system(size: w / 3)).foregroundStyle(Color.accentColor))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(lists) { p in
+                    NavigationLink { PlaylistDetailView(playlistID: p.id) } label: {
+                        Tile(title: p.name, subtitle: p.isSmart ? "Intelligente" : "\(p.entries.count) titres\(p.folder.map { " · " + $0 } ?? "")") { w in
+                            CoverView(playlistID: p.id, size: w, corner: 8, symbol: p.isFavorites ? "heart.fill" : p.isSmart ? "wand.and.stars" : "music.note.list")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding()
         }
     }
 }
@@ -333,7 +462,7 @@ struct PlaylistDetailView: View {
     var body: some View {
         if let p = app.playlists.playlist(playlistID) {
             let songs: [Song] = p.smart.map { app.smartTracks($0).map(\.song) } ?? p.entries.map(\.song)
-            let missing = songs.filter { !app.isDownloaded($0.id) && !$0.isLocalOnly }
+            let missing = songs.filter { !app.isDownloaded($0) && !$0.isLocalOnly }
             List {
                 CollectionHeader(playlistID: p.id, title: p.name,
                                  detail: "\(songs.count) titres · \((songs.reduce(0) { $0 + $1.durationSec } / 60).listenTime)",

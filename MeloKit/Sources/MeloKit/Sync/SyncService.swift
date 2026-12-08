@@ -80,7 +80,11 @@ public final class SyncService: @unchecked Sendable {
         guard let host else { return .text("", status: 500) }
         let deviceID = req.header("x-melo-device") ?? ""
         let peers = await host.syncPeers()
-        var key = peers.first { $0.id == deviceID }?.key
+        let caller = peers.first { $0.id == deviceID }
+        var key = caller?.key
+        // Réglages de cet appareil pour l'appelant : lui envoyer mes morceaux ? recevoir les siens ?
+        let sendTo = caller?.send ?? true
+        let receiveFrom = caller?.receive ?? true
         let pairing = req.path == "/v1/jumeler"
         if pairing { key = await host.syncPairingKey() }
         guard let key, verify(req, key: key) else { return .text("Signature refusée", status: 401) }
@@ -110,16 +114,17 @@ public final class SyncService: @unchecked Sendable {
                 return try sealedData(try merged.data(), key: key)
 
             case ("GET", "/v1/morceaux"):
-                let list = await host.syncManifest()
+                let list = sendTo ? await host.syncManifest() : []
                 return try sealedData(try JSONEncoder().encode(list), key: key)
 
             case ("POST", "/v1/souhaits"):
                 let theirs = try JSONDecoder().decode([TrackInfo].self, from: try SyncProtocol.open(req.body, key: key))
-                let wanted = await host.syncWanted(from: theirs).map(\.id)
+                let wanted = receiveFrom ? await host.syncWanted(from: theirs).map(\.id) : []
                 return try sealedData(try JSONEncoder().encode(wanted), key: key)
 
             case ("GET", let p) where p.hasPrefix("/v1/morceaux/"):
                 let id = String(p.dropFirst("/v1/morceaux/".count))
+                guard sendTo else { return .text("Envoi coupé", status: 403) }
                 let accept = (req.query["formats"] ?? "").split(separator: ",").map(String.init)
                 guard let url = await host.syncFile(id: id, accept: accept) else { return .text("Absent ou format impossible", status: 404) }
                 return MiniHTTPServer.Response(status: 200, headers: ["Content-Type": "application/octet-stream",
@@ -131,7 +136,7 @@ public final class SyncService: @unchecked Sendable {
                       let info = try? JSONDecoder().decode(TrackInfo.self, from: infoData) else { return .text("", status: 400) }
                 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("melo-recu-\(UUID().uuidString).\(info.ext)")
                 if let f = req.bodyFile { try FileManager.default.copyItem(at: f, to: tmp) } else { try req.body.write(to: tmp) }
-                let ok = await host.syncReceive(info, file: tmp)
+                let ok = receiveFrom ? await host.syncReceive(info, file: tmp) : false
                 try? FileManager.default.removeItem(at: tmp)
                 return .text(ok ? "reçu" : "refusé", status: ok ? 201 : 409)
 
@@ -256,7 +261,7 @@ public final class SyncService: @unchecked Sendable {
         // Morceaux que je veux chez l'autre
         let (mdata, _) = try await request(peer, me: me.id, key: peer.key, method: "GET", target: "/v1/morceaux")
         let theirs = try JSONDecoder().decode([TrackInfo].self, from: try SyncProtocol.open(mdata, key: peer.key))
-        let wanted = await host.syncWanted(from: theirs)
+        let wanted = peer.receive ? await host.syncWanted(from: theirs) : []
         for (i, t) in wanted.enumerated() {
             try Task.checkCancellation()
             progress?("Réception \(i + 1)/\(wanted.count) : \(t.title)")
@@ -280,7 +285,7 @@ public final class SyncService: @unchecked Sendable {
         }
 
         // Morceaux que l'autre veut chez moi
-        let manifest = await host.syncManifest()
+        let manifest = peer.send ? await host.syncManifest() : []
         let (wdata, _) = try await request(peer, me: me.id, key: peer.key, method: "POST", target: "/v1/souhaits",
                                            body: try SyncProtocol.seal(try JSONEncoder().encode(manifest), key: peer.key))
         let theyWant = Set(try JSONDecoder().decode([String].self, from: try SyncProtocol.open(wdata, key: peer.key)))
