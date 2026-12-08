@@ -338,7 +338,8 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
     private fun toM4a(id: String, uri: android.net.Uri): File? = synchronized(convertLock) {
         val dir = File(app.cacheDir, "sync-m4a").apply { mkdirs() }
         val key = java.security.MessageDigest.getInstance("SHA-1").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }
-        val out = File(dir, "$key.m4a")
+        // « v2 » : les conversions d'avant perdaient titre, artiste et pochette (on ne les réutilise pas)
+        val out = File(dir, "$key.v2.m4a")
         if (out.length() > 0) return out
         val src = File(dir, "$key.src")
         try {
@@ -346,8 +347,10 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             val ffmpeg = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so")
             val base = listOf(app.noBackupFilesDir, app.filesDir).map { File(it, "youtubedl-android/packages") }.firstOrNull { it.isDirectory }
             val tmp = File(dir, "$key.part.m4a")
-            val pb = ProcessBuilder(ffmpeg.absolutePath, "-y", "-v", "error", "-i", src.absolutePath, "-map", "0:a:0",
-                "-map_metadata", "0", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", tmp.absolutePath)
+            // Les tags d'un Opus sont rangés sur le flux audio (0:s:a:0) ; la pochette suit en image attachée
+            val pb = ProcessBuilder(ffmpeg.absolutePath, "-y", "-v", "error", "-i", src.absolutePath, "-map", "0:a:0", "-map", "0:v?",
+                "-map_metadata", "0", "-map_metadata", "0:s:a:0", "-c:a", "aac", "-b:a", "192k", "-c:v", "copy",
+                "-disposition:v", "attached_pic", "-movflags", "+faststart", tmp.absolutePath)
                 .redirectErrorStream(true)
             if (base != null) pb.environment()["LD_LIBRARY_PATH"] = listOf("python", "ffmpeg", "aria2c").joinToString(":") { File(base, "$it/usr/lib").absolutePath }
             val proc = pb.start()
