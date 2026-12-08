@@ -104,8 +104,9 @@
 
 ## 💻 Mac, Windows et Linux
 
-MéloDyx existe aussi pour **ordinateur** (`bureau/`, Rust : Mac, Windows, Linux), avec les mêmes fonctions et le même
-format de données.
+MéloDyx existe aussi pour **ordinateur** : **[MéloDyx Desktop](https://github.com/TmzVQS/MeloDyx-Desktop)** (Mac, Windows,
+Linux), avec les mêmes fonctions et le même format de données. Téléchargement :
+[dernière version](https://github.com/TmzVQS/MeloDyx-Desktop/releases/latest).
 
 | | |
 |---|---|
@@ -113,10 +114,6 @@ format de données.
 | 📶 **Internet ou Wi-Fi** | Sur chaque appareil : télécharger les titres manquants par internet (YouTube), seulement depuis mes appareils par le Wi-Fi, ou les deux. L'ordinateur convertit en M4A les fichiers qu'un appareil ne sait pas lire. |
 | 💼 **Sauvegardes** | Une sauvegarde d'un appareil se restaure sur un autre ; « Fusionner » réunit les deux. |
 
-**Ordinateur** : `bureau/packaging/macos.sh` (Mac), `bureau/packaging/linux.sh` (Linux) ; l'action GitHub
-« Ordinateur » (`.github/workflows/bureau.yml`) construit `MeloDyx-Mac.zip`, `MeloDyx.exe` et
-`MeloDyx-x86_64.AppImage` à chaque tag `bureau-vX.Y.Z`. yt-dlp, FFmpeg et Deno s'installent tout seuls au premier
-lancement (yt-dlp est mis à jour chaque jour).
 
 ## 📲 Installer (Android)
 
