@@ -84,7 +84,16 @@ object YouTubeRepo {
 
     private fun resolveLink(url: String): Results = when (yt.getLinkTypeByUrl(url)) {
         StreamingService.LinkType.STREAM -> {
-            val info = StreamInfo.getInfo(yt, url)
+            val info = try {
+                StreamInfo.getInfo(yt, url)
+            } catch (e: org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException) {
+                // Lien d'une vidéo « 18+ » : on propose directement sa version audio (YouTube Music)
+                if (!isAgeRestricted(e)) throw e
+                val id = runCatching { yt.streamLHFactory.getId(url) }.getOrNull() ?: throw e
+                val known = describe(Track(id, Endpoints.watch(id), "", "", 0, null)) ?: throw e
+                val alt = runCatching { PlaylistImport.audioVersion(known) }.getOrNull() ?: throw e
+                return Results(listOf(alt), null, Source.Single)
+            }
             remember(info)
             val track = Track(
                 id = info.id,
