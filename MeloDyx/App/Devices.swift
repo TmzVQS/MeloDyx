@@ -311,6 +311,8 @@ final class SyncCoordinator {
             await MainActor.run {
                 guard let app = coordinator?.app else { return false }
                 guard !app.library.contains(info.id) else { return true }
+                // Format illisible sur iPhone (Opus…) : refusé, l'iPhone le redemandera en M4A (l'autre appareil le convertit)
+                guard Playable.canPlay(info.ext) || Playable.canPlay((info.name as NSString).pathExtension) else { return false }
                 // Déjà là sous un autre identifiant (même titre, artiste et durée) : pas de copie
                 if SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) }).has(title: info.title, artist: info.artist, dur: info.dur) { return true }
                 // Le nom vient de l'autre appareil : jamais de dossier, ni de caractère interdit

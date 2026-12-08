@@ -140,6 +140,10 @@ final class AppModel {
         runDebugCommandOnce()
         Task {
             await scanLibrary()
+            // Fichiers que l'iPhone ne sait pas lire (Opus reçus tels quels d'un autre appareil avant la 1.3.5) :
+            // retirés, la synchro les redemande convertis en M4A
+            let unreadable = Set(library.tracks.filter { !Playable.canPlay($0.ext) }.map(\.id))
+            if !unreadable.isEmpty { library.delete(unreadable) }
             runAutoBackupIfDue()
             await sync.start()
             await refreshSyncedPlaylists()

@@ -132,7 +132,9 @@ public final class SyncService: @unchecked Sendable {
 
             case ("POST", "/v1/souhaits"):
                 let theirs = try JSONDecoder().decode([TrackInfo].self, from: try SyncProtocol.open(req.body, key: key))
-                let wanted = receiveFrom ? await host.syncWanted(from: theirs).map(\.id) : []
+                // L'autre appareil envoie ses fichiers tels quels (PUT) : on ne lui demande que ceux qu'on sait lire.
+                // Le reste (Opus…) arrive converti quand c'est nous qui le demandons (GET ?formats=).
+                let wanted = receiveFrom ? await host.syncWanted(from: theirs).filter { playable.contains($0.ext.lowercased()) }.map(\.id) : []
                 return try sealedData(try JSONEncoder().encode(wanted), key: key)
 
             case ("GET", let p) where p.hasPrefix("/v1/morceaux/"):
