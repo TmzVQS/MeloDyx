@@ -944,12 +944,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun deleteTracks(list: List<LocalTrack>): List<LocalTrack> {
         val refused = library.deleteMany(list)
         val refusedIds = refused.mapTo(HashSet()) { it.id }
-        DeletedTracks.record(list.filter { it.id !in refusedIds })
+        val gone = list.filter { it.id !in refusedIds }
+        val goneIds = gone.mapTo(HashSet()) { it.id }
+        DeletedTracks.record(gone, library.tracks.value.filter { it.id !in goneIds })
         list.filter { it.id !in refusedIds }.forEach { downloads.forget(it.uri) }
         return refused
     }
 
-    fun forgetDeleted(list: List<LocalTrack>) { DeletedTracks.record(list); list.forEach { downloads.forget(it.uri) }; library.refresh() }
+    fun forgetDeleted(list: List<LocalTrack>) { val ids = list.mapTo(HashSet()) { it.id }; DeletedTracks.record(list, library.tracks.value.filter { it.id !in ids }); list.forEach { downloads.forget(it.uri) }; library.refresh() }
 
     // ---- File d'attente
 

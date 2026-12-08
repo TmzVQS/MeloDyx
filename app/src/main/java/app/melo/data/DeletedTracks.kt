@@ -51,10 +51,17 @@ object DeletedTracks {
     }
 
     /** L'utilisateur supprime ces fichiers : on le note pour les autres appareils (seulement ceux venus de YouTube). */
-    fun record(tracks: List<LocalTrack>) {
+    /**
+     * [remaining] : les morceaux qui restent. Si l'un d'eux est le même son (doublon qu'on vient de retirer), la
+     * suppression ne vaut que pour cet identifiant : sinon elle effacerait aussi la copie gardée, partout.
+     */
+    fun record(tracks: List<LocalTrack>, remaining: List<LocalTrack> = emptyList()) {
         val ids = MeloApp.instance.downloads.idsByUri()
         val now = System.currentTimeMillis()
-        val gone = tracks.mapNotNull { t -> ids[t.uri.toString()]?.let { Deleted(it, t.title, t.artist, t.durationMs / 1000, now) } }
+        val gone = tracks.mapNotNull { t -> ids[t.uri.toString()]?.let { id ->
+            val d = Deleted(id, t.title, t.artist, t.durationMs / 1000, now)
+            if (remaining.any { r -> r.id != t.id && d.covers("", r.title, r.artist, r.durationMs / 1000, 0) }) d.copy(title = "", artist = "") else d
+        } }
         if (gone.isNotEmpty()) save(merge(all(), gone, now))
     }
 
