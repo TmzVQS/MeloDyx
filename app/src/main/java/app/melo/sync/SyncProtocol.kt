@@ -61,6 +61,10 @@ data class Peer(
     val ip: String? = null,
     val port: Int? = null,
     val lastSync: Long = 0L,
+    /** Envoyer mes morceaux à cet appareil. */
+    val send: Boolean = true,
+    /** Recevoir les morceaux de cet appareil. */
+    val receive: Boolean = true,
 ) {
     val keyBytes: ByteArray get() = SyncProtocol.fromB64url(key) ?: ByteArray(0)
 
@@ -74,10 +78,12 @@ data class Peer(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("platform", platform).put("key", key)
         .put("host", host ?: "").put("ip", ip ?: "").put("port", port ?: 0).put("lastSync", lastSync)
+        .put("send", send).put("receive", receive)
 
     companion object {
         fun fromJson(o: JSONObject) = Peer(o.optString("id"), o.optString("name"), o.optString("platform"), o.optString("key"),
-            o.optString("host").ifBlank { null }, o.optString("ip").ifBlank { null }, o.optInt("port").takeIf { it > 0 }, o.optLong("lastSync"))
+            o.optString("host").ifBlank { null }, o.optString("ip").ifBlank { null }, o.optInt("port").takeIf { it > 0 }, o.optLong("lastSync"),
+            o.optBoolean("send", true), o.optBoolean("receive", true))
 
         fun pairingLink(me: JSONObject, host: String, ip: String, port: Int, key: ByteArray): String {
             fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -105,5 +111,27 @@ data class TrackInfo(
     companion object {
         fun fromJson(o: JSONObject) = TrackInfo(o.optString("id"), o.optString("name"), o.optLong("size"), o.optString("title"),
             o.optString("artist"), o.optString("album"), o.optInt("year"), o.optLong("dur"), o.optString("ext"), o.optLong("added"))
+    }
+}
+
+
+/**
+ * Les morceaux d'un appareil reconnus par leur contenu (titre, artiste, durée à 3 s près) : un même son
+ * n'a pas toujours le même identifiant d'un appareil à l'autre (fichiers importés, autre vidéo YouTube).
+ */
+class SongIndex(items: List<Triple<String, String, Long>>) {
+    private val map = HashMap<String, MutableList<Long>>().apply { items.forEach { (t, a, d) -> getOrPut(key(t, a)) { mutableListOf() }.add(d) } }
+
+    fun has(title: String, artist: String, dur: Long): Boolean {
+        if (title.isBlank()) return false
+        return map[key(title, artist)]?.any { kotlin.math.abs(it - dur) <= 3 || it == 0L || dur == 0L } == true
+    }
+
+    companion object {
+        fun norm(s: String): String = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .replace(Regex("\\s*[(\\[].*?[)\\]]"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        private fun key(t: String, a: String) = norm(t) + "|" + norm(a)
     }
 }

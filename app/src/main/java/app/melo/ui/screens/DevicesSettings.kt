@@ -70,7 +70,7 @@ internal fun DevicesGroup() {
         listOf("playlists" to "Ceux de mes playlists et favoris", "all" to "Tous les morceaux de mes appareils", "none" to "Aucun (seulement les listes)")
             .forEachIndexed { i, (v, l) -> Choice(l, null, scopeSetting == v, i == 2) { sync.setScope(v) } }
     }
-    Group("Appareils jumelés", null) {
+    Group("Appareils jumelés", "Playlists, favoris et historique sont toujours réunis ; les deux réglages de chaque appareil ne concernent que l'échange des morceaux.") {
         if (peers.isEmpty()) Text("Aucun pour l'instant", color = c.textSecondary, modifier = Modifier.padding(16.dp))
         peers.forEach { p ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -86,6 +86,14 @@ internal fun DevicesGroup() {
                 }
                 TextButton(onClick = { scope.launch { sync.syncWith(p) } }) { Text("Synchroniser", color = c.accent) }
                 TextButton(onClick = { sync.forget(p.id) }) { Text("Oublier", color = c.textSecondary) }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Envoyer mes morceaux à ${p.name}", color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Switch(p.send, { sync.setExchange(p.id, it, p.receive) }, colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Recevoir ses morceaux", color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Switch(p.receive, { sync.setExchange(p.id, p.send, it) }, colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
             }
             HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
         }
