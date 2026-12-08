@@ -35,6 +35,7 @@ object Backup {
             put("format", FORMAT); put("version", VERSION); put("created", System.currentTimeMillis())
             put("device", SyncManager.me(app))
             if (app.playlists.tombstones.isNotEmpty()) put("tombstones", JSONObject(app.playlists.tombstones as Map<*, *>))
+            DeletedTracks.all().let { if (it.isNotEmpty()) put("deletedTracks", DeletedTracks.encode(it)) }
             put("prefs", app.prefs.exportJson())
             put("playlists", app.playlists.exportJson())
             put("history", app.history.exportJson())

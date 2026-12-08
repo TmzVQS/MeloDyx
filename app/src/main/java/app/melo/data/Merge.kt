@@ -1,5 +1,7 @@
 package app.melo.data
 
+import kotlinx.coroutines.launch
+
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -115,6 +117,7 @@ object Merge {
         out.put("history", PlayHistory.encode(stats))
         out.put("listens", JSONArray().apply { log.forEach { l -> put(JSONArray().put(l.at).put(l.id).put(l.title).put(l.artist).put(l.durationSec)) } })
         out.put("edits", app.edits.encodeMap(edits))
+        out.put("deletedTracks", DeletedTracks.encode(DeletedTracks.merge(DeletedTracks.decode(mine.optJSONArray("deletedTracks")), DeletedTracks.decode(theirs.optJSONArray("deletedTracks")))))
         return out
     }
 
@@ -133,5 +136,8 @@ object Merge {
         app.playlists.replaceAll(app.playlists.decode(merged.optJSONArray("playlists") ?: JSONArray()), tombsOf(merged))
         app.history.replaceAll(PlayHistory.decode(merged.optJSONArray("history") ?: JSONArray()), listensOf(merged))
         app.edits.replaceAll(TrackEdits.decode(merged.optJSONObject("edits") ?: JSONObject()))
+        // Morceaux supprimés sur un autre appareil : supprimés ici aussi (s'ils étaient là avant)
+        val deleted = DeletedTracks.decode(merged.optJSONArray("deletedTracks"))
+        app.scope.launch { runCatching { DeletedTracks.apply(deleted) } }
     }
 }

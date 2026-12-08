@@ -1,5 +1,6 @@
 package app.melo.ui
 
+import app.melo.data.DeletedTracks
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -943,11 +944,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun deleteTracks(list: List<LocalTrack>): List<LocalTrack> {
         val refused = library.deleteMany(list)
         val refusedIds = refused.mapTo(HashSet()) { it.id }
+        DeletedTracks.record(list.filter { it.id !in refusedIds })
         list.filter { it.id !in refusedIds }.forEach { downloads.forget(it.uri) }
         return refused
     }
 
-    fun forgetDeleted(list: List<LocalTrack>) { list.forEach { downloads.forget(it.uri) }; library.refresh() }
+    fun forgetDeleted(list: List<LocalTrack>) { DeletedTracks.record(list); list.forEach { downloads.forget(it.uri) }; library.refresh() }
 
     // ---- File d'attente
 

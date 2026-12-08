@@ -1,5 +1,6 @@
 package app.melo.sync
 
+import app.melo.data.DeletedTracks
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -286,7 +287,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
     private fun downloadMissing() {
         val have = app.downloads.downloadedIds.value
         app.playlists.all.value.filter { it.autoDownload && !it.isSmart }.flatMap { it.entries }
-            .filter { it.id !in have && !it.isLocalOnly }.distinctBy { it.id }
+            .filter { it.id !in have && !it.isLocalOnly && !DeletedTracks.wasDeleted(it.id, it.title, it.artist, it.durationSec) }.distinctBy { it.id }
             .mapNotNull { it.toTrack() }.forEach { app.downloads.enqueue(it) }
     }
 
@@ -378,7 +379,9 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         if (source.value == "internet") return emptyList()
         val mine = app.downloads.downloadedIds.value + manifest().map { it.id }
         val songs = songIndex()
-        val missing = theirs.filter { it.id !in mine && !it.id.startsWith("local:") && !songs.has(it.title, it.artist, it.dur) }
+        // Pas ce qu'on a supprimé (ici ou ailleurs) depuis que l'autre appareil l'a
+        val missing = theirs.filter { it.id !in mine && !it.id.startsWith("local:") && !songs.has(it.title, it.artist, it.dur)
+            && !DeletedTracks.wasDeleted(it.id, it.title, it.artist, it.dur, it.added) }
         return when (scopeSetting.value) {
             "none" -> emptyList()
             "all" -> missing
