@@ -7,7 +7,7 @@ public protocol SyncHost: AnyObject, Sendable {
     /// Clé du QR code affiché en ce moment (nil = pas de jumelage en cours).
     func syncPairingKey() async -> Data?
     func syncDidPair(_ peer: Peer) async
-    func syncTouch(_ peerID: String, ip: String?) async
+    func syncTouch(_ peerID: String, ip: String?, port: Int?) async
     /// Playlists, écoutes, corrections… de cet appareil.
     func syncExport() async -> BackupData
     /// Remplace par le résultat fusionné.
@@ -98,7 +98,9 @@ public final class SyncService: @unchecked Sendable {
         let pairing = req.path == "/v1/jumeler"
         if pairing { key = await host.syncPairingKey() }
         guard let key, verify(req, key: key) else { return .text("Signature refusée", status: 401) }
-        if !pairing { await host.syncTouch(deviceID, ip: nil) }
+        // Adresse actuelle de l'appelant, et le port où il écoute (annoncé par X-Melo-Port)
+        let callerPort = Int(req.header("x-melo-port") ?? "")
+        if !pairing { await host.syncTouch(deviceID, ip: req.remoteIP, port: callerPort) }
 
         do {
             switch (req.method, req.path) {
@@ -110,7 +112,8 @@ public final class SyncService: @unchecked Sendable {
                 let o = try JSON(data: try SyncProtocol.open(req.body, key: key))
                 let d = o["device"]
                 guard let id = d["id"].string, !id.isEmpty else { return .text("", status: 400) }
-                await host.syncDidPair(Peer(id: id, name: d["name"].string ?? "Appareil", platform: d["platform"].string ?? "", key: key))
+                await host.syncDidPair(Peer(id: id, name: d["name"].string ?? "Appareil", platform: d["platform"].string ?? "", key: key,
+                                            ip: req.remoteIP, port: callerPort ?? (["iOS", "iPad"].contains { (d["platform"].string ?? "").hasPrefix($0) } ? Int(SyncProtocol.iPhonePort) : nil)))
                 let me = await host.syncMe()
                 return try sealed(["device": me.json], key: key)
 
@@ -190,6 +193,7 @@ public final class SyncService: @unchecked Sendable {
             let time = String(Int64(Date().timeIntervalSince1970 * 1000))
             let sha = SyncProtocol.sha256Hex(body)
             r.setValue(me, forHTTPHeaderField: "X-Melo-Device")
+            r.setValue(String(SyncProtocol.iPhonePort), forHTTPHeaderField: "X-Melo-Port")
             r.setValue(time, forHTTPHeaderField: "X-Melo-Time")
             r.setValue(sha, forHTTPHeaderField: "X-Body-SHA256")
             r.setValue(SyncProtocol.signature(key: key, method: method, path: target, time: time, bodySHA: sha), forHTTPHeaderField: "X-Melo-Sig")
@@ -216,6 +220,7 @@ public final class SyncService: @unchecked Sendable {
         r.httpMethod = method
         let time = String(Int64(Date().timeIntervalSince1970 * 1000))
         r.setValue(me, forHTTPHeaderField: "X-Melo-Device")
+        r.setValue(String(SyncProtocol.iPhonePort), forHTTPHeaderField: "X-Melo-Port")
         r.setValue(time, forHTTPHeaderField: "X-Melo-Time")
         r.setValue(bodySHA, forHTTPHeaderField: "X-Body-SHA256")
         r.setValue(SyncProtocol.signature(key: peer.key, method: method, path: target, time: time, bodySHA: bodySHA), forHTTPHeaderField: "X-Melo-Sig")
@@ -356,7 +361,7 @@ public final class SyncService: @unchecked Sendable {
                 report.failed += 1
             }
         }
-        await host.syncTouch(peer.id, ip: nil)
+        await host.syncTouch(peer.id, ip: nil, port: nil)
         await host.syncLog("Synchronisé avec \(peer.name) : \(report.summary)")
         return report
     }

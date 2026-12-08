@@ -102,7 +102,13 @@ final class SyncCoordinator {
         var p = p
         if let old = peers.first(where: { $0.id == p.id }) {
             p.lastSync = old.lastSync; p.sendTracks = old.sendTracks; p.receiveTracks = old.receiveTracks
-            if p.ip == nil { p.ip = old.ip; p.port = old.port }
+            if p.ip == nil { p.ip = old.ip }
+            if p.port == nil { p.port = old.port }
+        }
+        // Déjà vu sur le Wi-Fi avant le jumelage : son adresse est connue
+        if let f = seen[p.id] {
+            if p.ip == nil { p.ip = f.host }
+            if p.port == nil { p.port = f.port }
         }
         peers.removeAll { $0.id == p.id }
         peers.append(p)
@@ -145,15 +151,22 @@ final class SyncCoordinator {
 
     func forget(_ p: Peer) { peers.removeAll { $0.id == p.id }; states[p.id] = nil; persist() }
 
-    func touch(_ id: String) {
+    func touch(_ id: String, ip: String? = nil, port: Int? = nil) {
         guard let i = peers.firstIndex(where: { $0.id == id }) else { return }
         peers[i].lastSeen = Date()
+        // L'appareil vient de m'appeler : je retiens son adresse actuelle pour pouvoir l'appeler à mon tour
+        if let ip, !ip.isEmpty { peers[i].ip = ip }
+        if let port { peers[i].port = port }
         persist()
     }
+
+    /// Appareils vus sur le Wi-Fi, jumelés ou pas encore.
+    private var seen: [String: SyncDiscovery.Found] = [:]
 
     private func found(_ list: [SyncDiscovery.Found]) {
         var changed = false
         for f in list {
+            seen[f.id] = f
             guard let i = peers.firstIndex(where: { $0.id == f.id }) else { continue }
             if peers[i].ip != f.host || peers[i].port != f.port {
                 peers[i].ip = f.host; peers[i].port = f.port; changed = true
@@ -262,7 +275,7 @@ final class SyncCoordinator {
         func syncPeers() async -> [Peer] { await MainActor.run { coordinator?.peers ?? [] } }
         func syncPairingKey() async -> Data? { await MainActor.run { coordinator?.pairingKey } }
         func syncDidPair(_ peer: Peer) async { await MainActor.run { coordinator?.add(peer); coordinator?.app.say("Jumelé avec \(peer.name)") } }
-        func syncTouch(_ peerID: String, ip: String?) async { await MainActor.run { coordinator?.touch(peerID) } }
+        func syncTouch(_ peerID: String, ip: String?, port: Int?) async { await MainActor.run { coordinator?.touch(peerID, ip: ip, port: port) } }
         func syncExport() async -> BackupData { await MainActor.run { coordinator?.app.exportBackup(withCovers: false) ?? BackupData() } }
         func syncApply(_ merged: BackupData) async { await MainActor.run { coordinator?.app.applyMerged(merged) } }
         func syncLog(_ line: String) async { await MainActor.run { coordinator?.note(line) } }
@@ -300,10 +313,19 @@ final class SyncCoordinator {
                 guard !app.library.contains(info.id) else { return true }
                 // Déjà là sous un autre identifiant (même titre, artiste et durée) : pas de copie
                 if SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) }).has(title: info.title, artist: info.artist, dur: info.dur) { return true }
-                var name = info.name
+                // Le nom vient de l'autre appareil : jamais de dossier, ni de caractère interdit
+                let ext = String(info.ext.filter { $0.isLetter || $0.isNumber }.prefix(5)).lowercased()
+                var stem = String(((info.name.components(separatedBy: CharacterSet(charactersIn: "/\\")).last ?? "") as NSString).deletingPathExtension
+                    .map { "\\/:*?\"<>|".contains($0) || $0.isNewline ? " " : $0 })
+                stem = String(stem.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(120))
+                if stem.isEmpty { stem = String(info.id.filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(40)) }
+                if stem.isEmpty { stem = "morceau" }
+                let given = ((info.name as NSString).pathExtension.isEmpty ? ext : String((info.name as NSString).pathExtension.filter { $0.isLetter || $0.isNumber }.prefix(5)).lowercased())
+                var name = given.isEmpty ? stem : "\(stem).\(given)"
                 let folder = app.library.musicFolder
                 if FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
-                    name = (info.name as NSString).deletingPathExtension + " (\(String(info.id.prefix(6)))).\(info.ext)"
+                    let tag = String(info.id.filter { $0.isLetter || $0.isNumber }.prefix(6))
+                    name = given.isEmpty ? "\(stem) (\(tag))" : "\(stem) (\(tag)).\(given)"
                 }
                 do {
                     try FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(name))

@@ -22,7 +22,7 @@ final class FakeHost: SyncHost, @unchecked Sendable {
     func syncPeers() async -> [Peer] { lock.withLock { peers } }
     func syncPairingKey() async -> Data? { pairingKey }
     func syncDidPair(_ peer: Peer) async { lock.withLock { peers.removeAll { $0.id == peer.id }; peers.append(peer) } }
-    func syncTouch(_ peerID: String, ip: String?) async {}
+    func syncTouch(_ peerID: String, ip: String?, port: Int?) async {}
     func syncExport() async -> BackupData { lock.withLock { data } }
     func syncApply(_ merged: BackupData) async { lock.withLock { data.playlists = merged.playlists; data.listens = merged.listens; data.stats = merged.stats } }
     func syncManifest() async -> [TrackInfo] { lock.withLock { tracks } }

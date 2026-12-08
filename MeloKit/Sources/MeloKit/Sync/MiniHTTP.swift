@@ -16,6 +16,8 @@ public final class MiniHTTPServer: @unchecked Sendable {
         public var bodyFile: URL?
         /// Chemin et requête tels que reçus (pour la signature).
         public var target: String
+        /// Adresse IP de l'appareil qui appelle.
+        public var remoteIP: String? = nil
         public func header(_ name: String) -> String? { headers[name.lowercased()] }
     }
 
@@ -100,6 +102,7 @@ public final class MiniHTTPServer: @unchecked Sendable {
                     let rest = Data(buffer[r.upperBound...])
                     buffer = Data()
                     guard var req = parse(head) else { return close() }
+                    req.remoteIP = remoteIP()
                     let length = Int(req.header("content-length") ?? "0") ?? 0
                     if length > MiniHTTPServer.memoryLimit {
                         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("melo-in-\(UUID().uuidString)")
@@ -186,6 +189,20 @@ public final class MiniHTTPServer: @unchecked Sendable {
         }
 
         func close() { c.cancel() }
+
+        func remoteIP() -> String? {
+            guard case let .hostPort(host, _) = c.currentPath?.remoteEndpoint ?? c.endpoint else { return nil }
+            var s: String
+            switch host {
+            case .ipv4(let a): s = "\(a)"
+            case .ipv6(let a): s = "\(a)"
+            case .name(let n, _): s = n
+            @unknown default: return nil
+            }
+            if let i = s.firstIndex(of: "%") { s = String(s[..<i]) }
+            if s.hasPrefix("::ffff:") { s = String(s.dropFirst(7)) }
+            return s.isEmpty ? nil : s
+        }
 
         func parse(_ head: String) -> Request? {
             let lines = head.components(separatedBy: "\r\n")
