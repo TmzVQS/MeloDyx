@@ -188,6 +188,7 @@ final class SyncCoordinator {
     func syncNow(_ p: Peer) async {
         if case .syncing = states[p.id] { return }
         states[p.id] = .syncing("Connexion…")
+        await BackgroundTransfers.shared.cancelStale()
         do {
             let r = try await service.sync(with: p) { line in
                 Task { @MainActor in self.states[p.id] = .syncing(line) }
@@ -238,6 +239,7 @@ final class SyncCoordinator {
             if n > 0 { parts.append("\(n) depuis tes appareils (Wi-Fi)") }
         }
         if source != .wifi {
+            await BackgroundTransfers.shared.cancelStale()
             let busy = await BackgroundTransfers.shared.pending()
             let n = app.downloads.enqueue(missingEverywhere().filter { !busy.contains($0.id) })
             if n > 0 { parts.append("\(n) sur internet") }

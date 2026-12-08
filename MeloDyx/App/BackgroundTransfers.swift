@@ -41,6 +41,22 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
 
     func pending() async -> Set<String> { lock.withLock { running } }
 
+    /// Transferts bloqués (rien reçu depuis [minutes], souvent l'adresse de l'ordinateur qui a changé) : annulés,
+    /// pour que la prochaine synchronisation les redemande. Sans ça, le morceau restait « en cours » jusqu'à 24 h
+    /// et n'était demandé ni par le Wi-Fi ni par internet.
+    func cancelStale(minutes: Double = 15) async {
+        let tasks = await session.allTasks
+        let limit = Date().timeIntervalSince1970 - minutes * 60
+        for t in tasks where t.state == .running || t.state == .suspended {
+            guard let d = Self.decode(t.taskDescription) else { continue }
+            let started = d.at ?? 0
+            if started < limit && t.countOfBytesReceived == 0 && t.countOfBytesSent == 0 {
+                t.cancel()
+                lock.withLock { _ = running.remove(d.info.id) }
+            }
+        }
+    }
+
     func enqueueDownload(_ request: URLRequest, info: TrackInfo) async {
         let t = session.downloadTask(with: request)
         t.taskDescription = Self.encode(kind: "get", info: info)
@@ -97,10 +113,10 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
 
     // MARK: Description d'une tâche (survit au redémarrage de l'appli)
 
-    private struct Desc: Codable { var kind: String; var info: TrackInfo }
+    private struct Desc: Codable { var kind: String; var info: TrackInfo; var at: Double? }
 
     private static func encode(kind: String, info: TrackInfo) -> String {
-        (try? JSONEncoder().encode(Desc(kind: kind, info: info))).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        (try? JSONEncoder().encode(Desc(kind: kind, info: info, at: Date().timeIntervalSince1970))).flatMap { String(data: $0, encoding: .utf8) } ?? ""
     }
 
     private static func decode(_ s: String?) -> Desc? {
