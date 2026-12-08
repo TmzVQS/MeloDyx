@@ -85,6 +85,8 @@ android {
 }
 
 dependencies {
+    // Tests sur l'ordinateur (réseau réel seulement avec MELO_LIVE=1)
+    testImplementation("junit:junit:4.13.2")
     coreLibraryDesugaring(libs.android.desugar)
 
     implementation(platform(libs.compose.bom))

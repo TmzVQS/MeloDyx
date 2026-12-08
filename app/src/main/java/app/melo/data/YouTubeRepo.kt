@@ -119,8 +119,10 @@ object YouTubeRepo {
             ?.let { return@withContext it.url }
         val info = try {
             StreamInfo.getInfo(yt, track.url)
-        } catch (e: org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException) {
-            // Vidéo « 18+ » : la version audio du même titre (YouTube Music), lue sous l'identifiant demandé
+        } catch (e: org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException) {
+            // Vidéo « 18+ » (NewPipe la signale par AgeRestrictedContentException ou par « LOGIN_REQUIRED :
+            // Sign in to confirm your age ») : la version audio du même titre, lue sous l'identifiant demandé
+            if (!isAgeRestricted(e)) throw e
             val known = if (track.title.isNotBlank()) track else describe(track)
             val alt = known?.let { runCatching { PlaylistImport.audioVersion(it) }.getOrNull() } ?: throw e
             StreamInfo.getInfo(yt, alt.url)
@@ -131,6 +133,13 @@ object YouTubeRepo {
 
     suspend fun audioStreamUrlForId(id: String): String =
         audioStreamUrl(Track(id, Endpoints.watch(id), "", "", 0, null))
+
+    private fun isAgeRestricted(e: Exception): Boolean {
+        if (e is org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException) return true
+        val m = e.message.orEmpty()
+        return m.contains("confirm your age", true) || m.contains("age-restricted", true) ||
+            m.contains("age restricted", true) || m.contains("inappropriate for some users", true)
+    }
 
     /** Titre et artiste d'un identifiant seul : historique ou playlists, sinon la fiche oEmbed de YouTube. */
     private fun describe(track: Track): Track? {
