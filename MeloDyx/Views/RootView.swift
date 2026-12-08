@@ -20,9 +20,6 @@ struct RootView: View {
             stack(.settings) { SettingsView() }
                 .tabItem { Label("Réglages", systemImage: "gearshape.fill") }.tag(MainTab.settings)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            MiniPlayer().padding(.bottom, 52)
-        }
         .overlay(alignment: .top) { banners }
         .sheet(isPresented: $app.showPlayer) { PlayerView().environment(app) }
         .sheet(item: $app.sheet) { s in sheetView(s).environment(app) }
@@ -63,8 +60,10 @@ struct RootView: View {
         NavigationStack(path: Binding(get: { paths[t] ?? [] }, set: { paths[t] = $0 })) {
             root()
                 .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
-                .safeAreaPadding(.bottom, app.player.current == nil ? 0 : 64)
         }
+        // Le lecteur au-dessus de la barre d'onglets, dans la zone sûre de chaque onglet : les listes (pages
+        // ouvertes ensuite comprises) défilent jusqu'au bout sans que le dernier titre reste caché dessous
+        .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer().padding(.bottom, 4) }
     }
 
     @ViewBuilder private var banners: some View {

@@ -121,7 +121,7 @@ final class AppModel {
             do {
                 let first = try await InnerTube.shared.search(q, filter: .songs).items.compactMap(\.song).first!
                 print("MELOTEST trouvé : \(first.title) — \(first.artist)")
-                if verb == "joue" { player.play([first]); showPlayer = true }
+                if verb == "joue" { player.play([first]); showPlayer = !CommandLine.arguments.contains("-meloEcran") }
                 if verb == "telecharge" {
                     downloads.enqueue([first])
                     for _ in 0..<120 where !library.contains(first.id) { try await Task.sleep(nanoseconds: 500_000_000) }
