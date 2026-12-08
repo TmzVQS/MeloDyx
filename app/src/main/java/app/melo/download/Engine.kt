@@ -51,6 +51,26 @@ object Engine {
 
     suspend fun awaitReady() = ready.await()
 
+    @Volatile private var lastRefresh = 0L
+
+    /**
+     * Après un échec typique d'un yt-dlp dépassé : mise à jour immédiate. Vrai s'il vaut la peine de réessayer
+     * (nouvelle version installée, maintenant ou il y a moins d'un quart d'heure par un autre téléchargement).
+     */
+    suspend fun refreshAfterFailure(context: Context): Boolean {
+        if (System.currentTimeMillis() - lastRefresh < 15 * 60_000L) return true
+        val r = update(context)
+        if (r is UpdateResult.Updated) { lastRefresh = System.currentTimeMillis(); return true }
+        return false
+    }
+
+    /** Échec qui disparaît d'habitude avec la dernière version de yt-dlp. */
+    fun looksOutdated(e: Throwable): Boolean {
+        val m = (e.message ?: "").lowercase()
+        return listOf("requested format is not available", "signature", "sig function", "n challenge", "nsig",
+            "unable to extract", "older than 90 days", "http error 403", "please report this issue").any { it in m }
+    }
+
     /** Met yt-dlp à jour (seule requête vers GitHub, uniquement à ce moment-là). */
     suspend fun update(context: Context): UpdateResult = withContext(Dispatchers.IO) {
         updateLock.withLock {

@@ -478,6 +478,7 @@ class Downloads(
                 // Limite d'âge (souvent le clip officiel « 18+ ») : on prend la version audio du même titre
                 // sur YouTube Music. Elle est enregistrée sous l'identifiant demandé : les playlists la retrouvent.
                 var source = track.url
+                var refreshed = false
                 while (true) try {
                     YoutubeDL.execute(request(source), track.id) { progress, _, line ->
                         val converting = CONVERT_MARKERS.any { line.contains(it) }
@@ -499,7 +500,15 @@ class Downloads(
                     }
                     break
                 } catch (e: Exception) {
-                    if (e is YoutubeDL.CanceledException || source != track.url || !isAgeRestricted(e)) throw e
+                    if (e is YoutubeDL.CanceledException) throw e
+                    // yt-dlp dépassé (YouTube a changé) : mise à jour immédiate, puis un nouvel essai
+                    if (!refreshed && Engine.looksOutdated(e) && !isAgeRestricted(e) && Engine.refreshAfterFailure(context)) {
+                        refreshed = true
+                        android.util.Log.i(TAG, "Moteur mis à jour après un échec sur ${track.id} : nouvel essai")
+                        work.listFiles()?.forEach { it.deleteRecursively() }
+                        continue
+                    }
+                    if (source != track.url || !isAgeRestricted(e)) throw e
                     val alt = runCatching { PlaylistImport.audioVersion(track) }.getOrNull() ?: throw e
                     android.util.Log.i(TAG, "Limite d'âge sur ${track.id} : version audio ${alt.id} à la place")
                     source = alt.url

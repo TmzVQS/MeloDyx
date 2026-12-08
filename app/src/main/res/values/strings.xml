@@ -286,7 +286,7 @@
     <string name="set_engine_footer">YouTube change souvent ses règles : si un téléchargement échoue, mets le moteur à jour.</string>
     <string name="engine_update">Mettre à jour le moteur</string>
     <string name="engine_version">yt-dlp %1$s</string>
-    <string name="engine_auto">Mise à jour auto (hebdo)</string>
+    <string name="engine_auto">Mise à jour auto (chaque jour)</string>
     <string name="engine_up_to_date">Le moteur est déjà à jour.</string>
     <string name="engine_updated">Moteur mis à jour (%1$s).</string>
     <string name="engine_update_failed">Mise à jour impossible. Vérifie ta connexion.</string>
