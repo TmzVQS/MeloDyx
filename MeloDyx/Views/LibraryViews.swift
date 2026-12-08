@@ -73,7 +73,7 @@ struct SongsList: View {
                             text: "Télécharge des titres, reçois-les de tes autres appareils, ou glisse des fichiers dans « MeloDyx » avec l'app Fichiers.")
             } else {
                 HStack {
-                    Button { app.play(tracks) } label: { Label("Lire", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                    Button { app.play(tracks) } label: { PlayLabel().frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                     Button { app.play(tracks, shuffled: true) } label: { Label("Aléatoire", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 }
                 .listRowSeparator(.hidden)

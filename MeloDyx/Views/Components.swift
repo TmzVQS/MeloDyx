@@ -238,7 +238,7 @@ struct CollectionHeader: View {
             if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
             if play != nil || shuffle != nil {
                 HStack(spacing: 12) {
-                    if let play { Button(action: play) { Label("Lire", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent) }
+                    if let play { Button(action: play) { PlayLabel().frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent) }
                     if let shuffle { Button(action: shuffle) { Label("Aléatoire", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(.bordered) }
                 }
                 .controlSize(.large)
@@ -267,5 +267,17 @@ struct Placeholder: View {
     var text: String = ""
     var body: some View {
         ContentUnavailableView(title, systemImage: icon, description: Text(text))
+    }
+}
+
+/// « ▶ Lire » des boutons pleins : icône et texte en blanc, centrés ensemble (l'icône prenait la couleur du
+/// fond et devenait invisible, ce qui décalait « Lire » vers la droite).
+struct PlayLabel: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "play.fill")
+            Text("Lire")
+        }
+        .foregroundStyle(.white)
     }
 }
