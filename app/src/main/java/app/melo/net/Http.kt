@@ -40,18 +40,29 @@ object NetworkDownloader : Downloader() {
             values.forEach { builder.addHeader(name, it) }
         }
 
-        Http.client.newCall(builder.build()).execute().use { response ->
-            if (response.code == 429) {
-                throw ReCaptchaException("Trop de requêtes", request.url())
+        // YouTube répond parfois 5xx ou coupe la connexion un instant : deux nouvelles tentatives
+        var attempt = 0
+        while (true) {
+            try {
+                Http.client.newCall(builder.build()).execute().use { response ->
+                    if (response.code == 429) {
+                        throw ReCaptchaException("Trop de requêtes", request.url())
+                    }
+                    if (response.code >= 500 && attempt < 2) return@use null
+                    val text = response.body.string()
+                    Response(
+                        response.code,
+                        response.message,
+                        response.headers.toMultimap(),
+                        text,
+                        response.request.url.toString(),
+                    )
+                }?.let { return it }
+            } catch (e: java.io.IOException) {
+                if (attempt >= 2) throw e
             }
-            val text = response.body.string()
-            return Response(
-                response.code,
-                response.message,
-                response.headers.toMultimap(),
-                text,
-                response.request.url.toString(),
-            )
+            attempt++
+            Thread.sleep(600L * attempt)
         }
     }
 }
