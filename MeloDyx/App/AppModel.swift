@@ -144,6 +144,7 @@ final class AppModel {
             // retirés, la synchro les redemande convertis en M4A
             let unreadable = Set(library.tracks.filter { !Playable.canPlay($0.ext) }.map(\.id))
             if !unreadable.isEmpty { library.delete(unreadable) }
+            removeUnusedDuplicates()
             runAutoBackupIfDue()
             await sync.start()
             await refreshSyncedPlaylists()
@@ -153,6 +154,27 @@ final class AppModel {
     }
 
     @ObservationIgnored private var debugDone = false
+    /// Copies en double (même titre, durée à 4 s près, artiste identique ou complété : « SEGA » / « SEGA 庄司 英徳 »)
+    /// qu'aucune playlist n'utilise plus, par exemple après un doublon retiré sur un autre appareil : supprimées.
+    private func removeUnusedDuplicates() {
+        let used = Set(playlists.all.flatMap { $0.entries.map(\.id) })
+        func art(_ a: String) -> String { a.lowercased().trimmingCharacters(in: .whitespaces) }
+        func sameArtist(_ a: String, _ b: String) -> Bool {
+            let (x, y) = (art(a), art(b)); let (s, l) = x.count <= y.count ? (x, y) : (y, x)
+            return !s.isEmpty && (s == l || l.hasPrefix(s + " ") || l.hasPrefix(s + "/") || l.hasPrefix(s + ","))
+        }
+        var drop = Set<String>()
+        let byTitle = Dictionary(grouping: library.tracks) { TextTools.norm($0.title) }
+        for group in byTitle.values where group.count > 1 {
+            for t in group where !used.contains(t.id) && !drop.contains(t.id) {
+                if group.contains(where: { $0.id != t.id && !drop.contains($0.id) && abs($0.durationSec - t.durationSec) <= 4 && sameArtist($0.artist, t.artist) }) {
+                    drop.insert(t.id)
+                }
+            }
+        }
+        if !drop.isEmpty { library.delete(drop) }
+    }
+
     private func runDebugCommandOnce() { if !debugDone { debugDone = true; runDebugCommand() } }
 
     func say(_ text: String) {
