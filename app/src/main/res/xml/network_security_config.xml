@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La synchronisation « Mes appareils » parle en HTTP aux autres appareils de la maison (adresse IP locale,
+     qui change) : requêtes signées et données chiffrées par la clé du jumelage (AES-GCM, voir SyncProtocol).
+     Android ne permet pas de limiter l'autorisation aux adresses locales ; tout le reste de l'appli utilise
+     des adresses https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
