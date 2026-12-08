@@ -87,6 +87,24 @@ final class SyncCoordinator {
         persist()
     }
 
+    /// Une synchronisation reçue d'un autre appareil compte comme réussie.
+    func markSynced(_ i: Int) {
+        peers[i].lastSync = Date()
+        states[peers[i].id] = .ok(Date())
+        persist()
+    }
+
+    /// Titres que YouTube refuse à l'iPhone : demandés aux autres appareils (ordinateur, Android),
+    /// qui les téléchargent ; ils arrivent à la synchronisation suivante.
+    func askPeers(_ songs: [Song]) async -> Bool {
+        var asked = false
+        for p in peers {
+            if (try? await service.requestDownloads(songs, from: p)) != nil { asked = true }
+        }
+        if asked { Task { try? await Task.sleep(nanoseconds: 90_000_000_000); await syncAllSoon(reason: "titres demandés") } }
+        return asked
+    }
+
     func forget(_ p: Peer) { peers.removeAll { $0.id == p.id }; states[p.id] = nil; persist() }
 
     func touch(_ id: String) {
@@ -167,6 +185,12 @@ final class SyncCoordinator {
         func syncExport() async -> BackupData { await MainActor.run { coordinator?.app.exportBackup(withCovers: false) ?? BackupData() } }
         func syncApply(_ merged: BackupData) async { await MainActor.run { coordinator?.app.applyMerged(merged) } }
         func syncLog(_ line: String) async { await MainActor.run { coordinator?.note(line) } }
+        func syncReceived(from peerID: String) async {
+            await MainActor.run {
+                guard let c = coordinator, let i = c.peers.firstIndex(where: { $0.id == peerID }) else { return }
+                c.markSynced(i)
+            }
+        }
 
         func syncManifest() async -> [TrackInfo] {
             await MainActor.run { coordinator?.app.library.tracks.map { TrackInfo($0) } ?? [] }

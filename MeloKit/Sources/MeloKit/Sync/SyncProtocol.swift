@@ -140,7 +140,7 @@ public enum TrackScope: String, Codable, CaseIterable, Sendable {
 public struct SyncSettings: Codable, Hashable, Sendable {
     public var enabled = true
     public var source: TrackSource = .both
-    public var scope: TrackScope = .playlists
+    public var scope: TrackScope = .all
     public init() {}
 }
 

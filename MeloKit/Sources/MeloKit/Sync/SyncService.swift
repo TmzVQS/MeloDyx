@@ -20,6 +20,12 @@ public protocol SyncHost: AnyObject, Sendable {
     /// Un morceau reçu (fichier temporaire, à déplacer).
     func syncReceive(_ info: TrackInfo, file: URL) async -> Bool
     func syncLog(_ line: String) async
+    /// Un autre appareil vient de se synchroniser avec celui-ci.
+    func syncReceived(from peerID: String) async
+}
+
+extension SyncHost {
+    public func syncReceived(from peerID: String) async {}
 }
 
 /// Serveur (ce que les autres appareils appellent) et client (ce que cet appareil fait chez les autres).
@@ -100,6 +106,7 @@ public final class SyncService: @unchecked Sendable {
                 let merged = BackupData.merged(mine, theirs)
                 await host.syncApply(merged)
                 await host.syncLog("Synchronisé avec \(theirs.device?.name ?? "un appareil")")
+                await host.syncReceived(from: deviceID)
                 return try sealedData(try merged.data(), key: key)
 
             case ("GET", "/v1/morceaux"):
@@ -220,6 +227,16 @@ public final class SyncService: @unchecked Sendable {
             if failed > 0 { parts.append("\(failed) en échec") }
             return parts.joined(separator: " · ")
         }
+    }
+
+    /// Demande à un autre appareil (ordinateur, Android) de télécharger ces titres : ils arriveront à la
+    /// synchronisation suivante. Utile quand YouTube refuse un titre à l'iPhone.
+    public func requestDownloads(_ songs: [Song], from peer: Peer) async throws {
+        guard let host else { return }
+        let me = await host.syncMe()
+        let list: [[String: Any]] = songs.map { ["id": $0.id, "title": $0.title, "artist": $0.artist, "dur": $0.durationSec, "thumb": $0.thumbnailUrl ?? ""] }
+        let body = try SyncProtocol.seal(try JSONSerialization.data(withJSONObject: list), key: peer.key)
+        _ = try await request(peer, me: me.id, key: peer.key, method: "POST", target: "/v1/telecharger", body: body)
     }
 
     /// Une synchronisation complète avec un appareil : listes, puis morceaux dans les deux sens.

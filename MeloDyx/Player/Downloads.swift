@@ -99,7 +99,12 @@ final class DownloadManager {
                 app.relinkLocalCopies(of: track)
                 jobs.removeAll { $0.id == job.id }
             } catch {
-                set(job.id, .failed(error.localizedDescription))
+                // YouTube refuse ce titre à l'iPhone : un autre appareil (ordinateur, Android) le télécharge pour lui
+                if await app.sync.askPeers([job.song]) {
+                    set(job.id, .waitingForDevice)
+                } else {
+                    set(job.id, .failed(error.localizedDescription))
+                }
             }
             running.remove(job.id)
             if running.isEmpty && !jobs.contains(where: { $0.state == .waiting }) { endBackground() }
