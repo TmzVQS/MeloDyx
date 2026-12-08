@@ -117,13 +117,36 @@ object YouTubeRepo {
     suspend fun audioStreamUrl(track: Track): String = withContext(Dispatchers.IO) {
         streamCache[track.id]?.takeIf { System.currentTimeMillis() - it.at < STREAM_TTL_MS }
             ?.let { return@withContext it.url }
-        val info = StreamInfo.getInfo(yt, track.url)
-        remember(info)
+        val info = try {
+            StreamInfo.getInfo(yt, track.url)
+        } catch (e: org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException) {
+            // Vidéo « 18+ » : la version audio du même titre (YouTube Music), lue sous l'identifiant demandé
+            val known = if (track.title.isNotBlank()) track else describe(track)
+            val alt = known?.let { runCatching { PlaylistImport.audioVersion(it) }.getOrNull() } ?: throw e
+            StreamInfo.getInfo(yt, alt.url)
+        }
+        bestAudioUrl(info)?.let { streamCache[track.id] = CachedStream(it, System.currentTimeMillis()) }
         streamCache[track.id]?.url ?: throw NoAudioStreamException()
     }
 
     suspend fun audioStreamUrlForId(id: String): String =
         audioStreamUrl(Track(id, Endpoints.watch(id), "", "", 0, null))
+
+    /** Titre et artiste d'un identifiant seul : historique ou playlists, sinon la fiche oEmbed de YouTube. */
+    private fun describe(track: Track): Track? {
+        val melo = app.melo.MeloApp.instance
+        val e = melo.history.stats.value[track.id]?.entry
+            ?: melo.playlists.all.value.asSequence().flatMap { it.entries }.firstOrNull { it.id == track.id }
+        if (e != null && e.title.isNotBlank()) return track.copy(title = e.title, artist = e.artist, durationSec = e.durationSec)
+        return runCatching {
+            val url = "https://www.youtube.com/oembed?format=json&url=" + java.net.URLEncoder.encode(Endpoints.watch(track.id), "UTF-8")
+            app.melo.net.Http.client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
+                if (!r.isSuccessful) return null
+                val j = org.json.JSONObject(r.body.string())
+                track.copy(title = j.optString("title"), artist = cleanArtist(j.optString("author_name")))
+            }
+        }.getOrNull()?.takeIf { it.title.isNotBlank() }
+    }
 
     private fun bestAudioUrl(info: StreamInfo): String? {
         val candidates = info.audioStreams.filter {

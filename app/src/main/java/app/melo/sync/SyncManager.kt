@@ -125,6 +125,8 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
     }
 
     private var nsd: NsdManager? = null
+    /** Appareils vus sur le Wi-Fi (identifiant → adresse, port), jumelés ou pas encore. */
+    private val discovered = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Int>>()
 
     private fun startNsd() {
         val m = app.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -150,7 +152,9 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                     override fun onResolveFailed(s: NsdServiceInfo, e: Int) {}
                     override fun onServiceResolved(s: NsdServiceInfo) {
                         val id = s.attributes["id"]?.toString(Charsets.UTF_8) ?: return
-                        val ip = (if (Build.VERSION.SDK_INT >= 34) s.hostAddresses.firstOrNull() else s.host)?.hostAddress ?: return
+                        val ip = (if (Build.VERSION.SDK_INT >= 34) s.hostAddresses.firstOrNull { it is java.net.Inet4Address }
+                            ?: s.hostAddresses.firstOrNull() else s.host)?.hostAddress?.substringBefore('%') ?: return
+                        discovered[id] = ip to s.port
                         val cur = _peers.value.firstOrNull { it.id == id } ?: return
                         if (cur.ip != ip || cur.port != s.port) { savePeer(cur.copy(ip = ip, port = s.port)); dataChanged() }
                     }
@@ -203,8 +207,10 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
 
     private fun savePeer(p: Peer) {
         val old = _peers.value.firstOrNull { it.id == p.id }
-        val merged = if (old != null) p.copy(lastSync = maxOf(p.lastSync, old.lastSync), ip = p.ip ?: old.ip, port = p.port ?: old.port,
-            send = old.send, receive = old.receive) else p
+        val seen = discovered[p.id]
+        val merged = if (old != null) p.copy(lastSync = maxOf(p.lastSync, old.lastSync), ip = p.ip ?: old.ip ?: seen?.first,
+            port = p.port ?: old.port ?: seen?.second, send = old.send, receive = old.receive)
+            else p.copy(ip = p.ip ?: seen?.first, port = p.port ?: seen?.second)
         _peers.value = _peers.value.filter { it.id != p.id } + merged
         persistPeers()
         if (old == null) keepAlive()
@@ -293,7 +299,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             val time = System.currentTimeMillis().toString()
             val sha = SyncProtocol.sha256Hex(body)
             val b = Request.Builder().url(base + target)
-                .header("X-Melo-Device", me).header("X-Melo-Time", time).header("X-Body-SHA256", sha)
+                .header("X-Melo-Device", me).header("X-Melo-Port", port.toString()).header("X-Melo-Time", time).header("X-Body-SHA256", sha)
                 .header("X-Melo-Sig", SyncProtocol.signature(p.keyBytes, method, target, time, sha))
             extra.forEach { (k, v) -> b.header(k, v) }
             b.method(method, if (method == "GET") null else body.toRequestBody("application/octet-stream".toMediaType()))
@@ -388,7 +394,12 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         // Déjà là sous un autre identifiant (même titre, artiste et durée) : pas de copie
         if (songIndex().has(info.title, info.artist, info.dur)) return true
         val mime = when (info.ext) { "m4a", "mp4", "aac" -> "audio/mp4"; "mp3" -> "audio/mpeg"; "flac" -> "audio/flac"; "wav" -> "audio/wav"; else -> "audio/ogg" }
-        val uri = runCatching { app.library.importAudio(file, info.name, mime) }.getOrNull() ?: return false
+        // Le nom vient de l'autre appareil : jamais de dossier, ni de caractère interdit
+        val safe = info.name.substringAfterLast('/').substringAfterLast('\\')
+            .map { if (it in "\\/:*?\"<>|" || it.isISOControl()) ' ' else it }.joinToString("")
+            .trim().trimStart('.').trimEnd('.', ' ').take(124)
+            .ifBlank { info.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifBlank { "morceau" } + "." + info.ext.filter { it.isLetterOrDigit() } }
+        val uri = runCatching { app.library.importAudio(file, safe, mime) }.getOrNull() ?: return false
         if (!info.id.startsWith("local:")) app.downloads.restoreIndex(mapOf(info.id to uri))
         return true
     }
@@ -432,10 +443,15 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             val ok = key != null && SyncProtocol.timeOk(time, path) && headers["x-body-sha256"]?.lowercase() == sha &&
                 SyncProtocol.signature(key, method, target, time, sha) == headers["x-melo-sig"]
             if (!ok || key == null) return respond(out, 401, "Signature refusée".toByteArray())
-            // L'appareil qui appelle : on retient son adresse actuelle (un iPhone a le port fixe 47412)
+            // L'appareil qui appelle : on retient son adresse actuelle et le port où il écoute (annoncé par X-Melo-Port ;
+            // un iPhone a le port fixe 47412)
+            val callerIp = socket.inetAddress?.hostAddress?.substringBefore('%')
+            val callerPort = headers["x-melo-port"]?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
+            fun portFor(platform: String, known: Int?) = callerPort
+                ?: if (platform.startsWith("iOS", true) || platform.startsWith("iPad", true)) 47412 else known
             if (!pairing) _peers.value.firstOrNull { it.id == headers["x-melo-device"] }?.let { p ->
-                val ip = socket.inetAddress?.hostAddress
-                val port = if (p.platform.startsWith("iOS", true) || p.platform.startsWith("iPad", true)) 47412 else p.port
+                val ip = callerIp
+                val port = portFor(p.platform, p.port)
                 if (ip != null && (ip != p.ip || port != p.port)) savePeer(p.copy(ip = ip, port = port))
             }
             fun sealed(o: String) = respond(out, 200, SyncProtocol.seal(o.toByteArray(), key), "application/x-melodyx")
@@ -443,7 +459,8 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                 method == "GET" && path == "/v1/etat" -> respond(out, 200, JSONObject(me(app).toString()).put("version", SyncProtocol.VERSION).toString().toByteArray(), "application/json")
                 method == "POST" && path == "/v1/jumeler" -> {
                     val d = JSONObject(String(SyncProtocol.open(body, key))).getJSONObject("device")
-                    savePeer(Peer(d.getString("id"), d.optString("name", "Appareil"), d.optString("platform"), SyncProtocol.b64url(key)))
+                    val pf = d.optString("platform")
+                    savePeer(Peer(d.getString("id"), d.optString("name", "Appareil"), pf, SyncProtocol.b64url(key), ip = callerIp, port = portFor(pf, null)))
                     endPairing()
                     sealed(JSONObject().put("device", me(app)).toString())
                 }

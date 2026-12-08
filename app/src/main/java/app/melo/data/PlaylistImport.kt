@@ -254,6 +254,36 @@ object PlaylistImport {
         )
     }
 
+    /**
+     * Version audio (YouTube Music) d'un titre dont la vidéo est bloquée (limite d'âge) : même titre,
+     * même artiste, durée proche, autre identifiant. Rien plutôt qu'un morceau qui ne correspond pas.
+     */
+    fun audioVersion(track: Track): Track? {
+        val yt = ServiceList.YouTube
+        val query = listOf(track.artist, track.title).filter { it.isNotBlank() }.joinToString(" ")
+        if (query.isBlank()) return null
+        val handler = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
+        // Une seconde tentative : un raté réseau passager ne doit pas faire échouer le titre
+        val info = runCatching { SearchInfo.getInfo(yt, handler) }.getOrElse { SearchInfo.getInfo(yt, handler) }
+        val items = info.relatedItems.filterIsInstance<StreamInfoItem>().take(8)
+        val nt = norm(track.title)
+        val na = norm(track.artist)
+        val best = items.mapNotNull { s ->
+            val id = runCatching { yt.streamLHFactory.getId(s.url) }.getOrNull() ?: return@mapNotNull null
+            if (id == track.id) return@mapNotNull null
+            val sc = score(nt, na, norm(s.name), norm(s.uploaderName ?: ""))
+            val closeDuration = track.durationSec <= 0 || s.duration <= 0 || kotlin.math.abs(s.duration - track.durationSec) <= 10
+            if (sc.first < 2 || sc.second < 3 || !closeDuration) null else Triple(s, id, sc.first)
+        }.maxByOrNull { it.third } ?: return null
+        val (s, id) = best
+        return Track(
+            id = id, url = s.url, title = s.name,
+            artist = YouTubeRepo.cleanArtist(s.uploaderName),
+            durationSec = s.duration,
+            thumbnailUrl = s.thumbnails.maxByOrNull { it.height }?.url,
+        )
+    }
+
     /** (score du titre, score de l'artiste). Titre : 4 identique, 2 très proche, 0 différent. */
     internal fun score(nt: String, na: String, st: String, sa: String): Pair<Int, Int> {
         val title = when {

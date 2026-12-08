@@ -9,6 +9,7 @@ import androidx.core.net.toUri
 import app.melo.R
 import app.melo.data.AudioFormat
 import app.melo.data.LibraryRepo
+import app.melo.data.PlaylistImport
 import app.melo.data.Prefs
 import app.melo.data.Track
 import com.yausername.youtubedl_android.YoutubeDL
@@ -149,7 +150,16 @@ class Downloads(
 
     private fun isYoutubeBotCheck(t: Throwable): Boolean {
         val raw = t.message.orEmpty()
+        // « Sign in to confirm your age » : limite d'âge du titre, pas une vérification « robot »
+        // (sinon toute la file s'arrêtait et ce titre était réessayé sans fin)
+        if (isAgeRestricted(t)) return false
         return raw.contains("Sign in to confirm", true) || raw.contains("not a bot", true)
+    }
+
+    private fun isAgeRestricted(t: Throwable): Boolean {
+        val raw = t.message.orEmpty()
+        return raw.contains("confirm your age", true) || raw.contains("age-restricted", true) ||
+            raw.contains("age restricted", true) || raw.contains("inappropriate for some users", true)
     }
 
     /** Met en pause toute la file (les titres en cours repartent en attente) ou la reprend. */
@@ -417,7 +427,7 @@ class Downloads(
             work.mkdirs()
 
             val format = item.format
-            val request = YoutubeDLRequest(track.url).apply {
+            fun request(url: String) = YoutubeDLRequest(url).apply {
                 addOption("--no-playlist")
                 addOption("-f", format.ytdlpSelector)
                 addOption("-x")
@@ -465,23 +475,35 @@ class Downloads(
                 var lastPercent = -1
                 var lastConverting = false
                 var lastAt = 0L
-                YoutubeDL.execute(request, track.id) { progress, _, line ->
-                    val converting = CONVERT_MARKERS.any { line.contains(it) }
-                    val percent = if (converting) 100 else progress.toInt().coerceIn(0, 100)
-                    val statusChanged = converting != lastConverting
-                    if (!statusChanged && percent == lastPercent) return@execute
-                    // Au plus 2 mises à jour par seconde et par titre (6 en parallèle restent légers)
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (!statusChanged && percent < 100 && now - lastAt < PROGRESS_INTERVAL_MS) return@execute
-                    lastAt = now
-                    lastConverting = converting
-                    lastPercent = percent
-                    update(track.id, persist = statusChanged) {
-                        it.copy(
-                            status = if (converting) Status.CONVERTING else Status.DOWNLOADING,
-                            progress = percent / 100f,
-                        )
+                // Limite d'âge (souvent le clip officiel « 18+ ») : on prend la version audio du même titre
+                // sur YouTube Music. Elle est enregistrée sous l'identifiant demandé : les playlists la retrouvent.
+                var source = track.url
+                while (true) try {
+                    YoutubeDL.execute(request(source), track.id) { progress, _, line ->
+                        val converting = CONVERT_MARKERS.any { line.contains(it) }
+                        val percent = if (converting) 100 else progress.toInt().coerceIn(0, 100)
+                        val statusChanged = converting != lastConverting
+                        if (!statusChanged && percent == lastPercent) return@execute
+                        // Au plus 2 mises à jour par seconde et par titre (6 en parallèle restent légers)
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (!statusChanged && percent < 100 && now - lastAt < PROGRESS_INTERVAL_MS) return@execute
+                        lastAt = now
+                        lastConverting = converting
+                        lastPercent = percent
+                        update(track.id, persist = statusChanged) {
+                            it.copy(
+                                status = if (converting) Status.CONVERTING else Status.DOWNLOADING,
+                                progress = percent / 100f,
+                            )
+                        }
                     }
+                    break
+                } catch (e: Exception) {
+                    if (e is YoutubeDL.CanceledException || source != track.url || !isAgeRestricted(e)) throw e
+                    val alt = runCatching { PlaylistImport.audioVersion(track) }.getOrNull() ?: throw e
+                    android.util.Log.i(TAG, "Limite d'âge sur ${track.id} : version audio ${alt.id} à la place")
+                    source = alt.url
+                    work.listFiles()?.forEach { it.deleteRecursively() }
                 }
             }
 
@@ -573,6 +595,9 @@ class Downloads(
     private fun simpleError(t: Throwable): String {
         val raw = t.message.orEmpty()
         return when {
+            isAgeRestricted(t) -> context.getString(
+                if (app.melo.MeloApp.instance.account.loggedIn.value) R.string.err_age_account else R.string.err_age,
+            )
             raw.contains("Sign in to confirm", true) || raw.contains("not a bot", true) ->
                 context.getString(R.string.err_bot)
             raw.contains("Unable to resolve host", true) || raw.contains("Network is unreachable", true) ||
@@ -583,7 +608,6 @@ class Downloads(
                 !isOnline() -> context.getString(R.string.err_network)
             raw.contains("Video unavailable", true) || raw.contains("Private video", true) ->
                 context.getString(R.string.err_unavailable)
-            raw.contains("age", true) && raw.contains("confirm", true) -> context.getString(R.string.err_age)
             raw.contains("No space left", true) || raw.contains("ENOSPC", true) -> context.getString(R.string.err_no_space)
             raw.contains("HTTP Error 5", true) -> context.getString(R.string.err_server)
             raw.contains("HTTP Error 403", true) -> context.getString(R.string.err_forbidden)

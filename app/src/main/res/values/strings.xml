@@ -852,7 +852,8 @@
     <string name="err_bot">YouTube demande une vérification. Réessaie plus tard ou mets le moteur à jour.</string>
     <string name="err_network">Pas de connexion Internet.</string>
     <string name="err_unavailable">Ce contenu n\'est pas disponible.</string>
-    <string name="err_age">Contenu soumis à une limite d\'âge.</string>
+    <string name="err_age">Titre soumis à une limite d\'âge : connecte ton compte YouTube (Réglages › Compte) pour le télécharger.</string>
+    <string name="err_age_account">Titre soumis à une limite d\'âge : ton compte YouTube doit avoir l\'âge confirmé par Google pour le télécharger.</string>
     <string name="err_no_space">Plus d\'espace sur le téléphone.</string>
     <string name="err_unknown">Erreur inconnue.</string>
     <string name="err_no_output">Aucun fichier produit.</string>
