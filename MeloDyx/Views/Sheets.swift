@@ -28,7 +28,7 @@ struct AddToPlaylistSheet: View {
                             CoverView(playlistID: p.id, size: 40, symbol: p.isFavorites ? "heart.fill" : "music.note.list")
                             Text(p.name).foregroundStyle(.primary)
                             Spacer()
-                            if songs.count == 1 && p.entries.contains(where: { $0.id == songs[0].id }) { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                            if songs.count == 1 && app.playlistNames(containing: songs[0]).contains(p.name) { Image(systemName: "checkmark").foregroundStyle(.secondary) }
                         }
                     }
                 }

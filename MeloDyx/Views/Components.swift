@@ -73,6 +73,20 @@ struct SongMenu<Label: View>: View {
     }
 }
 
+/// « Dans : 80s, Rock 80s » : les playlists où le titre est déjà (en tête du menu d'un morceau).
+struct InPlaylistsNote: View {
+    @Environment(AppModel.self) private var app
+    let song: Song
+    var body: some View {
+        let names = app.playlistNames(containing: song)
+        if !names.isEmpty {
+            Section("Dans : " + names.joined(separator: ", ")) {}
+        } else {
+            Section("Dans aucune playlist") {}
+        }
+    }
+}
+
 struct SongMenuItems: View {
     @Environment(AppModel.self) private var app
     let song: Song
@@ -81,6 +95,7 @@ struct SongMenuItems: View {
 
     var body: some View {
         let local = app.library.track(song.id)
+        InPlaylistsNote(song: song)
         Button { app.player.playNext([song]) } label: { Label("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button { app.player.addToQueue([song]) } label: { Label("Ajouter à la file", systemImage: "text.append") }
         Button { app.sheet = .addToPlaylist([song]) } label: { Label("Ajouter à une playlist", systemImage: "music.note.list") }

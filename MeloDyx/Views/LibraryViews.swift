@@ -158,6 +158,7 @@ struct SongsGrid: View {
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
+                        InPlaylistsNote(song: t.song)
                         Button { app.player.playNext([t.song]) } label: { Label("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") }
                         Button { app.player.addToQueue([t.song]) } label: { Label("Ajouter à la file", systemImage: "text.append") }
                         Button { app.sheet = .addToPlaylist([t.song]) } label: { Label("Ajouter à une playlist", systemImage: "music.note.list") }

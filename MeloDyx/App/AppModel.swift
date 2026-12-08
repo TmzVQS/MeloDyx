@@ -145,6 +145,7 @@ final class AppModel {
             let unreadable = Set(library.tracks.filter { !Playable.canPlay($0.ext) }.map(\.id))
             if !unreadable.isEmpty { library.delete(unreadable) }
             removeUnusedDuplicates()
+            dropDeletedFromPlaylists()
             runAutoBackupIfDue()
             await sync.start()
             await refreshSyncedPlaylists()
@@ -251,6 +252,26 @@ final class AppModel {
     }
 
     /// Supprime des morceaux de l'appareil, et des autres appareils à la prochaine synchronisation.
+    /// Playlists (pas intelligentes) qui contiennent ce titre, sous cet identifiant ou celui du même fichier.
+    func playlistNames(containing song: Song) -> [String] {
+        let local = library.track(for: song)
+        let ids = Set([song.id, local?.id].compactMap { $0 })
+        return playlists.all.filter { !$0.isSmart && !$0.isFavorites && $0.deletedAt == 0 && $0.entries.contains { ids.contains($0.id) } }.map(\.name)
+    }
+
+    /// Titres supprimés (ici ou sur un autre appareil) qui traînent encore dans des playlists : retirés, sinon ils
+    /// restent « à télécharger » pour toujours, puis sont retéléchargés en double au bout de 8 jours (souvent un doublon
+    /// effacé alors que l'autre version est dans la même playlist). Le retrait est synchronisé.
+    func dropDeletedFromPlaylists() {
+        let dead = Set(deletedTracks.map(\.id))
+        guard !dead.isEmpty else { return }
+        let have = library.ids
+        for p in playlists.all where !p.isSmart && p.deletedAt == 0 {
+            let ids = Set(p.entries.map(\.id).filter { dead.contains($0) && !have.contains($0) })
+            if !ids.isEmpty { playlists.remove(p.id, ids: ids) }
+        }
+    }
+
     func deleteTracks(_ ids: Set<String>) {
         let gone = library.tracks.filter { ids.contains($0.id) && !$0.id.hasPrefix(Song.localPrefix) }.map { t in
             let d = library.display(t)
@@ -259,6 +280,7 @@ final class AppModel {
         deletedTracks = DeletedTrack.merge(deletedTracks, gone)
         saveDeleted()
         library.delete(ids)
+        dropDeletedFromPlaylists()
         say(ids.count == 1 ? "Morceau supprimé" : "\(ids.count) morceaux supprimés")
     }
 
@@ -468,6 +490,7 @@ final class AppModel {
         saveDeleted()
         let gone = Set(library.tracks.filter { t in deletedTracks.contains { $0.covers(id: t.id, title: t.title, artist: t.artist, dur: t.durationSec, added: t.addedAt) } }.map(\.id))
         if !gone.isEmpty { library.delete(gone) }
+        dropDeletedFromPlaylists()
     }
 
     /// Sauvegarde du jour dans « Sauvegardes » (visible dans l'app Fichiers), les 7 dernières gardées,

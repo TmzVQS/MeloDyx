@@ -88,6 +88,8 @@ final class DownloadManager {
     }
 
     private func start(_ job: DownloadJob) {
+        // Déjà là (reçu d'un autre appareil depuis la mise en file) : rien à télécharger
+        if app.library.track(for: job.song) != nil { jobs.removeAll { $0.id == job.id }; return }
         running.insert(job.id)
         set(job.id, .downloading(0))
         // iOS n'accorde qu'environ 30 s une fois l'appli quittée : tant que la file tourne, l'écran ne se verrouille
@@ -103,8 +105,14 @@ final class DownloadManager {
                 let track = try await download(job.song) { [weak self] p in
                     Task { @MainActor in self?.set(job.id, .downloading(p)) }
                 }
-                app.library.add(track)
-                app.relinkLocalCopies(of: track)
+                // Arrivé entre-temps par le Wi-Fi (ou une autre file) : pas de deuxième copie
+                if app.library.contains(track.id) || app.library.track(for: job.song) != nil
+                    || SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) }).has(title: track.title, artist: track.artist, dur: track.durationSec) {
+                    try? FileManager.default.removeItem(at: app.library.musicFolder.appendingPathComponent(track.fileName))
+                } else {
+                    app.library.add(track)
+                    app.relinkLocalCopies(of: track)
+                }
                 jobs.removeAll { $0.id == job.id }
             } catch {
                 // YouTube refuse ce titre à l'iPhone : un autre appareil (ordinateur, Android) le télécharge pour lui
