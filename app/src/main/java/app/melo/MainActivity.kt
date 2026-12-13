@@ -144,6 +144,8 @@ class MainActivity : ComponentActivity() {
         val playerOpen by openPlayer.collectAsStateWithLifecycle()
         val jump by jumpToSearch.collectAsStateWithLifecycle()
         val now by vm.player.now.collectAsStateWithLifecycle()
+        // Un morceau touché ou la vue d'un morceau ouverte : on quitte le champ de recherche (le clavier ne revient pas)
+        androidx.compose.runtime.LaunchedEffect(playerOpen, now) { if (playerOpen || now != null) app.melo.ui.components.SearchFocus.request() }
         val playError by vm.player.error.collectAsStateWithLifecycle()
         // Seulement le nombre ici : la liste complète (avec la progression) n'est lue que par le lecteur ouvert
         val activeDownloads by vm.downloads.activeCount.collectAsStateWithLifecycle()

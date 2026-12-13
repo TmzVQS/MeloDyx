@@ -143,11 +143,14 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
                             else RemoteArtwork(p.items.firstOrNull()?.entry?.thumbnailUrl, 44.dp)
                         }
                         Spacer(Modifier.width(12.dp))
+                        // Déjà dans cette playlist (tous les titres choisis) : on le montre d'une coche
+                        val already = remember(p, entries) { val ids = p.playlist.entries.mapTo(HashSet()) { it.id }; entries.all { it.id in ids } }
                         Column(Modifier.weight(1f)) {
                             Text(p.playlist.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(context.resources.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size),
-                                color = c.textSecondary, fontSize = 13.sp)
+                            Text(if (already) stringResource(R.string.already_there) else context.resources.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size),
+                                color = if (already) c.accent else c.textSecondary, fontSize = 13.sp)
                         }
+                        if (already) Icon(Icons.Rounded.CheckCircle, null, tint = c.accent, modifier = Modifier.size(22.dp))
                     }
                 }
             }

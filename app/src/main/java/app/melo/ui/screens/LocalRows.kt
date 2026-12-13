@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -147,6 +148,7 @@ fun LocalTrackRow(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.iconMuted) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    InPlaylistsHeader(vm.playlistsContaining(vm.idsOf(t)))
                     extraAction?.let { (label, action) ->
                         MenuItem(label, Icons.Rounded.RemoveCircleOutline) { menu = false; action() }
                     }
@@ -204,4 +206,17 @@ fun SelectionBar(
         }
         HorizontalDivider(thickness = 0.5.dp, color = c.separator)
     }
+}
+
+
+/** En tête du menu d'un morceau : les playlists qui le contiennent déjà. */
+@Composable
+fun InPlaylistsHeader(names: List<String>) {
+    val c = Melo.colors
+    Text(
+        if (names.isEmpty()) stringResource(R.string.in_no_playlist) else stringResource(R.string.in_playlists, names.joinToString(", ")),
+        color = c.textSecondary, fontSize = 13.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 260.dp),
+    )
+    HorizontalDivider()
 }

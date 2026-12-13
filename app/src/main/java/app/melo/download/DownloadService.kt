@@ -31,6 +31,26 @@ class DownloadService : Service() {
     private val workers = mutableListOf<Job>()
     private var notifier: Job? = null
     private var lastStartId = 0
+    /** Écran éteint, Android endort le processeur et économise le Wi-Fi même pour un service au premier plan :
+     *  sans ces verrous, téléchargement et conversion (M4A, MP3) n'avancent presque plus tant que l'appli est fermée. */
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+
+    private fun holdAwake() {
+        if (wakeLock?.isHeld != true) wakeLock = (getSystemService(POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeloDyx:telechargement").apply { setReferenceCounted(false); acquire(6 * 60 * 60_000L) }
+        if (wifiLock?.isHeld != true) wifiLock = runCatching {
+            @Suppress("DEPRECATION")
+            (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
+                .createWifiLock(if (Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY else android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MeloDyx:telechargement")
+                .apply { setReferenceCounted(false); acquire() }
+        }.getOrNull()
+    }
+
+    private fun releaseAwake() {
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }; wakeLock = null
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }; wifiLock = null
+    }
 
     private val downloads get() = (application as MeloApp).downloads
     private val prefs get() = (application as MeloApp).prefs
@@ -43,6 +63,7 @@ class DownloadService : Service() {
             this, NOTIF_ID, buildNotification(getString(R.string.dl_notif_preparing), null),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
+        holdAwake()
         if (notifier?.isActive != true) notifier = scope.launch {
             launch(Dispatchers.Default) { showProgress() }
             // Réglage augmenté en cours de route : on ajoute aussitôt des téléchargements
@@ -86,6 +107,7 @@ class DownloadService : Service() {
             fillWorkers()
         } else {
             notifier?.cancel()
+            releaseAwake()
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         }
     }
@@ -138,6 +160,7 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        releaseAwake()
         scope.cancel()
         super.onDestroy()
     }

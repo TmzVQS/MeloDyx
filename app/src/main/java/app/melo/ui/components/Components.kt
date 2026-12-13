@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -291,6 +292,15 @@ fun DownloadButton(state: RowState, progress: Float, onDownload: () -> Unit, onC
 
 // ---------------------------------------------------------------- Contrôles
 
+/**
+ * Sortie des champs de recherche demandée d'ailleurs : à l'ouverture de la vue d'un morceau, quand on
+ * touche un résultat… Sinon le champ garde la main et Android rouvre le clavier au retour dans l'appli.
+ */
+object SearchFocus {
+    val leave = kotlinx.coroutines.flow.MutableStateFlow(0)
+    fun request() { leave.value++ }
+}
+
 @Composable
 fun SearchField(
     value: String,
@@ -306,6 +316,19 @@ fun SearchField(
     // à la fenêtre et Compose la passerait sinon au premier champ venu, ce qui rouvrirait le clavier tout seul
     var allowFocus by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun leave() { keyboard?.hide(); focusManager.clearFocus(force = true); allowFocus = false }
+    // Appli mise de côté : on sort du champ, pour que le clavier ne revienne pas tout seul au retour
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP && focused) leave() }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    // Ailleurs dans l'appli (vue d'un morceau ouverte, toucher sur un résultat…) : demande de sortie du champ
+    val leaveRequests by SearchFocus.leave.collectAsState()
+    LaunchedEffect(leaveRequests) { if (leaveRequests > 0 && focused) leave() }
     LaunchedEffect(allowFocus, focused) {
         // Toucher sans entrer dans le champ (défilement) : on referme la porte peu après
         if (allowFocus && !focused) { kotlinx.coroutines.delay(1_500); if (!focused) allowFocus = false }
@@ -332,7 +355,8 @@ fun SearchField(
                 textStyle = TextStyle(color = c.text, fontSize = 17.sp),
                 cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                // « Entrée » : on lance la recherche et on sort du champ (le clavier ne revient plus)
+                keyboardActions = KeyboardActions(onSearch = { onSubmit(); leave() }, onDone = { onSubmit(); leave() }),
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder }
                     .focusProperties { canFocus = allowFocus }
                     .onFocusChanged { f ->

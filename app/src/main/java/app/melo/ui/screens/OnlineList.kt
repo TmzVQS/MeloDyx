@@ -77,6 +77,7 @@ private fun OnlineTrackRow(
             trailing = { DownloadButton(rowStateOf(item, onPhone), item?.progress ?: 0f, onDownload, onCancel) },
         )
         if (vm != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, offset = DpOffset(72.dp, 0.dp)) {
+            InPlaylistsHeader(vm.playlistsContaining(setOf(t.id)))
             DropdownMenuItem(text = { Text(stringResource(R.string.play_next)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
                 onClick = { menu = false; vm.playNextOnline(t) })

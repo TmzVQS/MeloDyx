@@ -831,6 +831,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleFavorite(entry: PlaylistEntry) { playlistsStore.toggleFavorite(entry) }
 
+    /** Identifiants possibles d'un morceau du téléphone dans les playlists (YouTube ou « local:… »). */
+    fun idsOf(t: LocalTrack): Set<String> = setOf(entryOf(t).id, "${PlaylistEntry.LOCAL_PREFIX}${t.id}")
+
+    /** Playlists (classiques, hors favoris et corbeille) qui contiennent déjà ce morceau. */
+    fun playlistsContaining(ids: Set<String>): List<String> = app.playlists.all.value
+        .filter { !it.isFavorites && !it.isSmart && it.deletedAt == 0L && it.entries.any { e -> e.id in ids } }
+        .map { it.name }
+
     /** Favori du morceau en cours de lecture (local ou en ligne). */
     fun entryOfNowPlaying(now: NowPlaying): PlaylistEntry? {
         now.onlineTrack?.let { return entryOf(it) }

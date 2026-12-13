@@ -398,6 +398,9 @@
     <string name="cd_favorite">Favori</string>
     <string name="new_playlist">Nouvelle playlist</string>
     <string name="add_to_playlist">Ajouter à une playlist…</string>
+    <string name="in_playlists">Dans : %1$s</string>
+    <string name="in_no_playlist">Dans aucune playlist</string>
+    <string name="already_there">Déjà dedans</string>
     <string name="add_to_playlist_short">Ajouter à…</string>
     <string name="already_in_playlist">Déjà dans « %1$s »</string>
     <plurals name="added_to_playlist">
