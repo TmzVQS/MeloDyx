@@ -80,10 +80,26 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         app.getSystemService(android.os.PowerManager::class.java)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeloDyx:echange").apply { setReferenceCounted(true) }
     }
+    /** Wi-Fi gardé à pleine vitesse seulement pendant un échange (sinon il reste en économie d'énergie). */
+    private val wifi by lazy {
+        @Suppress("DEPRECATION")
+        app.getSystemService(android.net.wifi.WifiManager::class.java)
+            ?.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MeloDyx:echange")?.apply { setReferenceCounted(true) }
+    }
     private inline fun <T> awake(block: () -> T): T {
         wake.acquire(15 * 60_000L)
-        try { return block() } finally { runCatching { if (wake.isHeld) wake.release() } }
+        runCatching { wifi?.acquire() }
+        try { return block() } finally {
+            runCatching { if (wifi?.isHeld == true) wifi?.release() }
+            runCatching { if (wake.isHeld) wake.release() }
+        }
     }
+
+    /** Empreinte de ce que ce téléphone a à échanger (listes, historique, morceaux) au dernier échange réussi, par appareil. */
+    private val empreintes = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private fun empreinte(): Int = runCatching {
+        31 * Backup.snapshot().toString().hashCode() + app.library.tracks.value.joinToString("|") { it.uri.toString() }.hashCode()
+    }.getOrDefault(0)
 
     private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.MINUTES)
         .writeTimeout(10, TimeUnit.MINUTES).build()
@@ -99,10 +115,14 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) { runCatching { startServer() }.onFailure { note("Serveur : ${it.message}") } }
         scope.launch(Dispatchers.IO) { runCatching { startNsd() } }
         scope.launch {
+            delay(20_000)
+            val ecran = app.getSystemService(android.os.PowerManager::class.java)
+            var dernier = 0L
             while (true) {
-                delay(20_000)
-                syncAll()
-                delay(280_000)
+                // Toutes les 5 minutes écran allumé, toutes les 30 minutes écran éteint
+                val pause = if (ecran.isInteractive) 5 * 60_000L else 30 * 60_000L
+                if (System.currentTimeMillis() - dernier >= pause) { syncAll(); dernier = System.currentTimeMillis() }
+                delay(60_000)
             }
         }
     }
@@ -146,7 +166,18 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             override fun onServiceUnregistered(i: NsdServiceInfo) {}
             override fun onUnregistrationFailed(i: NsdServiceInfo, e: Int) {}
         })
-        m.discoverServices(SyncProtocol.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, object : NsdManager.DiscoveryListener {
+        chercher()
+    }
+
+    /**
+     * Recherche des appareils sur le Wi-Fi : arrêtée dès que tous les appareils jumelés sont trouvés (elle consomme),
+     * relancée quand l'un d'eux devient injoignable (adresse changée) ou qu'un nouvel appareil est jumelé.
+     */
+    private var recherche: NsdManager.DiscoveryListener? = null
+    @Synchronized private fun chercher() {
+        val m = nsd ?: return
+        if (recherche != null) return
+        val l = object : NsdManager.DiscoveryListener {
             override fun onServiceFound(i: NsdServiceInfo) {
                 @Suppress("DEPRECATION")
                 runCatching { m.resolveService(i, object : NsdManager.ResolveListener {
@@ -156,17 +187,25 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                         val ip = (if (Build.VERSION.SDK_INT >= 34) s.hostAddresses.firstOrNull { it is java.net.Inet4Address }
                             ?: s.hostAddresses.firstOrNull() else s.host)?.hostAddress?.substringBefore('%') ?: return
                         discovered[id] = ip to s.port
-                        val cur = _peers.value.firstOrNull { it.id == id } ?: return
-                        if (cur.ip != ip || cur.port != s.port) { savePeer(cur.copy(ip = ip, port = s.port)); dataChanged() }
+                        val cur = _peers.value.firstOrNull { it.id == id }
+                        if (cur != null && (cur.ip != ip || cur.port != s.port)) { savePeer(cur.copy(ip = ip, port = s.port)); dataChanged() }
+                        if (_peers.value.isNotEmpty() && _peers.value.all { discovered.containsKey(it.id) }) arreterRecherche()
                     }
                 }) }
             }
             override fun onServiceLost(i: NsdServiceInfo) {}
             override fun onDiscoveryStarted(t: String) {}
             override fun onDiscoveryStopped(t: String) {}
-            override fun onStartDiscoveryFailed(t: String, e: Int) {}
+            override fun onStartDiscoveryFailed(t: String, e: Int) { synchronized(this@SyncManager) { recherche = null } }
             override fun onStopDiscoveryFailed(t: String, e: Int) {}
-        })
+        }
+        recherche = l
+        runCatching { m.discoverServices(SyncProtocol.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, l) }.onFailure { recherche = null }
+    }
+    @Synchronized private fun arreterRecherche() {
+        val l = recherche ?: return
+        recherche = null
+        runCatching { nsd?.stopServiceDiscovery(l) }
     }
 
     // ---------------------------------------------------------------- Jumelage
@@ -214,15 +253,26 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             else p.copy(ip = p.ip ?: seen?.first, port = p.port ?: seen?.second)
         _peers.value = _peers.value.filter { it.id != p.id } + merged
         persistPeers()
-        if (old == null) keepAlive()
+        if (old == null) { keepAlive(); if (!discovered.containsKey(p.id)) chercher() }
     }
 
     // ---------------------------------------------------------------- Synchronisation (client)
 
-    suspend fun syncAll() {
+    /**
+     * Synchronisation avec chaque appareil. Rien n'est échangé avec un appareil quand rien n'a changé ici depuis le
+     * dernier échange réussi (ses propres changements, il les envoie lui-même), sauf une fois par heure par sécurité.
+     */
+    suspend fun syncAll(force: Boolean = false) {
         if (!enabled.value) return
         if (!running.tryLock()) return
-        try { _peers.value.forEach { syncWith(it) } } finally { running.unlock() }
+        try {
+            val e = kotlinx.coroutines.withContext(Dispatchers.Default) { empreinte() }
+            val maintenant = System.currentTimeMillis()
+            _peers.value.forEach { p ->
+                val inchange = empreintes[p.id] == e && maintenant - p.lastSync < 60 * 60_000L
+                if (force || !inchange) syncWith(p)
+            }
+        } finally { running.unlock() }
     }
 
     suspend fun syncWith(p: Peer) = kotlinx.coroutines.withContext(Dispatchers.IO) { awake { syncWithAwake(p) } }
@@ -269,6 +319,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                 }.onFailure { failed++ }
             }
             savePeer(p.copy(lastSync = System.currentTimeMillis()))
+            empreintes[p.id] = empreinte()
             val text = listOfNotNull("listes à jour", "$received reçu(s)".takeIf { received > 0 }, "$sent envoyé(s)".takeIf { sent > 0 },
                 "$failed en échec".takeIf { failed > 0 }).joinToString(" · ")
             note("${p.name} : $text")
@@ -278,6 +329,8 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             val unreachable = t !is IllegalStateException
+            // Injoignable : son adresse a peut-être changé, on le recherche de nouveau sur le Wi-Fi
+            if (unreachable) { discovered.remove(p.id); chercher() }
             setState(p.id, State.Failed(when {
                 // Un iPhone met MéloDyx en pause en arrière-plan : c'est lui qui se synchronise en s'ouvrant
                 unreachable && p.platform.startsWith("iOS", ignoreCase = true) || unreachable && p.platform.startsWith("iPad", ignoreCase = true) ->
@@ -484,6 +537,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                     // Synchronisation reçue de l'autre appareil : elle compte comme réussie
                     _peers.value.firstOrNull { it.id == headers["x-melo-device"] }?.let { p ->
                         savePeer(p.copy(lastSync = System.currentTimeMillis()))
+            empreintes[p.id] = empreinte()
                         setState(p.id, State.Ok(System.currentTimeMillis(), "synchronisé par ${p.name}"))
                     }
                     sealed(merged.toString())
