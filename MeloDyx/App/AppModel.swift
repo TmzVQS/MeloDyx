@@ -121,6 +121,12 @@ final class AppModel {
                 showPlayer = true
                 return
             }
+            // Mesure : lecture, lecteur fermé (-meloEcran lecteur pour l'ouvrir)
+            if verb == "lecture" {
+                await scanLibrary()
+                play(library.displayTracks)
+                return
+            }
             // Mesure : lecture 5 s puis pause, et on reste en pause (consommation en pause)
             if verb == "veille" {
                 await scanLibrary()
