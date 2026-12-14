@@ -189,36 +189,34 @@ struct ShelfView: View {
 
 struct MiniPlayer: View {
     @Environment(AppModel.self) private var app
+    /// Posé sur la barre d'onglets (iOS 26.1+) : le fond « verre » est celui du système.
+    var docked = false
 
     var body: some View {
         let p = app.player!
         if let cur = p.current {
+            let local = app.localTrack(for: cur.song)
             HStack(spacing: 12) {
-                CoverView(song: cur.song, size: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(app.localTrack(for: cur.song)?.title ?? cur.song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(p.isLoading ? "Chargement…" : (p.error ?? (app.localTrack(for: cur.song)?.artist ?? cur.song.artist)))
+                CoverView(song: cur.song, size: docked ? 32 : 44, corner: docked ? 6 : 8)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(local?.title ?? cur.song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(p.isLoading ? "Chargement…" : (p.error ?? (local?.artist ?? cur.song.artist)))
                         .font(.caption).foregroundStyle(p.error == nil ? Color.secondary : .orange).lineLimit(1)
                 }
-                Spacer()
-                Button { p.previous() } label: { Image(systemName: "backward.fill") }.font(.title3)
+                Spacer(minLength: 4)
                 Button { p.toggle() } label: {
-                    Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").frame(width: 30)
+                    Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").frame(width: 32, height: 32)
+                        .contentTransition(.symbolEffect(.replace))
                 }
-                .font(.title2)
-                Button { p.next() } label: { Image(systemName: "forward.fill") }.font(.title3)
+                .font(.title3)
+                Button { p.next() } label: { Image(systemName: "forward.fill").frame(width: 32, height: 32) }.font(.title3)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(alignment: .bottom) {
-                GeometryReader { g in
-                    Capsule().fill(Color.accentColor)
-                        .frame(width: p.duration > 0 ? g.size.width * min(1, p.position / p.duration) : 0, height: 2)
-                }
-                .frame(height: 2).padding(.horizontal, 10)
+            .padding(.horizontal, docked ? 12 : 14).padding(.vertical, docked ? 0 : 8)
+            .background {
+                if !docked { RoundedRectangle(cornerRadius: 14).fill(.regularMaterial) }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, docked ? 0 : 8)
             .contentShape(Rectangle())
             .onTapGesture { app.showPlayer = true }
             .gesture(DragGesture(minimumDistance: 20).onEnded { v in

@@ -64,6 +64,12 @@ final class SyncCoordinator {
         await syncAllSoon(reason: "ouverture")
     }
 
+    /// Arrière-plan (musique en cours) : plus de recherche Bonjour en continu, qui réveille le Wi-Fi pour rien ;
+    /// le serveur reste joignable par les appareils qui connaissent déjà l'adresse. Relancé par [start].
+    func enterBackground() {
+        discovery.stop()
+    }
+
     func stop() {
         service.stopServer()
         serverRunning = false

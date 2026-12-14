@@ -24,6 +24,35 @@ final class Covers {
         memory.countLimit = 400
     }
 
+    // MARK: - Couleurs (fond du lecteur)
+
+    private var palettes: [String: [Color]] = [:]
+
+    /// Deux couleurs tirées de la pochette (haut et bas), assombries pour que le texte blanc reste lisible.
+    /// Calculées une fois par morceau, sur une image réduite à 8 × 8 points.
+    func palette(for song: Song, local: LocalTrack?) async -> [Color]? {
+        if let p = palettes[song.id] { return p }
+        guard let img = await image(for: song, local: local), let cg = img.cgImage else { return nil }
+        let n = 8
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        guard let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+        func average(rows: Range<Int>) -> Color {
+            var r = 0.0, g = 0.0, b = 0.0, c = 0.0
+            for y in rows { for x in 0..<n { let i = (y * n + x) * 4; r += Double(px[i]); g += Double(px[i + 1]); b += Double(px[i + 2]); c += 1 } }
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+            UIColor(red: r / c / 255, green: g / c / 255, blue: b / c / 255, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+            return Color(hue: Double(h), saturation: Double(min(1, s * 1.15)), brightness: Double(min(0.55, max(0.18, v * 0.75))))
+        }
+        // Rangées du haut de l'image (CGContext : y vers le haut)
+        let p = [average(rows: n / 2..<n), average(rows: 0..<n / 2)]
+        palettes[song.id] = p
+        if palettes.count > 50 { palettes.removeAll() }
+        return p
+    }
+
     static func key(_ s: String) -> String { Insecure.SHA1.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
 
     // MARK: - Images en ligne

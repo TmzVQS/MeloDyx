@@ -23,7 +23,7 @@ struct MeloDyxApp: App {
         }
         .onChange(of: phase) { _, p in
             if p == .active { app.onActive() }
-            if p == .background { Background.schedule(); BGNight.schedule() }
+            if p == .background { Background.schedule(); BGNight.schedule(); app.sync.enterBackground() }
         }
         .backgroundTask(.appRefresh(Background.refreshID)) {
             await MainActor.run { app.runAutoBackupIfDue() }

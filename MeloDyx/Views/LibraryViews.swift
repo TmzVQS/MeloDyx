@@ -1,31 +1,46 @@
 import MeloKit
 import SwiftUI
 
-/// Bibliothèque : Morceaux, Albums, Artistes, Playlists ; tris, filtre, sélection multiple.
+/// Bibliothèque, comme dans Musique d'Apple : les rubriques (Playlists, Artistes, Albums, Morceaux,
+/// Téléchargés), puis les derniers albums ajoutés.
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
-    @State private var tab: LibraryTab?
-    @State private var filter = ""
     @State private var debugPlaylist: String?
 
+    private static let rows: [(LibraryTab, String)] = [(.PLAYLISTS, "music.note.list"), (.ARTISTS, "music.mic"),
+                                                       (.ALBUMS, "square.stack"), (.SONGS, "music.note")]
+
     var body: some View {
-        @Bindable var settings = app.settings
-        let current = tab ?? app.settings.libraryStartTab
-        VStack(spacing: 0) {
-            Picker("", selection: Binding(get: { current }, set: { tab = $0 })) {
-                ForEach(LibraryTab.allCases, id: \.self) { Text($0.label).tag($0) }
+        let recent = Array(app.localAlbums.sorted { ($0.tracks.map(\.addedAt).max() ?? 0) > ($1.tracks.map(\.addedAt).max() ?? 0) }.prefix(12))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Self.rows, id: \.0) { tab, icon in
+                    NavigationLink { LibraryCategoryView(tab: tab) } label: { LibraryRow(icon: icon, title: tab.label) }
+                        .buttonStyle(.plain)
+                }
+                NavigationLink { DownloadsView() } label: { LibraryRow(icon: "arrow.down.circle", title: "Téléchargements") }
+                    .buttonStyle(.plain)
+                if !recent.isEmpty {
+                    Text("Ajouts récents").font(.title2.bold()).padding(.horizontal).padding(.top, 26).padding(.bottom, 12)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
+                        ForEach(recent) { a in
+                            NavigationLink { LocalAlbumView(album: a) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    CoverView(local: a.tracks[0], size: 170, corner: 8)
+                                        .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                                    Text(a.name).font(.subheadline).lineLimit(1)
+                                    Text(a.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
             }
-            .pickerStyle(.segmented).padding(.horizontal).padding(.bottom, 6)
-            let grid = app.settings.gridTabs.contains(current.rawValue)
-            switch current {
-            case .SONGS: if grid { SongsGrid(filter: filter) } else { SongsList(filter: filter) }
-            case .ALBUMS: if grid { AlbumsGrid(filter: filter) } else { AlbumsList(filter: filter) }
-            case .ARTISTS: if grid { ArtistsGrid(filter: filter) } else { ArtistsList(filter: filter) }
-            case .PLAYLISTS: if grid { PlaylistsGrid(filter: filter) } else { PlaylistsList(filter: filter) }
-            }
+            .padding(.bottom, 20)
         }
         .navigationTitle("Bibliothèque")
-        .searchable(text: $filter, prompt: "Filtrer")
         #if DEBUG
         .navigationDestination(item: $debugPlaylist) { PlaylistDetailView(playlistID: $0) }
         .task {
@@ -36,6 +51,48 @@ struct LibraryView: View {
             }
         }
         #endif
+    }
+}
+
+/// Une ligne de la Bibliothèque : icône rouge, titre, chevron, séparateur décalé.
+struct LibraryRow: View {
+    let icon: String
+    let title: String
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.title3).foregroundStyle(Color.accentColor).frame(width: 30)
+                Text(title).font(.title3).foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal).padding(.vertical, 12)
+            Divider().padding(.leading, 60)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Une rubrique de la Bibliothèque : filtre, tri, carrés ou liste.
+struct LibraryCategoryView: View {
+    @Environment(AppModel.self) private var app
+    let tab: LibraryTab
+    @State private var filter = ""
+
+    var body: some View {
+        @Bindable var settings = app.settings
+        let current = tab
+        VStack(spacing: 0) {
+            let grid = app.settings.gridTabs.contains(current.rawValue)
+            switch current {
+            case .SONGS: if grid { SongsGrid(filter: filter) } else { SongsList(filter: filter) }
+            case .ALBUMS: if grid { AlbumsGrid(filter: filter) } else { AlbumsList(filter: filter) }
+            case .ARTISTS: if grid { ArtistsGrid(filter: filter) } else { ArtistsList(filter: filter) }
+            case .PLAYLISTS: if grid { PlaylistsGrid(filter: filter) } else { PlaylistsList(filter: filter) }
+            }
+        }
+        .navigationTitle(tab.label)
+        .searchable(text: $filter, prompt: "Filtrer")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

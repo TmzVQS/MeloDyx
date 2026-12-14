@@ -1,110 +1,210 @@
 import AVKit
+import MediaPlayer
 import MeloKit
 import SwiftUI
 
-/// Le lecteur en grand : pochette, progression, commandes, paroles, file, « Dans le même esprit ».
+/// Le lecteur en grand, comme dans Musique d'Apple : fond aux couleurs de la pochette, pochette qui se réduit
+/// en pause, barre de progression fine, volume, puis paroles, minuterie, AirPlay, vitesse et file.
 struct PlayerView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var page: Page = .cover
-    @State private var scrub: Double?
+    @State private var colors: [Color] = [Color(white: 0.28), Color(white: 0.12)]
 
     enum Page { case cover, lyrics, queue }
 
     var body: some View {
         let p = app.player!
-        if let cur = p.current {
-            let local = app.localTrack(for: cur.song)
-            VStack(spacing: 18) {
-                Capsule().fill(.secondary.opacity(0.4)).frame(width: 40, height: 5).padding(.top, 8)
-                Group {
-                    switch page {
-                    case .cover:
-                        CoverView(song: cur.song, size: 320, corner: 18).shadow(radius: 20, y: 8)
-                            .frame(maxHeight: .infinity)
-                    case .lyrics: LyricsView(song: cur.song, local: local)
-                    case .queue: QueueView()
-                    }
-                }
-                .frame(maxHeight: .infinity)
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(local?.title ?? cur.song.title).font(.title3.bold()).lineLimit(1)
-                        Button { openArtist(cur.song, local) } label: {
-                            Text(local?.artist ?? cur.song.artist).foregroundStyle(Color.accentColor).lineLimit(1)
+        Group {
+            if let cur = p.current {
+                let local = app.localTrack(for: cur.song)
+                VStack(spacing: 0) {
+                    Capsule().fill(.white.opacity(0.45)).frame(width: 36, height: 5).padding(.top, 10).padding(.bottom, 6)
+                    if page == .cover {
+                        GeometryReader { g in
+                            let side = min(g.size.width, g.size.height)
+                            CoverView(song: cur.song, size: side, corner: 12)
+                                .scaleEffect(p.isPlaying ? 1 : 0.8)
+                                .shadow(color: .black.opacity(p.isPlaying ? 0.4 : 0.2), radius: p.isPlaying ? 28 : 14, y: p.isPlaying ? 14 : 6)
+                                .animation(.spring(response: 0.45, dampingFraction: 0.68), value: p.isPlaying)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                        .padding(.vertical, 12)
+                        titleRow(cur.song, local, compact: false).padding(.bottom, 14)
+                    } else {
+                        titleRow(cur.song, local, compact: true).padding(.vertical, 10)
+                        Group {
+                            if page == .lyrics { LyricsView(song: cur.song, local: local) } else { QueueView() }
+                        }
+                        .frame(maxHeight: .infinity)
                     }
-                    Spacer()
-                    Button {
-                        let fav = app.playlists.toggleFavorite(PlaylistEntry(cur.song))
-                        app.say(fav ? "Ajouté aux favoris" : "Retiré des favoris")
-                    } label: {
-                        Image(systemName: app.playlists.isFavorite(cur.song.id) ? "heart.fill" : "heart").font(.title2)
-                    }
-                    SongMenu(song: cur.song) { Image(systemName: "ellipsis.circle").font(.title2) }
-                }
 
-                VStack(spacing: 4) {
-                    Slider(value: Binding(get: { scrub ?? p.position }, set: { scrub = $0 }), in: 0...max(1, p.duration)) { editing in
-                        if !editing, let s = scrub { p.seek(to: s); scrub = nil }
-                    }
+                    ScrubBar(position: p.position, duration: p.duration, loading: p.isLoading, error: p.error) { p.seek(to: $0) }
+                        .padding(.bottom, 14)
+
                     HStack {
-                        Text(formatDuration(Int(scrub ?? p.position)).ifEmpty("0:00"))
                         Spacer()
-                        if p.isLoading { ProgressView().controlSize(.mini) }
-                        if let e = p.error { Text(e).foregroundStyle(.orange).lineLimit(1) }
+                        Button { p.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 32)) }
                         Spacer()
-                        Text("-" + formatDuration(max(0, Int(p.duration - (scrub ?? p.position)))).ifEmpty("0:00"))
+                        Button { p.toggle() } label: {
+                            Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 46)).frame(width: 70, height: 60)
+                                .contentTransition(.symbolEffect(.replace))
+                        }
+                        Spacer()
+                        Button { p.next() } label: { Image(systemName: "forward.fill").font(.system(size: 32)) }
+                        Spacer()
                     }
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }
+                    .foregroundStyle(.white)
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 18)
 
-                HStack {
-                    Button { p.shuffle.toggle() } label: { Image(systemName: "shuffle").foregroundStyle(p.shuffle ? Color.accentColor : .secondary) }
-                    Spacer()
-                    Button { p.previous() } label: { Image(systemName: "backward.fill").font(.title) }
-                    Spacer()
-                    Button { p.toggle() } label: { Image(systemName: p.isPlaying ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 66)) }
-                    Spacer()
-                    Button { p.next() } label: { Image(systemName: "forward.fill").font(.title) }
-                    Spacer()
-                    Button {
-                        p.repeatMode = p.repeatMode == .off ? .all : p.repeatMode == .all ? .one : .off
-                    } label: {
-                        Image(systemName: p.repeatMode == .one ? "repeat.1" : "repeat").foregroundStyle(p.repeatMode == .off ? .secondary : Color.accentColor)
+                    HStack(spacing: 10) {
+                        Image(systemName: "speaker.fill")
+                        VolumeSlider().frame(height: 30)
+                        Image(systemName: "speaker.wave.3.fill")
                     }
+                    .font(.caption).foregroundStyle(.white.opacity(0.55))
+                    .padding(.bottom, 18)
+
+                    HStack {
+                        toggleButton(.lyrics, "quote.bubble")
+                        Spacer()
+                        SleepMenu()
+                        Spacer()
+                        RoutePicker().frame(width: 30, height: 30)
+                        Spacer()
+                        SpeedMenu()
+                        Spacer()
+                        toggleButton(.queue, "list.bullet")
+                    }
+                    .font(.title3)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+                }
+                .padding(.horizontal, 28)
+            } else {
+                Placeholder(icon: "music.note", title: "Rien en lecture")
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .tint(.white)
+        .presentationDragIndicator(.hidden)
+        .presentationBackground {
+            LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+                .overlay(Color.black.opacity(0.12))
+                .animation(.easeInOut(duration: 0.6), value: colors)
+        }
+        .task(id: p.current?.song.id) {
+            guard let cur = p.current else { return }
+            if let c = await app.covers.palette(for: cur.song, local: app.localTrack(for: cur.song)) { colors = c }
+        }
+    }
+
+    /// Titre et artiste, favori et menu (dans des pastilles) ; en petit au-dessus des paroles et de la file.
+    @ViewBuilder private func titleRow(_ song: Song, _ local: LocalTrack?, compact: Bool) -> some View {
+        HStack(spacing: 12) {
+            if compact {
+                Button { withAnimation(.spring(response: 0.4)) { page = .cover } } label: { CoverView(song: song, size: 56, corner: 6) }
+                    .buttonStyle(.plain)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(local?.title ?? song.title).font(compact ? .headline : .title3.bold()).foregroundStyle(.white).lineLimit(1)
+                Button { openArtist(song, local) } label: {
+                    Text(local?.artist ?? song.artist).font(compact ? .subheadline : .title3).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                 }
                 .buttonStyle(.plain)
-
-                HStack(spacing: 28) {
-                    toggleButton(.lyrics, "quote.bubble")
-                    SleepMenu()
-                    SpeedMenu()
-                    RoutePicker().frame(width: 30, height: 30)
-                    toggleButton(.queue, "list.bullet")
-                }
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 8)
             }
-            .padding(.horizontal, 24)
-            .presentationDragIndicator(.hidden)
-        } else {
-            Placeholder(icon: "music.note", title: "Rien en lecture")
+            Spacer()
+            Button {
+                let fav = app.playlists.toggleFavorite(PlaylistEntry(song))
+                app.say(fav ? "Ajouté aux favoris" : "Retiré des favoris")
+            } label: {
+                Image(systemName: app.playlists.isFavorite(song.id) ? "heart.fill" : "heart").pill()
+            }
+            .buttonStyle(.plain)
+            SongMenu(song: song) { Image(systemName: "ellipsis").pill() }
         }
     }
 
     private func toggleButton(_ target: Page, _ icon: String) -> some View {
-        Button { withAnimation { page = page == target ? .cover : target } } label: {
-            Image(systemName: icon).foregroundStyle(page == target ? Color.accentColor : .secondary)
+        Button { withAnimation(.spring(response: 0.4)) { page = page == target ? .cover : target } } label: {
+            Image(systemName: icon)
+                .foregroundStyle(page == target ? Color.black : .white.opacity(0.7))
+                .padding(6)
+                .background(page == target ? Color.white.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 8))
         }
+        .buttonStyle(.plain)
     }
 
     private func openArtist(_ song: Song, _ local: LocalTrack?) {
         if let id = song.artistId ?? local?.artistId { app.route = .artist(id) }
         else { app.route = .search(TextTools.mainArtist(local?.artist ?? song.artist)) }
     }
+}
+
+private extension Image {
+    /// Bouton rond translucide du lecteur (favori, menu).
+    func pill() -> some View {
+        font(.body.weight(.semibold)).foregroundStyle(.white)
+            .frame(width: 32, height: 32).background(.white.opacity(0.16), in: Circle())
+    }
+}
+
+/// Progression fine qui s'épaissit quand on la fait glisser ; temps écoulé et restant dessous.
+struct ScrubBar: View {
+    let position: Double
+    let duration: Double
+    var loading = false
+    var error: String?
+    let onSeek: (Double) -> Void
+    @State private var drag: Double?
+
+    var body: some View {
+        let shown = drag ?? position
+        let frac = duration > 0 ? min(1, max(0, shown / duration)) : 0
+        VStack(spacing: 6) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.22))
+                    Capsule().fill(.white.opacity(drag == nil ? 0.7 : 1)).frame(width: g.size.width * frac)
+                }
+                .frame(height: drag == nil ? 7 : 12)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in drag = min(1, max(0, v.location.x / max(1, g.size.width))) * duration }
+                    .onEnded { _ in if let d = drag { onSeek(d) }; drag = nil })
+            }
+            .frame(height: 22)
+            .animation(.easeOut(duration: 0.18), value: drag == nil)
+            HStack {
+                Text(formatDuration(Int(shown)).ifEmpty("0:00"))
+                Spacer()
+                if loading { ProgressView().controlSize(.mini) }
+                if let error { Text(error).foregroundStyle(.orange).lineLimit(1) }
+                Spacer()
+                Text("-" + formatDuration(max(0, Int(duration - shown))).ifEmpty("0:00"))
+            }
+            .font(.caption2.monospacedDigit().weight(.medium))
+            .foregroundStyle(.white.opacity(drag == nil ? 0.5 : 0.85))
+        }
+    }
+}
+
+/// Volume du téléphone (curseur système, sans bouton AirPlay : il est en bas).
+struct VolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let v = MPVolumeView(frame: .zero)
+        v.tintColor = .white
+        for case let slider as UISlider in v.subviews {
+            slider.minimumTrackTintColor = .white.withAlphaComponent(0.75)
+            slider.maximumTrackTintColor = .white.withAlphaComponent(0.22)
+            slider.setThumbImage(UIImage(), for: .normal)
+        }
+        return v
+    }
+    func updateUIView(_ v: MPVolumeView, context: Context) {}
 }
 
 extension String { func ifEmpty(_ s: String) -> String { isEmpty ? s : self } }
@@ -155,6 +255,15 @@ struct QueueView: View {
     @State private var saveName = ""
     @State private var saving = false
 
+    private func queueToggle(_ title: String, _ icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
+                .foregroundStyle(on ? Color.black : .white)
+                .background(on ? Color.white.opacity(0.9) : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         let p = app.player!
         List {
@@ -162,12 +271,21 @@ struct QueueView: View {
                 ForEach(Array(p.upNext)) { item in
                     SongRow(song: item.song, subtitle: item.suggested ? "Suggestion · \(item.song.artist)" : nil) { p.jump(to: item) }
                         .swipeActions { Button("Retirer", role: .destructive) { p.remove(item) } }
+                        .listRowBackground(Color.clear)
                 }
                 .onMove { from, to in
                     let offset = p.index + 1
                     p.moveQueue(from: IndexSet(from.map { $0 + offset }), to: to + offset)
                 }
             } header: {
+                HStack(spacing: 10) {
+                    queueToggle("Aléatoire", "shuffle", on: p.shuffle) { p.shuffle.toggle() }
+                    queueToggle(p.repeatMode == .one ? "Ce titre" : "Répéter", p.repeatMode == .one ? "repeat.1" : "repeat", on: p.repeatMode != .off) {
+                        p.repeatMode = p.repeatMode == .off ? .all : p.repeatMode == .all ? .one : .off
+                    }
+                }
+                .padding(.bottom, 8)
+                .textCase(nil)
                 HStack {
                     Text("À suivre")
                     Spacer()
@@ -179,11 +297,13 @@ struct QueueView: View {
                 Section("Dans le même esprit") {
                     ForEach(p.related.prefix(15)) { s in
                         SongRow(song: s) { p.playNext([s]); p.next() }
+                            .listRowBackground(Color.clear)
                     }
                 }
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .environment(\.editMode, .constant(.active))
         .alert("Enregistrer la file", isPresented: $saving) {
             TextField("Nom de la playlist", text: $saveName)

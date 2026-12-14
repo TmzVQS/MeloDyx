@@ -1,7 +1,7 @@
 import MeloKit
 import SwiftUI
 
-enum MainTab: Hashable { case home, search, library, settings }
+enum MainTab: Hashable { case home, library, search }
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -10,17 +10,15 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var app = app
-        TabView(selection: $tab) {
-            stack(.home) { HomeView() }
-                .tabItem { Label("Accueil", systemImage: "house.fill") }.tag(MainTab.home)
-            stack(.search) { SearchView() }
-                .tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(MainTab.search)
-            stack(.library) { LibraryView() }
-                .tabItem { Label("Bibliothèque", systemImage: "square.stack.fill") }.tag(MainTab.library)
-            stack(.settings) { SettingsView() }
-                .tabItem { Label("Réglages", systemImage: "gearshape.fill") }.tag(MainTab.settings)
-        }
+        tabs
+        .modifier(DockedMiniPlayer(show: app.player.current != nil))
         .overlay(alignment: .top) { banners }
+        .sheet(isPresented: $app.showSettings) {
+            NavigationStack {
+                SettingsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { app.showSettings = false } } }
+            }
+            .environment(app)
+        }
         .sheet(isPresented: $app.showPlayer) { PlayerView().environment(app) }
         .sheet(item: $app.sheet) { s in sheetView(s).environment(app) }
         .onChange(of: app.route) { _, r in
@@ -44,8 +42,9 @@ struct RootView: View {
             switch e {
             case "recherche": tab = .search
             case "biblio": tab = .library
-            case "reglages": tab = .settings
+            case "reglages": app.showSettings = true
             case "lecteur": app.showPlayer = true
+            case "ajouter": if let t = app.library.tracks.first { app.sheet = .addToPlaylist([t.song]) }
             default:
                 if e.hasPrefix("playlist:") { tab = .library }
             }
@@ -56,14 +55,42 @@ struct RootView: View {
         }
     }
 
-    private func stack<V: View>(_ t: MainTab, @ViewBuilder root: () -> V) -> some View {
+    /// Onglets comme dans Musique d'Apple : Accueil, Bibliothèque, et Rechercher à part (à droite, iOS 18+).
+    @ViewBuilder private var tabs: some View {
+        if #available(iOS 18, *) {
+            TabView(selection: $tab) {
+                Tab("Accueil", systemImage: "house.fill", value: MainTab.home) { stack(.home, profile: true) { HomeView() } }
+                Tab("Bibliothèque", systemImage: "square.stack.fill", value: MainTab.library) { stack(.library, profile: true) { LibraryView() } }
+                Tab("Rechercher", systemImage: "magnifyingglass", value: MainTab.search, role: .search) { stack(.search) { SearchView() } }
+            }
+        } else {
+            TabView(selection: $tab) {
+                stack(.home, profile: true) { HomeView() }
+                    .tabItem { Label("Accueil", systemImage: "house.fill") }.tag(MainTab.home)
+                stack(.library, profile: true) { LibraryView() }
+                    .tabItem { Label("Bibliothèque", systemImage: "square.stack.fill") }.tag(MainTab.library)
+                stack(.search) { SearchView() }
+                    .tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(MainTab.search)
+            }
+        }
+    }
+
+    private func stack<V: View>(_ t: MainTab, profile: Bool = false, @ViewBuilder root: () -> V) -> some View {
         NavigationStack(path: Binding(get: { paths[t] ?? [] }, set: { paths[t] = $0 })) {
             root()
                 .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
+                .toolbar {
+                    if profile {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { app.showSettings = true } label: {
+                                Image(systemName: "person.crop.circle").font(.title2).foregroundStyle(Color.accentColor)
+                            }
+                            .accessibilityLabel("Réglages")
+                        }
+                    }
+                }
         }
-        // Le lecteur au-dessus de la barre d'onglets, dans la zone sûre de chaque onglet : les listes (pages
-        // ouvertes ensuite comprises) défilent jusqu'au bout sans que le dernier titre reste caché dessous
-        .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer().padding(.bottom, 4) }
+        .modifier(InsetMiniPlayer())
     }
 
     @ViewBuilder private var banners: some View {
@@ -112,6 +139,33 @@ struct RouteView: View {
         case .playlist(let id): OnlinePlaylistView(playlistId: id)
         case .online(let key, let title): BrowsePageView(key: key, title: title)
         case .search(let q): SearchView(initial: q)
+        }
+    }
+}
+
+/// iOS 26.1 et plus : le mini-lecteur posé sur la barre d'onglets (il se replie quand on fait défiler),
+/// comme dans Musique d'Apple.
+private struct DockedMiniPlayer: ViewModifier {
+    let show: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content
+                .tabViewBottomAccessory(isEnabled: show) { MiniPlayer(docked: true) }
+                .tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            content
+        }
+    }
+}
+
+/// Avant iOS 26.1 : le mini-lecteur au-dessus de la barre d'onglets, dans la zone sûre de chaque onglet, pour que
+/// les listes défilent jusqu'au bout sans que le dernier titre reste caché dessous.
+private struct InsetMiniPlayer: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer().padding(.bottom, 4) }
         }
     }
 }

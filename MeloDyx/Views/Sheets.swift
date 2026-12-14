@@ -11,15 +11,23 @@ struct AddToPlaylistSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let songs: [Song]
+    /// Recherche parmi les playlists (sans tenir compte des accents ni des majuscules)
+    @State private var query = ""
 
     var body: some View {
+        let all = app.playlists.all.filter { !$0.isSmart }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let shown = q.isEmpty ? all : all.filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         NavigationStack {
             List {
                 Button { app.sheet = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.sheet = .newPlaylist(songs) } } label: {
                     Label("Nouvelle playlist", systemImage: "plus")
                 }
                 let already = songs.count == 1 ? Set(app.playlistNames(containing: songs[0])) : []
-                ForEach(app.playlists.all.filter { !$0.isSmart }) { p in
+                if shown.isEmpty && !q.isEmpty {
+                    Text("Aucune playlist ne contient « \(q) ».").foregroundStyle(.secondary)
+                }
+                ForEach(shown) { p in
                     Button {
                         let n = app.playlists.add(p.id, songs.map { PlaylistEntry($0) })
                         app.say(n == 0 ? "Déjà dans « \(p.name) »" : "Ajouté à « \(p.name) »")
@@ -31,11 +39,15 @@ struct AddToPlaylistSheet: View {
                             Spacer()
                             if already.contains(p.name) { Image(systemName: "checkmark").foregroundStyle(.secondary) }
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
             .navigationTitle("Ajouter à…")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Rechercher une playlist")
+            .autocorrectionDisabled()
             .toolbar { Button("Fermer") { dismiss() } }
         }
         .presentationDetents([.medium, .large])

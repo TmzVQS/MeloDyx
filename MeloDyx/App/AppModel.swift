@@ -1,6 +1,7 @@
 import AVFoundation
 import CryptoKit
 import Foundation
+import MediaPlayer
 import MeloKit
 import Observation
 import UIKit
@@ -53,6 +54,8 @@ final class AppModel {
     /// Ouvre une page depuis n'importe où (lien partagé, page d'artiste du lecteur…).
     var route: Route?
     var showPlayer = false
+    /// Réglages, ouverts par la pastille de profil en haut de l'Accueil et de la Bibliothèque.
+    var showSettings = false
     var sheet: AppSheet?
     /// Recherche demandée depuis une autre page.
     var pendingSearch: String?
@@ -116,6 +119,30 @@ final class AppModel {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 print("MELOTEST après saut : position=\(player.position)")
                 showPlayer = true
+                return
+            }
+            // Pause puis reprise : le moteur est arrêté en pause, la lecture doit repartir au même endroit
+            if verb == "pause" {
+                await scanLibrary()
+                play(library.displayTracks)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                player.pause()
+                let paused = player.position
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                print("MELOTEST en pause : position=\(paused) après 3 s=\(player.position) \(player.debugState)")
+                player.play()
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                print("MELOTEST reprise : en cours=\(player.isPlaying) position=\(player.position) \(player.debugState)")
+                // Longue pause (-meloPauseCourte : 5 s) : son libéré, écran verrouillé vidé, puis reprise au même endroit
+                if CommandLine.arguments.contains("-meloPauseCourte") {
+                    player.pause()
+                    let at = player.position
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    print("MELOTEST libéré : infos écran verrouillé=\(MPNowPlayingInfoCenter.default().nowPlayingInfo == nil ? "vides" : "présentes") \(player.debugState)")
+                    player.play()
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    print("MELOTEST après libération : en cours=\(player.isPlaying) position=\(player.position) (pause à \(at)) infos=\(MPNowPlayingInfoCenter.default().nowPlayingInfo == nil ? "vides" : "présentes")")
+                }
                 return
             }
             do {

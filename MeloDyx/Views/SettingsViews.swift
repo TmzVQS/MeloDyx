@@ -48,7 +48,6 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Bibliothèque") {
-                Picker("Onglet d'ouverture", selection: $s.libraryStartTab) { ForEach(LibraryTab.allCases, id: \.self) { Text($0.label).tag($0) } }
                 NavigationLink { StorageView() } label: { Text("Stockage, doublons, libérer de la place") }
                 NavigationLink { RecapView() } label: { Text("Ton récap d'écoute") }
                 NavigationLink { HistorySettings() } label: { Text("Historique d'écoute") }

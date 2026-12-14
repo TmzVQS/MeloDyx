@@ -61,6 +61,18 @@ final class Player {
     private var listenedSeconds: Double = 0
     private var originalOrder: [QueueItem]?
     private var ticker: Timer?
+    private var tickerInterval: TimeInterval = 0.25
+    /// En pause depuis un moment : le son est rendu à iOS et le lecteur quitte l'écran verrouillé.
+    private var idleTask: Task<Void, Never>?
+    /// Pause due à un appel (ou une autre appli) : on attend la fin de l'interruption avant de tout libérer.
+    private var interrupted = false
+    /// Délai avant de libérer le son en pause (Dynamic Island, écran verrouillé).
+    static var idleRelease: UInt64 {
+        #if DEBUG
+        if CommandLine.arguments.contains("-meloPauseCourte") { return 5 }
+        #endif
+        return 10 * 60
+    }
     private var saveTask: Task<Void, Never>?
     private var preparedNext: (index: Int, url: URL)?
     private var autoplayLoading = false
@@ -100,7 +112,11 @@ final class Player {
             let resume = ((n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt) ?? 0) & AVAudioSession.InterruptionOptions.shouldResume.rawValue != 0
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if type == .began { self.pause() } else if type == .ended, resume { self.play() }
+                if type == .began { self.interrupted = true; self.pause() }
+                else if type == .ended {
+                    self.interrupted = false
+                    if resume { self.play() } else { self.scheduleIdleRelease() }
+                }
             }
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
@@ -210,6 +226,7 @@ final class Player {
     func play() {
         guard let cur = current else { return }
         if file == nil { load(index: index, autoplay: true, at: position); _ = cur; return }
+        idleTask?.cancel(); idleTask = nil
         startEngine()
         nodes[active].play()
         isPlaying = true
@@ -221,17 +238,50 @@ final class Player {
         guard isPlaying else { return }
         position = currentPosition()
         nodes.forEach { $0.pause() }
+        // Moteur arrêté aussi : sans ça il continuait d'envoyer du silence au haut-parleur (batterie, et iOS
+        // croyait la musique toujours en cours : Dynamic Island, écran verrouillé)
+        engine.pause()
         isPlaying = false
         fadingOut = nil
+        stopTicker()
         updateNowPlaying()
         persistSoon()
+        scheduleIdleRelease()
+    }
+
+    /// Après [idleRelease] secondes de pause : son rendu à iOS (les autres applis reprennent la main) et lecteur
+    /// retiré de l'écran verrouillé. « Lecture » repart de la même position.
+    private func scheduleIdleRelease() {
+        idleTask?.cancel()
+        guard !interrupted else { return }
+        idleTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.idleRelease * 1_000_000_000)
+            guard !Task.isCancelled, let self, !self.isPlaying, !self.interrupted else { return }
+            self.releaseAudio()
+        }
+    }
+
+    private func releaseAudio() {
+        nodes.forEach { $0.stop() }
+        engine.stop()
+        file = nil   // relu à la reprise, à la même position
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let center = MPNowPlayingInfoCenter.default()
+        center.nowPlayingInfo = nil
+        center.playbackState = .stopped
+        artworkFor = nil
     }
 
     func next() {
         if sleepAtEndOfTrack { sleepAtEndOfTrack = false; pause(); return }
         if index + 1 < queue.count { load(index: index + 1, autoplay: true) }
         else if repeatMode == .all, !queue.isEmpty { load(index: 0, autoplay: true) }
-        else { Task { await autoplayMore(thenPlay: true) } }
+        else {
+            Task {
+                // Fin de la file sans suite : on s'arrête vraiment (avant, le moteur tournait à vide)
+                if !(await autoplayMore(thenPlay: true)), isPlaying { pause() }
+            }
+        }
     }
 
     func previous() {
@@ -296,6 +346,7 @@ final class Player {
                 let rate = f.processingFormat.sampleRate
                 schedule(file: f, from: AVAudioFramePosition(seconds * rate), on: active)
                 if autoplay {
+                    idleTask?.cancel(); idleTask = nil
                     startEngine()
                     nodes[active].play()
                     isPlaying = true
@@ -310,6 +361,7 @@ final class Player {
                 isLoading = false
                 self.error = error.localizedDescription
                 isPlaying = false
+                if !autoplay || index + 1 >= queue.count { engine.pause(); scheduleIdleRelease() }
                 updateNowPlaying()
                 // Morceau illisible : on passe au suivant au lieu de s'arrêter
                 if autoplay, index + 1 < queue.count {
@@ -387,15 +439,35 @@ final class Player {
 
     // MARK: - Tic (position, fondu, écoute comptée, minuterie)
 
-    private func startTicker() {
-        guard ticker == nil else { return }
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+    /// Tic 4 fois par seconde à l'écran ; une fois par seconde en arrière-plan (moins de réveils), sauf pendant
+    /// un fondu enchaîné qui demande de la précision.
+    private func startTicker(interval: TimeInterval? = nil) {
+        let want = interval ?? desiredTickInterval()
+        if ticker != nil && want == tickerInterval { return }
+        ticker?.invalidate()
+        tickerInterval = want
+        let t = Timer(timeInterval: want, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        t.tolerance = want * 0.2
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
+    }
+
+    private func stopTicker() {
+        ticker?.invalidate()
+        ticker = nil
+    }
+
+    private func desiredTickInterval() -> TimeInterval {
+        let cross = Double(app.settings.crossfadeSec)
+        let nearEnd = cross > 0 && duration - position <= cross + 2
+        if fadingOut != nil || nearEnd { return 0.25 }
+        return UIApplication.shared.applicationState == .background ? 1 : 0.25
     }
 
     private func tick() {
-        guard isPlaying else { return }
+        guard isPlaying else { stopTicker(); return }
         let p = currentPosition()
         let delta = p - position
         if delta > 0 && delta < 2 { listenedSeconds += delta }
@@ -420,8 +492,11 @@ final class Player {
             load(index: index + 1, autoplay: true)
         }
         if let s = sleepAt, s <= Date() { sleepAt = nil; pause() }
-        if Int(p * 4) % 20 == 0 { updateNowPlaying(); persistSoon() }
+        // Position gardée toutes les 30 s (et à chaque pause) : moins d'écritures que toutes les 5 s
+        if Date().timeIntervalSince(lastPersist) >= 30 { lastPersist = Date(); persistSoon() }
+        if isPlaying { startTicker() }   // ajuste le rythme (arrière-plan, fondu)
     }
+    private var lastPersist = Date()
 
     /// Prépare le suivant (téléchargement en cache) pour un enchaînement sans attente.
     private func prepareNext() {
@@ -444,16 +519,19 @@ final class Player {
     }
 
     /// File terminée et lecture automatique activée : des titres dans le même esprit (∞).
-    private func autoplayMore(thenPlay: Bool) async {
-        guard app.settings.autoplay, !autoplayLoading, let last = queue.last?.song, let id = last.youtubeID else { return }
+    /// Ajoute des suggestions en fin de file ; false si rien n'a été ajouté.
+    @discardableResult
+    private func autoplayMore(thenPlay: Bool) async -> Bool {
+        guard app.settings.autoplay, !autoplayLoading, let last = queue.last?.song, let id = last.youtubeID else { return false }
         autoplayLoading = true
         defer { autoplayLoading = false }
         let pool = related.isEmpty ? ((try? await InnerTube.shared.next(videoId: id))?.songs ?? []) : related
         let recent = Set(queue.suffix(50).map(\.song.id))
         let fresh = pool.filter { !recent.contains($0.id) }.prefix(10).map { QueueItem(song: $0, suggested: true) }
-        guard !fresh.isEmpty else { return }
+        guard !fresh.isEmpty else { return false }
         queue.append(contentsOf: fresh)
         if thenPlay { load(index: index + 1, autoplay: true) } else { prepareNext() }
+        return true
     }
 
     /// Aléatoire + découvertes : de temps en temps un titre recommandé dans le même esprit.
