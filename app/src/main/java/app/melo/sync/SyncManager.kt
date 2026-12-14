@@ -239,7 +239,10 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
             val (m, _) = request(p, "GET", "/v1/morceaux")
             val theirs = JSONArray(String(SyncProtocol.open(m, key))).let { a -> (0 until a.length()).map { TrackInfo.fromJson(a.getJSONObject(it)) } }
             val wanted = if (p.receive) wanted(theirs) else emptyList()
-            wanted.forEachIndexed { i, t ->
+            // Interrupteurs relus à chaque morceau : les couper arrête aussi un échange déjà en cours
+            fun courant() = _peers.value.firstOrNull { it.id == p.id }
+            for ((i, t) in wanted.withIndex()) {
+                if (courant()?.receive != true) { setState(p.id, State.Busy("Réception coupée")); break }
                 setState(p.id, State.Busy("Réception ${i + 1}/${wanted.size} : ${t.title}"))
                 runCatching {
                     val (file, name) = request(p, "GET", "/v1/morceaux/${enc(t.id)}?formats=opus,ogg,webm,m4a,mp4,aac,mp3,flac,wav")
@@ -251,11 +254,12 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                     if (ok) received++ else failed++
                 }.onFailure { failed++ }
             }
-            val manifest = if (p.send) manifest() else emptyList()
+            val manifest = if (courant()?.send == true) manifest() else emptyList()
             val (w, _) = request(p, "POST", "/v1/souhaits", SyncProtocol.seal(JSONArray().apply { manifest.forEach { put(it.toJson()) } }.toString().toByteArray(), key))
             val theyWant = JSONArray(String(SyncProtocol.open(w, key))).let { a -> (0 until a.length()).mapTo(HashSet()) { a.getString(it) } }
             val toSend = manifest.filter { it.id in theyWant }
-            toSend.forEachIndexed { i, t ->
+            for ((i, t) in toSend.withIndex()) {
+                if (courant()?.send != true) { setState(p.id, State.Busy("Envoi coupé")); break }
                 setState(p.id, State.Busy("Envoi ${i + 1}/${toSend.size} : ${t.title}"))
                 runCatching {
                     val uri = uriOf(t.id) ?: error("absent")
@@ -380,7 +384,9 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         val mine = app.downloads.downloadedIds.value + manifest().map { it.id }
         val songs = songIndex()
         // Pas ce qu'on a supprimé (ici ou ailleurs) depuis que l'autre appareil l'a
-        val missing = theirs.filter { it.id !in mine && !it.id.startsWith("local:") && !songs.has(it.title, it.artist, it.dur)
+        // Les fichiers ajoutés à la main sur un autre appareil (identifiant « local: ») sont acceptés aussi :
+        // un même son déjà présent est reconnu par son titre, son artiste et sa durée
+        val missing = theirs.filter { it.id !in mine && !songs.has(it.title, it.artist, it.dur)
             && !DeletedTracks.wasDeleted(it.id, it.title, it.artist, it.dur, it.added) }
         return when (scopeSetting.value) {
             "none" -> emptyList()
