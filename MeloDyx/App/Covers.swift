@@ -32,7 +32,26 @@ final class Covers {
     /// Calculées une fois par morceau, sur une image réduite à 8 × 8 points.
     func palette(for song: Song, local: LocalTrack?) async -> [Color]? {
         if let p = palettes[song.id] { return p }
-        guard let img = await image(for: song, local: local), let cg = img.cgImage else { return nil }
+        guard let img = await image(for: song, local: local) else { return nil }
+        return palette(key: song.id, image: img)
+    }
+
+    /// Couleurs d'une page d'album ou de playlist (pochette en ligne ou choisie).
+    func palette(url: String?, playlistID: String?) async -> [Color]? {
+        let key = playlistID.map { "pl:" + $0 } ?? url.map { "url:" + $0 }
+        guard let key else { return nil }
+        if let p = palettes[key] { return p }
+        let img: UIImage?
+        if let playlistID {
+            // Pochette choisie, sinon la mosaïque des pochettes de la playlist (comme à l'écran)
+            if let c = customPlaylist(playlistID) { img = c } else { img = await app.playlistMosaic(playlistID) }
+        } else { img = await image(url: url) }
+        guard let img else { return nil }
+        return palette(key: key, image: img)
+    }
+
+    private func palette(key: String, image img: UIImage) -> [Color]? {
+        guard let cg = img.cgImage else { return nil }
         let n = 8
         var px = [UInt8](repeating: 0, count: n * n * 4)
         guard let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
@@ -48,7 +67,7 @@ final class Covers {
         }
         // Rangées du haut de l'image (CGContext : y vers le haut)
         let p = [average(rows: n / 2..<n), average(rows: 0..<n / 2)]
-        palettes[song.id] = p
+        palettes[key] = p
         if palettes.count > 50 { palettes.removeAll() }
         return p
     }

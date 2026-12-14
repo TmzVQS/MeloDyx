@@ -241,8 +241,28 @@ struct CollectionHeader: View {
     var round = false
     var play: (() -> Void)?
     var shuffle: (() -> Void)?
+    @Environment(AppModel.self) private var app
+    /// Couleurs de la pochette en fond d'en-tête, comme les pages d'album de Musique (iOS 26.4)
+    @State private var tint: Color?
 
     var body: some View {
+        content
+            .background(alignment: .top) {
+                if let tint {
+                    LinearGradient(colors: [tint.opacity(0.85), tint.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
+                        .padding(.horizontal, -60).padding(.top, -500)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.4), value: tint)
+            .task(id: (song?.id ?? "") + (coverURL ?? "") + (playlistID ?? "")) {
+                let colors: [Color]? = if let song { await app.covers.palette(for: song, local: app.localTrack(for: song)) }
+                    else { await app.covers.palette(url: coverURL, playlistID: playlistID) }
+                tint = colors?.first
+            }
+    }
+
+    private var content: some View {
         VStack(spacing: 12) {
             CoverView(song: song, url: coverURL, playlistID: playlistID, size: 220, corner: round ? 110 : 14,
                       symbol: round ? "person.fill" : "music.note.list")
