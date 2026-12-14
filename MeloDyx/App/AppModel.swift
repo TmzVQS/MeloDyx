@@ -136,6 +136,56 @@ final class AppModel {
                 print("MELOTEST en pause")
                 return
             }
+            // Interruption simulée (appel, Siri…) : en pause elle ne doit pas relancer, en lecture elle doit reprendre
+            if verb == "interruption" {
+                func fake(_ t: AVAudioSession.InterruptionType, resume: Bool) {
+                    var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: t.rawValue]
+                    if resume { info[AVAudioSessionInterruptionOptionKey] = AVAudioSession.InterruptionOptions.shouldResume.rawValue }
+                    NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), userInfo: info)
+                }
+                await scanLibrary()
+                play(library.displayTracks)
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                player.pause()
+                fake(.began, resume: false); try? await Task.sleep(nanoseconds: 1_000_000_000)
+                fake(.ended, resume: true); try? await Task.sleep(nanoseconds: 1_000_000_000)
+                print("MELOTEST en pause puis interruption : lecture=\(player.isPlaying) (attendu false)")
+                player.play(); try? await Task.sleep(nanoseconds: 2_000_000_000)
+                fake(.began, resume: false); try? await Task.sleep(nanoseconds: 1_000_000_000)
+                print("MELOTEST en lecture, interruption commence : lecture=\(player.isPlaying) (attendu false)")
+                fake(.ended, resume: true); try? await Task.sleep(nanoseconds: 1_000_000_000)
+                print("MELOTEST interruption finie : lecture=\(player.isPlaying) (attendu true)")
+                player.pause()
+                return
+            }
+            // Test long, délais réels : 60 s de lecture puis 10 min 20 de pause appli ouverte (écran gardé allumé)
+            if verb == "longue" {
+                func cpu() -> Double {
+                    var u = rusage(); getrusage(RUSAGE_SELF, &u)
+                    return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+                }
+                func th() -> String { ["normal", "correct", "chaud", "critique"][ProcessInfo.processInfo.thermalState.rawValue] }
+                func info() -> String { MPNowPlayingInfoCenter.default().nowPlayingInfo == nil ? "vidé" : "affiché" }
+                func out(_ s: String) { print("MELOTEST " + s); fflush(stdout) }
+                UIApplication.shared.isIdleTimerDisabled = true
+                await scanLibrary()
+                play(library.displayTracks)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                var c = cpu()
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                out(String(format: "lecture 60 s : %.2f s processeur (%.1f %%), thermique %@, lecture=%@", cpu() - c, (cpu() - c) / 0.6, th(), "\(player.isPlaying)"))
+                player.pause(); c = cpu()
+                let t0 = Date()
+                out("pause, écran verrouillé \(info())")
+                for mark in [120.0, 300, 590, 610, 620] {
+                    try? await Task.sleep(nanoseconds: UInt64((mark - Date().timeIntervalSince(t0)) * 1e9))
+                    let d = cpu() - c
+                    out(String(format: "pause +%.0f s : écran verrouillé %@, processeur %.2f s (%.2f %%), thermique %@, moteur %@",
+                               mark, info(), d, d / mark * 100, th(), player.debugState))
+                }
+                UIApplication.shared.isIdleTimerDisabled = false
+                return
+            }
             // Consommation mesurée par l'appli elle-même : temps processeur et état thermique pendant 60 s de lecture
             if verb == "conso" {
                 func cpu() -> Double {

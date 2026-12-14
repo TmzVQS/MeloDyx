@@ -77,6 +77,7 @@ final class Player {
     /// jamais et le lecteur resterait sur l'écran verrouillé. On libère donc plus tôt, dans le temps qu'iOS accorde.
     static let idleReleaseBackground: UInt64 = 25
     private var releaseTask: UIBackgroundTaskIdentifier = .invalid
+    private var resumeAfterInterruption = false
     private var saveTask: Task<Void, Never>?
     private var preparedNext: (index: Int, url: URL)?
     private var autoplayLoading = false
@@ -116,10 +117,15 @@ final class Player {
             let resume = ((n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt) ?? 0) & AVAudioSession.InterruptionOptions.shouldResume.rawValue != 0
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if type == .began { self.interrupted = true; self.pause() }
-                else if type == .ended {
+                if type == .began {
+                    // Ne reprendre après l'interruption (appel, Siri, alarme…) que si on jouait à ce moment-là,
+                    // comme Musique : une pause choisie reste une pause
+                    self.resumeAfterInterruption = self.isPlaying
+                    self.interrupted = true; self.pause()
+                } else if type == .ended {
                     self.interrupted = false
-                    if resume { self.play() } else { self.scheduleIdleRelease() }
+                    if resume && self.resumeAfterInterruption { self.play() } else { self.scheduleIdleRelease() }
+                    self.resumeAfterInterruption = false
                 }
             }
         }
