@@ -121,6 +121,27 @@ final class AppModel {
                 showPlayer = true
                 return
             }
+            // Mesure : lecture 5 s puis pause, et on reste en pause (consommation en pause)
+            if verb == "veille" {
+                await scanLibrary()
+                play(library.displayTracks)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                player.pause()
+                print("MELOTEST en pause")
+                return
+            }
+            // Dynamic Island / écran verrouillé : 8 s de lecture, pause, puis libération (-meloPauseCourte : 5 s)
+            if verb == "ile" {
+                await scanLibrary()
+                play(library.displayTracks)
+                print("MELOTEST t=0 lecture")
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                player.pause()
+                print("MELOTEST t=8 pause \(player.debugState)")
+                try? await Task.sleep(nanoseconds: 9_000_000_000)
+                print("MELOTEST t=17 infos=\(MPNowPlayingInfoCenter.default().nowPlayingInfo == nil ? "vides" : "présentes") \(player.debugState)")
+                return
+            }
             // Pause puis reprise : le moteur est arrêté en pause, la lecture doit repartir au même endroit
             if verb == "pause" {
                 await scanLibrary()
