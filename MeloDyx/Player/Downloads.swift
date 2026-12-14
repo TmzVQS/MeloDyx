@@ -37,6 +37,17 @@ final class DownloadManager {
             }
         }
         monitor.start(queue: DispatchQueue(label: "melodyx.net"))
+        Self.removeLeftovers()
+    }
+
+    /// Dossiers temporaires de téléchargements coupés (appli fermée en plein téléchargement) : effacés au lancement.
+    /// Il en restait des dizaines (« brut.m4a », 100 Mo et plus) qu'iOS ne vidait pas.
+    static func removeLeftovers() {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory
+        for u in (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent.hasPrefix("dl-") {
+            try? fm.removeItem(at: u)
+        }
     }
 
     var pending: [DownloadJob] { jobs }
