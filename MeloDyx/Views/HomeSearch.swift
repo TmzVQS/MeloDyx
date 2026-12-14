@@ -21,7 +21,7 @@ struct HomeView: View {
                 }
                 pinned
                 let recent = app.history.recent(20).map(\.entry.song)
-                if !recent.isEmpty { songShelf("Écoutés récemment", recent) }
+                if !recent.isEmpty { recentCards(recent) }
                 if !app.newReleases.isEmpty { newReleases }
                 let top = app.history.top(20).map(\.entry.song)
                 if top.count >= 5 { songShelf("Tes plus écoutés", top) }
@@ -46,6 +46,38 @@ struct HomeView: View {
         .refreshable {
             online = try? await InnerTube.shared.home()
             await app.refreshNewReleases()
+        }
+    }
+
+    /// Comme Musique : grandes pochettes qui défilent, titre de rubrique avec « › » vers la liste complète
+    private func recentCards(_ songs: [Song]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink { AutoPlaylistView(id: SmartPlaylists.autoRecent, name: "Écoutés récemment") } label: {
+                HStack(spacing: 4) {
+                    Text("Écoutés récemment").font(.title2.bold())
+                    Image(systemName: "chevron.right").font(.title3.bold()).foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain).padding(.horizontal)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(songs.enumerated()), id: \.offset) { i, song in
+                        Button { app.player.play(songs, startAt: i) } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                CoverView(song: song, size: 200, corner: 12)
+                                    .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
+                                Text(song.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                Text(song.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .frame(width: 200, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { SongMenuItems(song: song, playlistID: nil) }
+                    }
+                }
+                .padding(.horizontal)
+            }
+            .scrollTargetBehavior(.viewAligned)
         }
     }
 

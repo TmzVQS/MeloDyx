@@ -73,6 +73,10 @@ final class Player {
         #endif
         return 10 * 60
     }
+    /// En arrière-plan, iOS endort l'appli en pause au bout de quelques secondes : le minuteur de 10 min ne partirait
+    /// jamais et le lecteur resterait sur l'écran verrouillé. On libère donc plus tôt, dans le temps qu'iOS accorde.
+    static let idleReleaseBackground: UInt64 = 25
+    private var releaseTask: UIBackgroundTaskIdentifier = .invalid
     private var saveTask: Task<Void, Never>?
     private var preparedNext: (index: Int, url: URL)?
     private var autoplayLoading = false
@@ -125,6 +129,13 @@ final class Player {
                 // Casque débranché : pause, comme partout
                 if reason == .oldDeviceUnavailable { self?.pause() }
             }
+        }
+        // Passage en arrière-plan en pause : délai court ; retour à l'écran : délai normal
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.isPlaying { self.scheduleIdleRelease() } }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.isPlaying, self.idleTask != nil { self.scheduleIdleRelease() } }
         }
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -226,7 +237,7 @@ final class Player {
     func play() {
         guard let cur = current else { return }
         if file == nil { load(index: index, autoplay: true, at: position); _ = cur; return }
-        idleTask?.cancel(); idleTask = nil
+        idleTask?.cancel(); idleTask = nil; endReleaseTask()
         startEngine()
         nodes[active].play()
         isPlaying = true
@@ -253,15 +264,32 @@ final class Player {
     /// retiré de l'écran verrouillé. « Lecture » repart de la même position.
     private func scheduleIdleRelease() {
         idleTask?.cancel()
-        guard !interrupted else { return }
+        endReleaseTask()
+        guard !interrupted, !isPlaying, file != nil || MPNowPlayingInfoCenter.default().nowPlayingInfo != nil else { return }
+        let background = UIApplication.shared.applicationState == .background
+        let delay = background ? Self.idleReleaseBackground : Self.idleRelease
+        if background {
+            releaseTask = UIApplication.shared.beginBackgroundTask(withName: "Libérer le son") { [weak self] in
+                MainActor.assumeIsolated { self?.releaseAudio(); self?.endReleaseTask() }
+            }
+        }
         idleTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.idleRelease * 1_000_000_000)
-            guard !Task.isCancelled, let self, !self.isPlaying, !self.interrupted else { return }
+            try? await Task.sleep(nanoseconds: min(delay, Self.idleRelease) * 1_000_000_000)
+            guard let self else { return }
+            defer { self.endReleaseTask() }
+            guard !Task.isCancelled, !self.isPlaying, !self.interrupted else { return }
             self.releaseAudio()
         }
     }
 
+    private func endReleaseTask() {
+        guard releaseTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(releaseTask)
+        releaseTask = .invalid
+    }
+
     private func releaseAudio() {
+        guard file != nil || MPNowPlayingInfoCenter.default().nowPlayingInfo != nil else { return }
         nodes.forEach { $0.stop() }
         engine.stop()
         file = nil   // relu à la reprise, à la même position

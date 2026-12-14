@@ -136,6 +136,45 @@ final class AppModel {
                 print("MELOTEST en pause")
                 return
             }
+            // Consommation mesurée par l'appli elle-même : temps processeur et état thermique pendant 60 s de lecture
+            if verb == "conso" {
+                func cpu() -> Double {
+                    var u = rusage(); getrusage(RUSAGE_SELF, &u)
+                    return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+                }
+                let thermal = ["normal", "correct", "chaud", "critique"]
+                await scanLibrary()
+                play(library.displayTracks)
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                let c0 = cpu()
+                print("MELOTEST lecture=\(player.isPlaying) thermique=\(thermal[ProcessInfo.processInfo.thermalState.rawValue])")
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                let c1 = cpu()
+                print(String(format: "MELOTEST 60 s de lecture : %.2f s de processeur (%.1f %%) lecture=%@ thermique=%@",
+                             c1 - c0, (c1 - c0) / 60 * 100, "\(player.isPlaying)", thermal[ProcessInfo.processInfo.thermalState.rawValue]))
+                player.pause()
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                let c2 = cpu()
+                print(String(format: "MELOTEST 30 s en pause : %.2f s de processeur (%.1f %%) téléchargements en cours=%d en file=%d", c2 - c1, (c2 - c1) / 30 * 100, downloads.activeCount, downloads.pending.count))
+                return
+            }
+            // Arrière-plan : lecture 6 s, pause ; on revient plus tard dans l'appli et elle dit si le lecteur a été retiré
+            if verb == "fond" {
+                await scanLibrary()
+                play(library.displayTracks)
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                player.pause()
+                let t0 = Date()
+                print("MELOTEST pause \(player.debugState)")
+                NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                    print("MELOTEST arrière-plan à \(Int(Date().timeIntervalSince(t0))) s")
+                }
+                NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+                    let empty = MPNowPlayingInfoCenter.default().nowPlayingInfo == nil
+                    print("MELOTEST retour à \(Int(Date().timeIntervalSince(t0))) s : écran verrouillé \(empty ? "vidé" : "encore affiché")")
+                }
+                return
+            }
             // Dynamic Island / écran verrouillé : 8 s de lecture, pause, puis libération (-meloPauseCourte : 5 s)
             if verb == "ile" {
                 await scanLibrary()

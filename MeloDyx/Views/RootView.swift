@@ -79,6 +79,8 @@ struct RootView: View {
         NavigationStack(path: Binding(get: { paths[t] ?? [] }, set: { paths[t] = $0 })) {
             root()
                 .navigationDestination(for: AppModel.Route.self) { RouteView(route: $0) }
+                // Comme Musique sous iOS 26 : grand titre sur la même ligne que la pastille de profil
+                .toolbarTitleDisplayMode(profile ? .inlineLarge : .automatic)
                 .toolbar {
                     if profile {
                         ToolbarItem(placement: .topBarTrailing) {
