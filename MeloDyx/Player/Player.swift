@@ -307,6 +307,11 @@ final class Player {
         releaseTask = .invalid
     }
 
+    #if DEBUG
+    /// Tests de nuit : son coupé à la sortie, tout le reste (décodage, mixage, égaliseur) travaille normalement
+    func debugMute() { engine.mainMixerNode.outputVolume = 0 }
+    #endif
+
     private func releaseAudio() {
         guard file != nil || MPNowPlayingInfoCenter.default().nowPlayingInfo != nil else { return }
         #if DEBUG

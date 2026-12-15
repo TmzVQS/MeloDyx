@@ -158,6 +158,32 @@ final class AppModel {
                 player.pause()
                 return
             }
+            // Lecture longue : 10 min de lecture (son coupé à la sortie), processeur et température toutes les 2 min
+            if verb == "lecturelongue" {
+                func cpu() -> Double {
+                    var u = rusage(); getrusage(RUSAGE_SELF, &u)
+                    return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+                }
+                func th() -> String { ["normal", "correct", "chaud", "critique"][ProcessInfo.processInfo.thermalState.rawValue] }
+                func out(_ s: String) { print("MELOTEST " + s); fflush(stdout) }
+                UIApplication.shared.isIdleTimerDisabled = true
+                await scanLibrary()
+                player.debugMute()
+                play(library.displayTracks.shuffled())
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                let c0 = cpu(); var prev = c0
+                for k in 1...5 {
+                    try? await Task.sleep(until: .now + .seconds(120), clock: .continuous)
+                    if !player.isPlaying { player.play() }
+                    let c = cpu()
+                    out(String(format: "lecture %d min : %.1f %% sur les 2 dernières min, morceau « %@ », thermique %@", k * 2, (c - prev) / 1.2, player.current?.song.title ?? "?", th()))
+                    prev = c
+                }
+                out(String(format: "lecture 10 min : %.2f s de processeur en tout (%.1f %%), thermique %@", prev - c0, (prev - c0) / 6, th()))
+                player.pause()
+                UIApplication.shared.isIdleTimerDisabled = false
+                return
+            }
             // Test long, délais réels : 60 s de lecture puis 10 min 20 de pause appli ouverte (écran gardé allumé)
             if verb == "longue" {
                 func cpu() -> Double {
