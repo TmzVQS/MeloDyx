@@ -117,10 +117,16 @@ final class Player {
             let resume = ((n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt) ?? 0) & AVAudioSession.InterruptionOptions.shouldResume.rawValue != 0
             MainActor.assumeIsolated {
                 guard let self else { return }
+                #if DEBUG
+                print("MELOTEST interruption \(type == .began ? "début" : "fin") (lecture=\(self.isPlaying))")
+                #endif
                 if type == .began {
+                    // Déjà en pause : rien à reprendre, le délai de retrait de l'écran verrouillé continue.
+                    // (iOS envoie aussi ces débuts d'interruption sans jamais de fin : le lecteur restait affiché)
+                    guard self.isPlaying else { return }
                     // Ne reprendre après l'interruption (appel, Siri, alarme…) que si on jouait à ce moment-là,
                     // comme Musique : une pause choisie reste une pause
-                    self.resumeAfterInterruption = self.isPlaying
+                    self.resumeAfterInterruption = true
                     self.interrupted = true; self.pause()
                 } else if type == .ended {
                     self.interrupted = false
@@ -242,6 +248,9 @@ final class Player {
 
     func play() {
         guard let cur = current else { return }
+        #if DEBUG
+        print("MELOTEST lecture demandée par : " + Thread.callStackSymbols.dropFirst().prefix(4).map { String($0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(1).joined()) }.joined(separator: " ← "))
+        #endif
         if file == nil { load(index: index, autoplay: true, at: position); _ = cur; return }
         idleTask?.cancel(); idleTask = nil; endReleaseTask()
         startEngine()
@@ -279,8 +288,12 @@ final class Player {
                 MainActor.assumeIsolated { self?.releaseAudio(); self?.endReleaseTask() }
             }
         }
+        #if DEBUG
+        print("MELOTEST délai programmé : \(min(delay, Self.idleRelease)) s (\(background ? "arrière-plan" : "appli ouverte"))")
+        #endif
         idleTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: min(delay, Self.idleRelease) * 1_000_000_000)
+            // Horloge continue : elle avance aussi quand le processeur de l'iPhone s'assoupit, appli ouverte et écran allumé
+            try? await Task.sleep(until: .now + .seconds(Int(min(delay, Self.idleRelease))), clock: .continuous)
             guard let self else { return }
             defer { self.endReleaseTask() }
             guard !Task.isCancelled, !self.isPlaying, !self.interrupted else { return }
@@ -296,6 +309,9 @@ final class Player {
 
     private func releaseAudio() {
         guard file != nil || MPNowPlayingInfoCenter.default().nowPlayingInfo != nil else { return }
+        #if DEBUG
+        print("MELOTEST lecteur retiré de l'écran verrouillé")
+        #endif
         nodes.forEach { $0.stop() }
         engine.stop()
         file = nil   // relu à la reprise, à la même position
@@ -604,9 +620,17 @@ final class Player {
 
     private func setupRemote() {
         let c = MPRemoteCommandCenter.shared()
-        c.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.play() }; return .success }
+        c.playCommand.addTarget { [weak self] _ in
+            #if DEBUG
+            print("MELOTEST commande à distance : lecture (écran verrouillé, écouteurs, Centre de contrôle…)")
+            #endif
+            MainActor.assumeIsolated { self?.play() }; return .success }
         c.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.pause() }; return .success }
-        c.togglePlayPauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.toggle() }; return .success }
+        c.togglePlayPauseCommand.addTarget { [weak self] _ in
+            #if DEBUG
+            print("MELOTEST commande à distance : lecture/pause")
+            #endif
+            MainActor.assumeIsolated { self?.toggle() }; return .success }
         c.nextTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.next() }; return .success }
         c.previousTrackCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.previous() }; return .success }
         c.changePlaybackPositionCommand.addTarget { [weak self] e in

@@ -169,15 +169,21 @@ final class AppModel {
                 func out(_ s: String) { print("MELOTEST " + s); fflush(stdout) }
                 UIApplication.shared.isIdleTimerDisabled = true
                 await scanLibrary()
-                play(library.displayTracks)
+                // Un morceau assez long pour toute la minute de lecture
+                let long = library.displayTracks.filter { $0.durationSec > 200 }
+                play(long.isEmpty ? library.displayTracks : long)
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
+                out("départ : lecture=\(player.isPlaying) appli=\(UIApplication.shared.applicationState == .active ? "ouverte" : "pas au premier plan")")
                 var c = cpu()
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                for k in 1...6 {
+                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                    if !player.isPlaying { out("lecture arrêtée à \(k * 10) s (appli \(UIApplication.shared.applicationState == .active ? "ouverte" : "pas au premier plan")), relance"); player.play() }
+                }
                 out(String(format: "lecture 60 s : %.2f s processeur (%.1f %%), thermique %@, lecture=%@", cpu() - c, (cpu() - c) / 0.6, th(), "\(player.isPlaying)"))
                 player.pause(); c = cpu()
                 let t0 = Date()
                 out("pause, écran verrouillé \(info())")
-                for mark in [120.0, 300, 590, 610, 620] {
+                for mark in [120.0, 590, 610, 660] {
                     try? await Task.sleep(nanoseconds: UInt64((mark - Date().timeIntervalSince(t0)) * 1e9))
                     let d = cpu() - c
                     out(String(format: "pause +%.0f s : écran verrouillé %@, processeur %.2f s (%.2f %%), thermique %@, moteur %@",
