@@ -12,6 +12,8 @@ struct PlayerView: View {
     @State private var colors: [Color] = [Color(white: 0.28), Color(white: 0.12)]
     /// Glissé vers le bas en cours (le lecteur suit le doigt, comme dans Musique)
     @State private var dragY: CGFloat = 0
+    @GestureState private var dragging = false
+    @State private var closing = false
 
     enum Page { case cover, lyrics, queue }
 
@@ -101,12 +103,20 @@ struct PlayerView: View {
                 .animation(.easeInOut(duration: 0.6), value: colors)
                 .ignoresSafeArea()
         }
-        .mask { RoundedRectangle(cornerRadius: dragY > 0 ? 40 : 0, style: .continuous).ignoresSafeArea() }
+        // Seuls les coins du haut s'arrondissent : le bas reste hors de l'écran, rien ne se voit derrière
+        .mask {
+            UnevenRoundedRectangle(topLeadingRadius: min(dragY, 40), topTrailingRadius: min(dragY, 40), style: .continuous)
+                .padding(.bottom, -200).ignoresSafeArea()
+        }
         .scaleEffect(1 - min(dragY, 400) / 4000, anchor: .top)
         .offset(y: dragY)
         // Notre propre glissé : celui d'iOS (lié au zoom) ne part pas des boutons ni de la pochette animée,
         // et se bloquait parfois après un glissé annulé.
         .simultaneousGesture(dismissDrag)
+        // Geste fini ou annulé par iOS sans fermer : le lecteur reprend sa place
+        .onChange(of: dragging) { _, d in
+            if !d && !closing && dragY != 0 { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { dragY = 0 } }
+        }
         .interactiveDismissDisabled()
         .presentationDragIndicator(.hidden)
         .presentationBackground(.clear)
@@ -120,15 +130,20 @@ struct PlayerView: View {
     /// Sur les paroles et la file (qui défilent), seul le haut du lecteur sert de poignée.
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .updating($dragging) { _, d, _ in d = true }
             .onChanged { v in
                 let t = v.translation
-                guard t.height > 0, t.height > abs(t.width) * 1.3 || dragY > 0 else { return }
-                if page != .cover && v.startLocation.y > 200 { return }
-                dragY = t.height
+                if dragY == 0 {
+                    // Ne démarre que sur un glissé surtout vertical vers le bas
+                    guard t.height > 0, t.height > abs(t.width) * 1.3 else { return }
+                    if page != .cover && v.startLocation.y > 200 { return }
+                }
+                dragY = max(0, t.height)   // suit le doigt aussi quand il remonte
             }
             .onEnded { v in
                 guard dragY > 0 else { return }
                 if dragY > 120 || v.predictedEndTranslation.height > 300 {
+                    closing = true
                     dismiss()
                 } else {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { dragY = 0 }
