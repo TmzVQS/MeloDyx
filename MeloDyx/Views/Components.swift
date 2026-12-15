@@ -187,8 +187,28 @@ struct ShelfView: View {
 
 // MARK: - Mini-lecteur
 
+/// Lien entre le mini-lecteur et le grand lecteur, pour l'animation « zoom » de Musique.
+struct PlayerNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+extension EnvironmentValues {
+    var playerNamespace: Namespace.ID? {
+        get { self[PlayerNamespaceKey.self] }
+        set { self[PlayerNamespaceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Point de départ du zoom vers le grand lecteur (iOS 18+).
+    @ViewBuilder func playerZoomSource(_ ns: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let ns { matchedTransitionSource(id: "lecteur", in: ns) } else { self }
+    }
+    @ViewBuilder func playerZoomDestination(_ ns: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let ns { navigationTransition(.zoom(sourceID: "lecteur", in: ns)) } else { self }
+    }
+}
+
 struct MiniPlayer: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.playerNamespace) private var playerNS
     /// Posé sur la barre d'onglets (iOS 26.1+) : le fond « verre » est celui du système.
     var docked = false
 
@@ -218,6 +238,7 @@ struct MiniPlayer: View {
             }
             .padding(.horizontal, docked ? 0 : 8)
             .contentShape(Rectangle())
+            .playerZoomSource(playerNS)
             .onTapGesture { app.showPlayer = true }
             .gesture(DragGesture(minimumDistance: 20).onEnded { v in
                 if v.translation.height < -30 { app.showPlayer = true }

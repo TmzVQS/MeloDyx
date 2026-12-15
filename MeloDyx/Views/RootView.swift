@@ -7,11 +7,13 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @State private var tab: MainTab = .home
     @State private var paths: [MainTab: [AppModel.Route]] = [:]
+    @Namespace private var playerNS
 
     var body: some View {
         @Bindable var app = app
         tabs
         .modifier(DockedMiniPlayer(show: app.player.current != nil))
+        .environment(\.playerNamespace, playerNS)
         .overlay(alignment: .top) { banners }
         .sheet(isPresented: $app.showSettings) {
             NavigationStack {
@@ -19,7 +21,8 @@ struct RootView: View {
             }
             .environment(app)
         }
-        .sheet(isPresented: $app.showPlayer) { PlayerView().environment(app) }
+        // Plein écran comme Musique : s'ouvre en zoomant depuis le mini-lecteur, se ferme en glissant vers le bas
+        .fullScreenCover(isPresented: $app.showPlayer) { PlayerView().environment(app).playerZoomDestination(playerNS) }
         .sheet(item: $app.sheet) { s in sheetView(s).environment(app) }
         .onChange(of: app.route) { _, r in
             guard let r else { return }

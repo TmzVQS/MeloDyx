@@ -19,7 +19,12 @@ struct PlayerView: View {
             if let cur = p.current {
                 let local = app.localTrack(for: cur.song)
                 VStack(spacing: 0) {
+                    // Poignée : toucher ou glisser vers le bas ferme le lecteur (le glissé marche aussi partout sous iOS 18+)
                     Capsule().fill(.white.opacity(0.45)).frame(width: 36, height: 5).padding(.top, 10).padding(.bottom, 6)
+                        .frame(maxWidth: .infinity).contentShape(Rectangle())
+                        .onTapGesture { dismiss() }
+                        .gesture(DragGesture(minimumDistance: 10).onEnded { if $0.translation.height > 40 { dismiss() } })
+                        .accessibilityLabel("Fermer le lecteur").accessibilityAddTraits(.isButton)
                     if page == .cover {
                         GeometryReader { g in
                             let side = min(g.size.width, g.size.height)
