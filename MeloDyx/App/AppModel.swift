@@ -181,7 +181,8 @@ final class AppModel {
                     if !player.isPlaying { player.play() }
                     let c = cpu()
                     let local = player.current.map { library.track(for: $0.song) != nil } ?? false
-                    out(String(format: "en ligne %d min : %.1f %% sur les 2 dernières min, « %@ » (%@), thermique %@", k * 2, (c - prev) / 1.2, player.current?.song.title ?? "?", local ? "sur l'iPhone" : "en ligne", th()))
+                    let mo = Double(await player.source.size) / 1_048_576
+                    out(String(format: "en ligne %d min : %.1f %% sur les 2 dernières min, « %@ » (%@, %d s), cache %.0f Mo, thermique %@", k * 2, (c - prev) / 1.2, player.current?.song.title ?? "?", local ? "sur l'iPhone" : "en ligne", player.current?.song.durationSec ?? 0, mo, th()))
                     prev = c
                 }
                 out(String(format: "en ligne 10 min : %.2f s de processeur en tout (%.1f %%), thermique %@", prev - c0, (prev - c0) / 6, th()))
