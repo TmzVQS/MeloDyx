@@ -147,6 +147,36 @@ final class SyncCoordinator {
 
     @ObservationIgnored private var askedIDs = Set<String>()
 
+    /// Ordinateurs jumelés (ce sont eux qui téléchargent pour l'iPhone) ; s'il n'y en a pas, les autres appareils.
+    var downloaders: [Peer] {
+        let all = peers.filter(\.receive)
+        let computers = all.filter { ["macos", "windows", "linux"].contains($0.platform.lowercased()) }
+        return computers.isEmpty ? all : computers
+    }
+
+    @ObservationIgnored private var lastAsk: [String: Date] = [:]
+
+    /// La liste « À télécharger » est confiée aux ordinateurs joignables : ils téléchargent, puis envoient les
+    /// fichiers à l'iPhone. Redemandée à chaque rencontre tant que les morceaux ne sont pas arrivés.
+    func askComputers(force: Bool = false) async {
+        for p in downloaders { await ask(p, force: force) }
+    }
+
+    private func ask(_ p: Peer, force: Bool) async {
+        guard app.settings.sync.source != .internet else { return }
+        let songs = app.downloads.forComputers
+        guard !songs.isEmpty else { return }
+        if !force, let t = lastAsk[p.id], Date().timeIntervalSince(t) < 60 { return }
+        lastAsk[p.id] = Date()
+        do {
+            try await service.requestDownloads(songs, from: p)
+            app.downloads.markRequested(songs.map(\.id), by: p.name)
+            note("\(songs.count) titre(s) demandé(s) à \(p.name)")
+        } catch {
+            note("Demande à \(p.name) : \(error.localizedDescription)")
+        }
+    }
+
     /// Échange des morceaux avec un appareil : lui envoyer les miens, recevoir les siens.
     func setExchange(_ id: String, send: Bool, receive: Bool) {
         guard let i = peers.firstIndex(where: { $0.id == id }) else { return }
@@ -179,6 +209,10 @@ final class SyncCoordinator {
             }
         }
         if changed { persist(); Task { await syncAllSoon(reason: "appareil trouvé") } }
+        // Un ordinateur sur le même Wi-Fi : il reçoit la liste « À télécharger »
+        else if list.contains(where: { f in downloaders.contains { $0.id == f.id } }) && !app.downloads.forComputers.isEmpty {
+            Task { await askComputers() }
+        }
     }
 
     // MARK: - Synchronisation
@@ -195,6 +229,8 @@ final class SyncCoordinator {
         if case .syncing = states[p.id] { return }
         states[p.id] = .syncing("Connexion…")
         await BackgroundTransfers.shared.cancelStale()
+        // D'abord la liste « À télécharger » : l'ordinateur s'y met pendant l'échange
+        if downloaders.contains(where: { $0.id == p.id }) { await ask(p, force: false) }
         do {
             let r = try await service.sync(with: p) { line in
                 Task { @MainActor in self.states[p.id] = .syncing(line) }
@@ -312,8 +348,16 @@ final class SyncCoordinator {
                 // Pas ce qu'on a supprimé (ici ou ailleurs) depuis que l'autre appareil l'a
                 let theirs = theirs.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.dur, added: $0.added) }
                 let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
-                return SyncWants.wanted(scope: coordinator?.forceAll == true ? .all : app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
-                                        playlists: app.playlists.all)
+                var out = SyncWants.wanted(scope: coordinator?.forceAll == true ? .all : app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
+                                           playlists: app.playlists.all)
+                // Toujours ceux de la liste « À télécharger » (même identifiant, ou même titre, artiste et durée)
+                let queued = Set(app.downloads.jobs.map(\.id)), index = app.downloads.index
+                let taken = Set(out.map(\.id))
+                for t in theirs where !taken.contains(t.id) && !app.library.ids.contains(t.id) && !songs.has(title: t.title, artist: t.artist, dur: t.dur)
+                    && (queued.contains(t.id) || index.has(title: t.title, artist: t.artist, dur: t.dur)) {
+                    out.append(t)
+                }
+                return out
             }
         }
 
@@ -324,7 +368,7 @@ final class SyncCoordinator {
                 // Format illisible sur iPhone (Opus…) : refusé, l'iPhone le redemandera en M4A (l'autre appareil le convertit)
                 guard Playable.canPlay(info.ext) || Playable.canPlay((info.name as NSString).pathExtension) else { return false }
                 // Déjà là sous un autre identifiant (même titre, artiste et durée) : pas de copie
-                if SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) }).has(title: info.title, artist: info.artist, dur: info.dur) { return true }
+                if SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) }).has(title: info.title, artist: info.artist, dur: info.dur) { app.downloads.prune(); return true }
                 // Le nom vient de l'autre appareil : jamais de dossier, ni de caractère interdit
                 let ext = String(info.ext.filter { $0.isLetter || $0.isNumber }.prefix(5)).lowercased()
                 var stem = String(((info.name.components(separatedBy: CharacterSet(charactersIn: "/\\")).last ?? "") as NSString).deletingPathExtension
@@ -345,6 +389,7 @@ final class SyncCoordinator {
                 let size = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? Int64) ?? info.size
                 app.library.add(info.localTrack(fileName: name, size: size))
                 app.downloads.cancel(info.id)
+                app.downloads.prune()
                 return true
             }
         }

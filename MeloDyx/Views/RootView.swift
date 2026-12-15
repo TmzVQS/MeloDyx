@@ -1,7 +1,7 @@
 import MeloKit
 import SwiftUI
 
-enum MainTab: Hashable { case home, library, search }
+enum MainTab: Hashable { case home, library, downloads, search }
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -46,6 +46,7 @@ struct RootView: View {
             switch e {
             case "recherche": tab = .search
             case "biblio": tab = .library
+            case "telecharger": tab = .downloads
             case "reglages": app.showSettings = true
             case "lecteur": app.showPlayer = true
             case "jumeler":
@@ -73,6 +74,8 @@ struct RootView: View {
             TabView(selection: $tab) {
                 Tab("Accueil", systemImage: "house.fill", value: MainTab.home) { stack(.home, profile: true) { HomeView() } }
                 Tab("Bibliothèque", systemImage: "square.stack.fill", value: MainTab.library) { stack(.library, profile: true) { LibraryView() } }
+                Tab("À télécharger", systemImage: "arrow.down.circle.fill", value: MainTab.downloads) { stack(.downloads) { DownloadsView() } }
+                    .badge(app.downloads.jobs.count)
                 Tab("Rechercher", systemImage: "magnifyingglass", value: MainTab.search, role: .search) { stack(.search) { SearchView() } }
             }
         } else {
@@ -81,6 +84,9 @@ struct RootView: View {
                     .tabItem { Label("Accueil", systemImage: "house.fill") }.tag(MainTab.home)
                 stack(.library, profile: true) { LibraryView() }
                     .tabItem { Label("Bibliothèque", systemImage: "square.stack.fill") }.tag(MainTab.library)
+                stack(.downloads) { DownloadsView() }
+                    .tabItem { Label("À télécharger", systemImage: "arrow.down.circle.fill") }.tag(MainTab.downloads)
+                    .badge(app.downloads.jobs.count)
                 stack(.search) { SearchView() }
                     .tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(MainTab.search)
             }

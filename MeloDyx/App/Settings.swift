@@ -98,7 +98,14 @@ final class Settings {
         downloadsPaused = d.bool(forKey: "dlPaused")
         pins = d.stringArray(forKey: "pins") ?? []
         shuffleDiscoveries = d.object(forKey: "shuffleDiscoveries") as? Bool ?? true
-        sync = (d.data(forKey: "syncSettings")).flatMap { try? JSONDecoder().decode(SyncSettings.self, from: $0) } ?? SyncSettings()
+        var syncS = (d.data(forKey: "syncSettings")).flatMap { try? JSONDecoder().decode(SyncSettings.self, from: $0) } ?? SyncSettings()
+        // Depuis la 1.4.0 : ce sont les ordinateurs qui téléchargent pour l'iPhone (une fois, réglable ensuite)
+        if !d.bool(forKey: "telechargementParOrdi") {
+            d.set(true, forKey: "telechargementParOrdi")
+            syncS.source = .wifi
+            if let e = try? JSONEncoder().encode(syncS) { d.set(e, forKey: "syncSettings") }
+        }
+        sync = syncS
         deviceName = d.string(forKey: "deviceName") ?? UIDevice.current.name
         if let id = d.string(forKey: "deviceID") { deviceID = id } else {
             deviceID = UUID().uuidString.lowercased(); d.set(deviceID, forKey: "deviceID")

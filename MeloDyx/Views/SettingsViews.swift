@@ -217,36 +217,92 @@ struct EqualizerView: View {
 
 // MARK: - Téléchargements
 
+/// La liste « À télécharger » (onglet) : ce que l'ordinateur télécharge pour l'iPhone, modifiable ;
+/// en attendant, chaque titre s'écoute en ligne.
 struct DownloadsView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let d = app.downloads!
+        let byComputer = app.settings.sync.source != .internet
         List {
             Section {
-                Toggle("En pause", isOn: Binding(get: { app.settings.downloadsPaused }, set: { d.setPaused($0) }))
-                if app.settings.wifiOnly && !d.onWiFi { Label("En attente du Wi-Fi", systemImage: "wifi.slash").foregroundStyle(.orange) }
-                if app.settings.sync.source == .wifi { Label("Morceaux reçus de tes appareils seulement (Mes appareils)", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary) }
-            }
-            if d.jobs.isEmpty { Placeholder(icon: "checkmark.circle", title: "Rien à télécharger") }
-            ForEach(d.jobs) { j in
-                HStack {
-                    CoverView(song: j.song, size: 40)
-                    VStack(alignment: .leading) {
-                        Text(j.song.title).lineLimit(1)
-                        Text(label(j.state)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if byComputer {
+                    if app.sync.downloaders.isEmpty {
+                        Label("Jumelle MeloDyx sur ton ordinateur (Réglages › Mes appareils) : c'est lui qui télécharge, puis envoie les morceaux à l'iPhone par le Wi-Fi.", systemImage: "desktopcomputer")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    if case .downloading(let p) = j.state { ProgressView(value: p).frame(width: 60) }
+                    ForEach(app.sync.downloaders) { p in
+                        HStack {
+                            Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
+                            VStack(alignment: .leading) {
+                                Text(p.name)
+                                Text(status(p)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                    }
+                    if !d.jobs.isEmpty && !app.sync.downloaders.isEmpty {
+                        Button { Task { await app.sync.askComputers(force: true); await app.sync.syncAllSoon(reason: "à télécharger") } } label: {
+                            Label("Envoyer la liste maintenant", systemImage: "paperplane")
+                        }
+                    }
+                } else {
+                    Toggle("En pause", isOn: Binding(get: { app.settings.downloadsPaused }, set: { d.setPaused($0) }))
+                    if app.settings.wifiOnly && !d.onWiFi { Label("En attente du Wi-Fi", systemImage: "wifi.slash").foregroundStyle(.orange) }
                 }
-                .swipeActions { Button("Annuler", role: .destructive) { d.cancel(j.id) } }
+            } footer: {
+                if byComputer { Text("Dès que l'iPhone et l'ordinateur sont sur le même Wi-Fi, l'ordinateur télécharge la liste et envoie les morceaux. Ils s'écoutent en ligne en attendant.") }
+            }
+            Section {
+                if d.jobs.isEmpty {
+                    Placeholder(icon: "checkmark.circle", title: "Rien à télécharger", text: "Choisis « Télécharger » sur un titre, un album ou une playlist.")
+                }
+                ForEach(d.jobs) { j in
+                    Button { play(j) } label: {
+                        HStack {
+                            CoverView(song: j.song, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(j.song.title).lineLimit(1).foregroundStyle(.primary)
+                                Text("\(j.song.artist) · \(label(j.state))").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            Spacer()
+                            if case .downloading(let p) = j.state { ProgressView(value: p).frame(width: 60) }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu { SongMenuItems(song: j.song, playlistID: nil) }
+                    .swipeActions { Button("Retirer", role: .destructive) { d.cancel(j.id) } }
+                }
+            } header: {
+                if !d.jobs.isEmpty { Text("\(d.jobs.count) titre(s)") }
             }
         }
-        .navigationTitle("Téléchargements")
+        .navigationTitle("À télécharger")
         .toolbar {
-            Menu {
-                Button("Réessayer les échecs") { d.retryFailed() }
-                Button("Tout annuler", role: .destructive) { d.cancelAll() }
-            } label: { Image(systemName: "ellipsis.circle") }
+            if !d.jobs.isEmpty {
+                Menu {
+                    Button { play(nil) } label: { Label("Tout écouter", systemImage: "play.fill") }
+                    if d.jobs.contains(where: { if case .failed = $0.state { true } else { false } }) {
+                        Button { d.retryFailed() } label: { Label("Réessayer les échecs", systemImage: "arrow.clockwise") }
+                    }
+                    Button(role: .destructive) { d.cancelAll() } label: { Label("Tout retirer", systemImage: "trash") }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+        }
+    }
+
+    /// Écoute en ligne en attendant le fichier.
+    private func play(_ j: DownloadJob?) {
+        let songs = app.downloads.jobs.map(\.song)
+        let i = j.flatMap { j in songs.firstIndex { $0.id == j.id } } ?? 0
+        app.player.play(songs, startAt: i)
+    }
+
+    private func status(_ p: Peer) -> String {
+        switch app.sync.states[p.id] {
+        case .syncing(let s): return s
+        case .failed(let e): return "Pas joignable pour l'instant (\(e))"
+        case .ok(let t): return "Vu \(t.formatted(.relative(presentation: .named)))"
+        default: return p.lastSeen.map { "Vu \($0.formatted(.relative(presentation: .named)))" } ?? "Pas encore vu sur ce Wi-Fi"
         }
     }
 
@@ -256,8 +312,9 @@ struct DownloadsView: View {
         case .downloading(let p): "\(Int(p * 100)) %"
         case .tagging: "Pochette et infos…"
         case .failed(let e): "Échec : \(e)"
-        case .waitingForDevice: "Attend tes appareils (Wi-Fi)"
+        case .waitingForDevice: "Attend ton ordinateur"
         case .waitingForWiFi: "Attend le Wi-Fi"
+        case .requested(let n): "Demandé à \(n)"
         }
     }
 }

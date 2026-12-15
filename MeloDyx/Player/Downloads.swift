@@ -5,13 +5,15 @@ import Network
 import Observation
 import UIKit
 
-struct DownloadJob: Identifiable, Hashable {
-    enum State: Hashable { case waiting, downloading(Double), tagging, failed(String), waitingForDevice, waitingForWiFi }
+struct DownloadJob: Identifiable, Hashable, Codable {
+    /// `requested` : demandé à un ordinateur (son nom), qui le télécharge et l'envoie à la synchro suivante.
+    enum State: Hashable, Codable { case waiting, downloading(Double), tagging, failed(String), waitingForDevice, waitingForWiFi, requested(String) }
     var id: String { song.id }
     var song: Song
     var state: State = .waiting
     /// Playlist à compléter (pour l'afficher).
     var playlistID: String?
+    var requestedBy: String? { if case .requested(let n) = state { n } else { nil } }
 }
 
 /// File des téléchargements : jusqu'à 6 à la fois, en Wi-Fi seulement si demandé, pause et reprise.
@@ -19,7 +21,11 @@ struct DownloadJob: Identifiable, Hashable {
 @MainActor
 @Observable
 final class DownloadManager {
-    private(set) var jobs: [DownloadJob] = []
+    /// La liste « À télécharger », gardée d'un lancement à l'autre jusqu'à l'arrivée de chaque morceau.
+    private(set) var jobs: [DownloadJob] = [] {
+        didSet { if oldValue.map(\.id) != jobs.map(\.id) || oldValue.map(\.requestedBy) != jobs.map(\.requestedBy) { save() } }
+    }
+    private let file: URL
     private(set) var onWiFi = true
     private(set) var online = true
     private var running: Set<String> = []
@@ -29,6 +35,15 @@ final class DownloadManager {
 
     init(app: AppModel) {
         self.app = app
+        file = app.dataFolder.appendingPathComponent("a-telecharger.json")
+        if let d = try? Data(contentsOf: file), let list = try? JSONDecoder().decode([DownloadJob].self, from: d) {
+            // Un téléchargement coupé (appli fermée) repart du début ; une demande à un ordinateur reste
+            jobs = list.map { j in
+                var j = j
+                switch j.state { case .failed, .requested: break; default: j.state = .waiting }
+                return j
+            }
+        }
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 self?.online = path.status == .satisfied
@@ -50,6 +65,39 @@ final class DownloadManager {
         }
     }
 
+    private func save() {
+        if let d = try? JSONEncoder().encode(jobs) { try? d.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    }
+
+    /// Morceaux à faire télécharger par un ordinateur (ceux que l'iPhone ne télécharge pas lui-même).
+    var forComputers: [Song] {
+        jobs.filter { j in
+            switch j.state {
+            case .waitingForDevice, .requested: return true
+            case .failed: return app.settings.sync.source == .wifi
+            default: return false
+            }
+        }.map(\.song)
+    }
+
+    /// Demandés à un ordinateur : la liste montre lequel.
+    func markRequested(_ ids: [String], by name: String) {
+        let set = Set(ids)
+        for i in jobs.indices where set.contains(jobs[i].id) && !running.contains(jobs[i].id) { jobs[i].state = .requested(name) }
+    }
+
+    /// Retire ce qui est arrivé sur l'iPhone (reçu d'un appareil, même sous un autre identifiant).
+    func prune() {
+        let have = app.library.ids
+        let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
+        jobs.removeAll { j in
+            !running.contains(j.id) && (have.contains(j.id) || songs.has(title: j.song.title, artist: j.song.artist, dur: j.song.durationSec))
+        }
+    }
+
+    /// Titres de la liste, reconnus par leur contenu (pour les recevoir même sous un autre identifiant).
+    var index: SongIndex { SongIndex(jobs.map { ($0.song.title, $0.song.artist, $0.song.durationSec) }) }
+
     var pending: [DownloadJob] { jobs }
     var activeCount: Int { running.count }
     func isQueued(_ id: String) -> Bool { jobs.contains { $0.id == id } }
@@ -70,6 +118,8 @@ final class DownloadManager {
             added += 1
         }
         pump()
+        // Un ordinateur sur le Wi-Fi s'en occupe tout de suite
+        if added > 0 && app.settings.sync.source != .internet { Task { await app.sync.askComputers(force: true) } }
         return added
     }
 
@@ -87,7 +137,10 @@ final class DownloadManager {
         let s = app.settings
         for i in jobs.indices where !running.contains(jobs[i].id) {
             if case .failed = jobs[i].state { continue }
-            if s.sync.source == .wifi { jobs[i].state = .waitingForDevice; continue }
+            if s.sync.source == .wifi {
+                if case .requested = jobs[i].state {} else { jobs[i].state = .waitingForDevice }
+                continue
+            }
             if s.wifiOnly && !onWiFi { jobs[i].state = .waitingForWiFi; continue }
             if jobs[i].state != .waiting { jobs[i].state = .waiting }
         }
