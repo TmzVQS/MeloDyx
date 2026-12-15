@@ -1,3 +1,4 @@
+// Plus utilisé : depuis la 1.3.24 l'icône vient de l'image fournie (fond sombre, note rose), recadrée pour iOS.
 // Dessine l'icône de MeloDyx dans le style des icônes d'Apple (dégradé doux, symbole blanc épais et centré),
 // avec les couleurs de MeloDyx (rose → framboise) : swift tools/make-icon.swift chemin.png
 import AppKit
