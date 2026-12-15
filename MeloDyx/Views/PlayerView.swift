@@ -10,6 +10,8 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var page: Page = .cover
     @State private var colors: [Color] = [Color(white: 0.28), Color(white: 0.12)]
+    /// Glissé vers le bas en cours (le lecteur suit le doigt, comme dans Musique)
+    @State private var dragY: CGFloat = 0
 
     enum Page { case cover, lyrics, queue }
 
@@ -19,11 +21,10 @@ struct PlayerView: View {
             if let cur = p.current {
                 let local = app.localTrack(for: cur.song)
                 VStack(spacing: 0) {
-                    // Poignée : toucher ou glisser vers le bas ferme le lecteur (le glissé marche aussi partout sous iOS 18+)
+                    // Poignée : la toucher ferme le lecteur ; glisser vers le bas le ferme depuis n'importe où
                     Capsule().fill(.white.opacity(0.45)).frame(width: 36, height: 5).padding(.top, 10).padding(.bottom, 6)
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                         .onTapGesture { dismiss() }
-                        .gesture(DragGesture(minimumDistance: 10).onEnded { if $0.translation.height > 40 { dismiss() } })
                         .accessibilityLabel("Fermer le lecteur").accessibilityAddTraits(.isButton)
                     if page == .cover {
                         GeometryReader { g in
@@ -94,16 +95,45 @@ struct PlayerView: View {
         }
         .environment(\.colorScheme, .dark)
         .tint(.white)
-        .presentationDragIndicator(.hidden)
-        .presentationBackground {
+        .background {
             LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
                 .overlay(Color.black.opacity(0.12))
                 .animation(.easeInOut(duration: 0.6), value: colors)
+                .ignoresSafeArea()
         }
+        .mask { RoundedRectangle(cornerRadius: dragY > 0 ? 40 : 0, style: .continuous).ignoresSafeArea() }
+        .scaleEffect(1 - min(dragY, 400) / 4000, anchor: .top)
+        .offset(y: dragY)
+        // Notre propre glissé : celui d'iOS (lié au zoom) ne part pas des boutons ni de la pochette animée,
+        // et se bloquait parfois après un glissé annulé.
+        .simultaneousGesture(dismissDrag)
+        .interactiveDismissDisabled()
+        .presentationDragIndicator(.hidden)
+        .presentationBackground(.clear)
         .task(id: p.current?.song.id) {
             guard let cur = p.current else { return }
             if let c = await app.covers.palette(for: cur.song, local: app.localTrack(for: cur.song)) { colors = c }
         }
+    }
+
+    /// Glisser vers le bas : le lecteur suit le doigt, se ferme au-delà de 120 pt ou d'un geste vif, sinon revient.
+    /// Sur les paroles et la file (qui défilent), seul le haut du lecteur sert de poignée.
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { v in
+                let t = v.translation
+                guard t.height > 0, t.height > abs(t.width) * 1.3 || dragY > 0 else { return }
+                if page != .cover && v.startLocation.y > 200 { return }
+                dragY = t.height
+            }
+            .onEnded { v in
+                guard dragY > 0 else { return }
+                if dragY > 120 || v.predictedEndTranslation.height > 300 {
+                    dismiss()
+                } else {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { dragY = 0 }
+                }
+            }
     }
 
     /// Titre et artiste, favori et menu (dans des pastilles) ; en petit au-dessus des paroles et de la file.
