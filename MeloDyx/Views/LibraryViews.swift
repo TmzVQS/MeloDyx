@@ -6,6 +6,7 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @State private var debugPlaylist: String?
+    @State private var debugSongs = false
 
     private static let rows: [(LibraryTab, String)] = [(.PLAYLISTS, "music.note.list"), (.ARTISTS, "music.mic"),
                                                        (.ALBUMS, "square.stack"), (.SONGS, "music.note")]
@@ -43,8 +44,10 @@ struct LibraryView: View {
         .navigationTitle("Bibliothèque")
         #if DEBUG
         .navigationDestination(item: $debugPlaylist) { PlaylistDetailView(playlistID: $0) }
+        .navigationDestination(isPresented: $debugSongs) { LibraryCategoryView(tab: .SONGS) }
         .task {
             let a = CommandLine.arguments
+            if a.contains("-meloChoisir") { try? await Task.sleep(nanoseconds: 1_000_000_000); debugSongs = true }
             if let i = a.firstIndex(of: "-meloEcran"), i + 1 < a.count, a[i + 1].hasPrefix("playlist:") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 debugPlaylist = app.playlists.all.first { $0.name == String(a[i + 1].dropFirst(9)) }?.id
@@ -121,6 +124,7 @@ struct SongsList: View {
     let filter: String
     @State private var selection = Set<String>()
     @State private var editing = false
+    @State private var confirmDelete = false
 
     var body: some View {
         let tracks = sorted(app.library.displayTracks.filter(matches))
@@ -148,20 +152,40 @@ struct SongsList: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button(editing ? "OK" : "Choisir") { editing.toggle(); selection = [] }
             }
-            if editing && !selection.isEmpty {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    let songs = tracks.filter { selection.contains($0.id) }.map(\.song)
-                    Button { app.sheet = .addToPlaylist(songs) } label: { Image(systemName: "music.note.list") }
-                    Spacer()
-                    Button { app.player.playNext(songs) } label: { Image(systemName: "text.line.first.and.arrowtriangle.forward") }
-                    Spacer()
-                    Button { app.player.addToQueue(songs) } label: { Image(systemName: "text.append") }
-                    Spacer()
-                    Button(role: .destructive) { app.deleteTracks(selection); selection = []; editing = false } label: { Image(systemName: "trash") }
+            if editing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    let all = selection.count == tracks.count && !tracks.isEmpty
+                    Button(all ? "Aucun" : "Tout") { selection = all ? [] : Set(tracks.map(\.id)) }
+                }
+            }
+        }
+        // Barre d'actions au-dessus des onglets : une barre d'outils « du bas » serait cachée par la barre d'onglets
+        .safeAreaInset(edge: .bottom) {
+            if editing {
+                let songs = tracks.filter { selection.contains($0.id) }.map(\.song)
+                SelectionBar(count: songs.count) {
+                    app.sheet = .addToPlaylist(songs); editing = false; selection = []
+                } playNext: {
+                    app.player.playNext(songs); app.say("\(songs.count) à la suite"); editing = false; selection = []
+                } queue: {
+                    app.player.addToQueue(songs); app.say("\(songs.count) ajoutés à la file"); editing = false; selection = []
+                } delete: {
+                    confirmDelete = true
+                }
+                .confirmationDialog(songs.count == 1 ? "Supprimer ce morceau de l'iPhone ?" : "Supprimer ces \(songs.count) morceaux de l'iPhone ?",
+                                    isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Supprimer", role: .destructive) { app.deleteTracks(selection); selection = []; editing = false }
+                    Button("Annuler", role: .cancel) {}
                 }
             }
         }
         .environment(\.editMode, .constant(editing ? .active : .inactive))
+        #if DEBUG
+        .task {
+            // Captures : -meloChoisir sélectionne les 3 premiers morceaux
+            if CommandLine.arguments.contains("-meloChoisir") { editing = true; selection = Set(tracks.prefix(3).map(\.id)) }
+        }
+        #endif
     }
 
     private func matches(_ t: LocalTrack) -> Bool {
@@ -177,6 +201,46 @@ struct SongsList: View {
         case .MOST_PLAYED: list.sorted { (app.history.stat($0.id)?.count ?? 0) > (app.history.stat($1.id)?.count ?? 0) }
         case .DURATION: list.sorted { $0.durationSec > $1.durationSec }
         }
+    }
+}
+
+/// Barre affichée pendant une sélection : nombre choisi et actions groupées, avec leur nom
+struct SelectionBar: View {
+    let count: Int
+    let addToPlaylist: () -> Void
+    let playNext: () -> Void
+    let queue: () -> Void
+    let delete: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(count == 0 ? "Touche les morceaux à choisir" : count == 1 ? "1 morceau choisi" : "\(count) morceaux choisis")
+                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            HStack(spacing: 0) {
+                action("Playlist", "music.note.list", addToPlaylist)
+                action("À la suite", "text.line.first.and.arrowtriangle.forward", playNext)
+                action("File", "text.append", queue)
+                action("Supprimer", "trash", delete, role: .destructive)
+            }
+            .disabled(count == 0).opacity(count == 0 ? 0.4 : 1)
+        }
+        .padding(.top, 8).padding(.bottom, 6)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void, role: ButtonRole? = nil) -> some View {
+        Button(role: role, action: run) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.title3)
+                Text(title).font(.caption2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(role == .destructive ? AnyShapeStyle(.red) : AnyShapeStyle(Color.accentColor))
     }
 }
 
