@@ -47,6 +47,7 @@ struct LibraryView: View {
         .navigationDestination(isPresented: $debugSongs) { LibraryCategoryView(tab: .SONGS) }
         .task {
             let a = CommandLine.arguments
+            if a.contains("-meloCarres") { app.settings.gridTabs.insert(LibraryTab.SONGS.rawValue) }
             if a.contains("-meloChoisir") { try? await Task.sleep(nanoseconds: 1_000_000_000); debugSongs = true }
             if let i = a.firstIndex(of: "-meloEcran"), i + 1 < a.count, a[i + 1].hasPrefix("playlist:") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -127,7 +128,7 @@ struct SongsList: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        let tracks = sorted(app.library.displayTracks.filter(matches))
+        let tracks = Self.sorted(app.library.displayTracks.filter(matches), app: app)
         List(selection: editing ? $selection : nil) {
             if tracks.isEmpty {
                 Placeholder(icon: "music.note", title: "Aucun morceau sur l'iPhone",
@@ -192,7 +193,7 @@ struct SongsList: View {
         filter.isEmpty || [t.title, t.artist, t.album].contains { $0.localizedCaseInsensitiveContains(filter) }
     }
 
-    private func sorted(_ list: [LocalTrack]) -> [LocalTrack] {
+    static func sorted(_ list: [LocalTrack], app: AppModel) -> [LocalTrack] {
         switch app.settings.librarySort {
         case .DATE_ADDED: list.sorted { $0.addedAt > $1.addedAt }
         case .TITLE: list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -267,27 +268,83 @@ private let tileColumns = [GridItem(.adaptive(minimum: 104), spacing: 12, alignm
 struct SongsGrid: View {
     @Environment(AppModel.self) private var app
     let filter: String
+    @State private var selection = Set<String>()
+    @State private var editing = false
+    @State private var confirmDelete = false
+
     var body: some View {
-        let tracks = app.library.displayTracks.filter { filter.isEmpty || [$0.title, $0.artist, $0.album].contains { $0.localizedCaseInsensitiveContains(filter) } }
-            .sorted { $0.addedAt > $1.addedAt }
+        let tracks = SongsList.sorted(app.library.displayTracks.filter { filter.isEmpty || [$0.title, $0.artist, $0.album].contains { $0.localizedCaseInsensitiveContains(filter) } }, app: app)
         ScrollView {
             if tracks.isEmpty { Placeholder(icon: "music.note", title: "Aucun morceau sur l'iPhone") }
             LazyVGrid(columns: tileColumns, spacing: 16) {
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
-                    Button { app.play(tracks, startAt: i) } label: {
-                        Tile(title: t.title, subtitle: t.artist) { w in CoverView(local: t, size: w, corner: 8) }
+                    let picked = selection.contains(t.id)
+                    Button {
+                        if editing { if picked { selection.remove(t.id) } else { selection.insert(t.id) } }
+                        else { app.play(tracks, startAt: i) }
+                    } label: {
+                        Tile(title: t.title, subtitle: t.artist) { w in
+                            CoverView(local: t, size: w, corner: 8)
+                                .opacity(editing && !picked ? 0.55 : 1)
+                                .overlay(alignment: .bottomTrailing) {
+                                    if editing {
+                                        Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                                            .font(.title2)
+                                            .foregroundStyle(picked ? Color.white : Color.white.opacity(0.9), picked ? Color.accentColor : Color.black.opacity(0.25))
+                                            .shadow(radius: 2)
+                                            .padding(6)
+                                    }
+                                }
+                        }
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
-                        InPlaylistsNote(song: t.song)
-                        Button { app.player.playNext([t.song]) } label: { Label("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") }
-                        Button { app.player.addToQueue([t.song]) } label: { Label("Ajouter à la file", systemImage: "text.append") }
-                        Button { app.sheet = .addToPlaylist([t.song]) } label: { Label("Ajouter à une playlist", systemImage: "music.note.list") }
+                        if !editing {
+                            InPlaylistsNote(song: t.song)
+                            Button { app.player.playNext([t.song]) } label: { Label("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                            Button { app.player.addToQueue([t.song]) } label: { Label("Ajouter à la file", systemImage: "text.append") }
+                            Button { app.sheet = .addToPlaylist([t.song]) } label: { Label("Ajouter à une playlist", systemImage: "music.note.list") }
+                        }
                     }
                 }
             }
             .padding()
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(editing ? "OK" : "Choisir") { editing.toggle(); selection = [] }
+            }
+            if editing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    let all = selection.count == tracks.count && !tracks.isEmpty
+                    Button(all ? "Aucun" : "Tout") { selection = all ? [] : Set(tracks.map(\.id)) }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if editing {
+                let songs = tracks.filter { selection.contains($0.id) }.map(\.song)
+                SelectionBar(count: songs.count) {
+                    app.sheet = .addToPlaylist(songs); editing = false; selection = []
+                } playNext: {
+                    app.player.playNext(songs); app.say("\(songs.count) à la suite"); editing = false; selection = []
+                } queue: {
+                    app.player.addToQueue(songs); app.say("\(songs.count) ajoutés à la file"); editing = false; selection = []
+                } delete: {
+                    confirmDelete = true
+                }
+                .confirmationDialog(songs.count == 1 ? "Supprimer ce morceau de l'iPhone ?" : "Supprimer ces \(songs.count) morceaux de l'iPhone ?",
+                                    isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Supprimer", role: .destructive) { app.deleteTracks(selection); selection = []; editing = false }
+                    Button("Annuler", role: .cancel) {}
+                }
+            }
+        }
+        #if DEBUG
+        .task {
+            if CommandLine.arguments.contains("-meloChoisir") { editing = true; selection = Set(tracks.prefix(3).map(\.id)) }
+        }
+        #endif
     }
 }
 
