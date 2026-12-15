@@ -19,11 +19,12 @@ struct RootView: View {
             NavigationStack {
                 SettingsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { app.showSettings = false } } }
             }
+            .appSheets(.settings)
             .environment(app)
         }
         // Plein écran comme Musique : s'ouvre en zoomant depuis le mini-lecteur, se ferme en glissant vers le bas
-        .fullScreenCover(isPresented: $app.showPlayer) { PlayerView().environment(app).playerZoomDestination(playerNS) }
-        .sheet(item: $app.sheet) { s in sheetView(s).environment(app) }
+        .fullScreenCover(isPresented: $app.showPlayer) { PlayerView().appSheets(.player).environment(app).playerZoomDestination(playerNS) }
+        .appSheets(.root)
         .onChange(of: app.route) { _, r in
             guard let r else { return }
             app.showPlayer = false
@@ -47,6 +48,14 @@ struct RootView: View {
             case "biblio": tab = .library
             case "reglages": app.showSettings = true
             case "lecteur": app.showPlayer = true
+            case "jumeler":
+                app.showSettings = true
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                app.sheet = .scan(.domotech)
+            case "lecteur-ajouter":
+                app.showPlayer = true
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if let s = app.player.current?.song { app.sheet = .addToPlaylist([s]) }
             case "ajouter": if let t = app.library.tracks.first { app.sheet = .addToPlaylist([t.song]) }
             default:
                 if e.hasPrefix("playlist:") { tab = .library }
@@ -121,8 +130,34 @@ struct RootView: View {
         .animation(.spring, value: app.toast)
     }
 
-    @ViewBuilder private func sheetView(_ s: AppSheet) -> some View {
-        switch s {
+}
+
+/// Qui affiche les fenêtres de l'appli (`app.sheet`) : toujours celui du dessus. Une fenêtre demandée depuis les
+/// Réglages ou le grand lecteur doit s'ouvrir par-dessus eux, sinon iOS attend qu'on les referme.
+enum SheetHost { case root, settings, player }
+
+private struct AppSheetHost: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let host: SheetHost
+    private var owns: Bool {
+        let top: SheetHost = app.showPlayer ? .player : app.showSettings ? .settings : .root
+        return top == host
+    }
+    func body(content: Content) -> some View {
+        content.sheet(item: Binding(get: { owns ? app.sheet : nil }, set: { if owns { app.sheet = $0 } })) { s in
+            AppSheetView(sheet: s).environment(app)
+        }
+    }
+}
+
+extension View {
+    func appSheets(_ host: SheetHost) -> some View { modifier(AppSheetHost(host: host)) }
+}
+
+struct AppSheetView: View {
+    let sheet: AppSheet
+    var body: some View {
+        switch sheet {
         case .addToPlaylist(let songs): AddToPlaylistSheet(songs: songs)
         case .editTrack(let t): EditTrackSheet(track: t)
         case .importLink: ImportSheet()
