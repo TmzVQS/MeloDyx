@@ -148,6 +148,39 @@ final class LiveYouTubeTests: XCTestCase {
 }
 
 final class LinkTests: XCTestCase {
+    /// Écoute en ligne de titres précis, par le même chemin que l'appli : MELO_IDS="id1,id2" MELO_LIVE=1.
+    func testStreamIDs() async throws {
+        let ids = (ProcessInfo.processInfo.environment["MELO_IDS"] ?? "").split(separator: ",").map(String.init)
+        try XCTSkipIf(ids.isEmpty, "MELO_IDS vide")
+        for id in ids {
+            let dest = FileManager.default.temporaryDirectory.appendingPathComponent("ids-\(UUID().uuidString).m4a")
+            defer { try? FileManager.default.removeItem(at: dest) }
+            let t = Date()
+            do {
+                let s = try await YouTubeStreams.shared.download(id, to: dest)
+                let size = (try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
+                print("OK", id, s.itag, size, "octets en", Int(Date().timeIntervalSince(t)), "s")
+            } catch {
+                print("ÉCHEC", id, error.localizedDescription, "en", Int(Date().timeIntervalSince(t)), "s")
+            }
+        }
+    }
+
+    /// Client téléviseur seul (lecteur « tv » déchiffré) : MELO_LIVE=1.
+    func testTVClient() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MELO_LIVE"] == "1")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tvscript-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let script = try await PlayerScript.load(cacheFolder: dir, tv: true)
+        let s = try await InnerTube().tvPlayer("gYzTnsHpF9k", script: script)
+        let dest = dir.appendingPathComponent("tv.m4a")
+        try await ChunkedDownload.fetch(s, to: dest)
+        let size = (try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
+        print("TV OK", size)
+        XCTAssertGreaterThan(size, 1_000_000)
+    }
+
     func testLinks() {
         XCTAssertEqual(InnerTube.parseLink("https://music.youtube.com/watch?v=abc123&list=RDAMVM"), .video("abc123"))
         XCTAssertEqual(InnerTube.parseLink("regarde https://youtu.be/xyz?si=1"), .video("xyz"))

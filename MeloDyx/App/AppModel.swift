@@ -121,6 +121,68 @@ final class AppModel {
                 showPlayer = true
                 return
             }
+            // Diagnostic de l'écoute en ligne, client par client : -meloTest "flux:id1,id2"
+            if verb == "flux" {
+                let cache = dataFolder.appendingPathComponent("diag", isDirectory: true)
+                try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+                for id in q.split(separator: ",").map(String.init) {
+                    let dest = cache.appendingPathComponent(id + ".m4a")
+                    func size() -> Int { (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0 }
+                    InnerTube.shared.forget(id)
+                    do {
+                        let s = try await InnerTube.shared.player(id)
+                        let ip = URLComponents(url: s.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "ip" }?.value ?? "?"
+                        var probe = URLRequest(url: s.url); probe.setValue("bytes=0-1023", forHTTPHeaderField: "Range"); probe.setValue(s.userAgent, forHTTPHeaderField: "User-Agent")
+                        let code = ((try? await URLSession.shared.data(for: probe))?.1 as? HTTPURLResponse)?.statusCode ?? -1
+                        // Adresses de l'iPhone (le flux est lié à l'adresse qui l'a demandé)
+                        var mine: [String] = []
+                        var ifs: UnsafeMutablePointer<ifaddrs>?
+                        if getifaddrs(&ifs) == 0 {
+                            var p = ifs
+                            while let i = p {
+                                if let a = i.pointee.ifa_addr, a.pointee.sa_family == UInt8(AF_INET6) || a.pointee.sa_family == UInt8(AF_INET) {
+                                    var buf = [CChar](repeating: 0, count: 64)
+                                    getnameinfo(a, socklen_t(a.pointee.sa_len), &buf, 64, nil, 0, NI_NUMERICHOST)
+                                    let txt = String(cString: buf)
+                                    if !txt.hasPrefix("fe80") && !txt.hasPrefix("127.") && txt != "::1" { mine.append(String(cString: i.pointee.ifa_name) + "=" + txt) }
+                                }
+                                p = i.pointee.ifa_next
+                            }
+                            freeifaddrs(ifs)
+                        }
+                        print("MELOTEST \(id) ios sonde=\(code) même réseau=\(mine.contains { $0.hasPrefix("en0=") && ip.hasPrefix(String($0.dropFirst(4).prefix(19))) })")
+                        // Tranches de 1 Mo une par une, puis Wi-Fi seul
+                        for wifiOnly in [false, true] {
+                            let c = URLSessionConfiguration.ephemeral
+                            c.allowsCellularAccess = !wifiOnly
+                            let sess = URLSession(configuration: c)
+                            var codes: [Int] = []
+                            for k in 0..<4 {
+                                var r = URLRequest(url: s.url)
+                                r.setValue("bytes=\(k * 1_000_000)-\(k * 1_000_000 + 999_999)", forHTTPHeaderField: "Range")
+                                r.setValue(s.userAgent, forHTTPHeaderField: "User-Agent")
+                                codes.append(((try? await sess.data(for: r))?.1 as? HTTPURLResponse)?.statusCode ?? -1)
+                            }
+                            print("MELOTEST \(id) tranches wifiSeul=\(wifiOnly) \(codes) ua=\(s.userAgent.prefix(25)) taille=\(s.contentLength)")
+                        }
+                        do { try await ChunkedDownload.fetch(s, to: dest); print("MELOTEST \(id) ios OK itag=\(s.itag) \(size()) o") }
+                        catch { print("MELOTEST \(id) ios flux ÉCHEC \(error.localizedDescription) itag=\(s.itag)") }
+                    } catch { print("MELOTEST \(id) ios fiche ÉCHEC \(error.localizedDescription)") }
+                    do {
+                        let s = try await InnerTube.shared.tvPlayer(id, script: PlayerScript.load(cacheFolder: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0], tv: true))
+                        do { try await ChunkedDownload.fetch(s, to: dest); print("MELOTEST \(id) tv OK \(size()) o") }
+                        catch { print("MELOTEST \(id) tv flux ÉCHEC \(error.localizedDescription)") }
+                    } catch { print("MELOTEST \(id) tv fiche ÉCHEC \(error.localizedDescription)") }
+                    do {
+                        let s = try await YouTubeStreams.shared.webStream(id)
+                        do { try await ChunkedDownload.fetch(s, to: dest); print("MELOTEST \(id) web OK \(size()) o") }
+                        catch { print("MELOTEST \(id) web flux ÉCHEC \(error.localizedDescription)") }
+                    } catch { print("MELOTEST \(id) web fiche ÉCHEC \(error.localizedDescription)") }
+                    try? FileManager.default.removeItem(at: dest)
+                }
+                print("MELOTEST fin")
+                return
+            }
             // Mesure : lecture, lecteur fermé (-meloEcran lecteur pour l'ouvrir)
             if verb == "lecture" {
                 await scanLibrary()
