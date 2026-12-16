@@ -57,9 +57,10 @@ object PlaylistSync {
             val current = app.playlists.all.value.firstOrNull { it.id == p.id } ?: return Result.NotSyncable
             val (saved, added) = app.playlists.saveImportedCounting(current.name, key, tracks)
             if (saved.autoDownload) {
+                // Un titre supprimé n'est repris que s'il a été remis à la main dans la playlist depuis
                 val missing = app.playlists.all.value.firstOrNull { it.id == saved.id }?.entries
-                    ?.mapNotNull { it.toTrack() }?.filterNot(isOnPhone)
-                    ?.filterNot { DeletedTracks.wasDeleted(it.id, it.title, it.artist, it.durationSec) }.orEmpty()
+                    ?.filterNot { DeletedTracks.wasDeleted(it.id, it.title, it.artist, it.durationSec, it.addedAt) }
+                    ?.mapNotNull { it.toTrack() }?.filterNot(isOnPhone).orEmpty()
                 app.downloads.enqueueAll(missing)
             }
             Result.Done(added)

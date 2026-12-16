@@ -341,10 +341,11 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         }
     }
 
+    /** Titres des playlists suivies absents d'ici ; un titre supprimé n'est repris que s'il a été remis à la main depuis. */
     private fun downloadMissing() {
         val have = app.downloads.downloadedIds.value
         app.playlists.all.value.filter { it.autoDownload && !it.isSmart }.flatMap { it.entries }
-            .filter { it.id !in have && !it.isLocalOnly && !DeletedTracks.wasDeleted(it.id, it.title, it.artist, it.durationSec) }.distinctBy { it.id }
+            .filter { it.id !in have && !it.isLocalOnly && !DeletedTracks.wasDeleted(it.id, it.title, it.artist, it.durationSec, it.addedAt) }.distinctBy { it.id }
             .mapNotNull { it.toTrack() }.forEach { app.downloads.enqueue(it) }
     }
 
