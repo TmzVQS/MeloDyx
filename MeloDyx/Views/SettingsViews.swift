@@ -49,6 +49,9 @@ struct SettingsView: View {
             }
             Section("Bibliothèque") {
                 NavigationLink { StorageView() } label: { Text("Stockage, doublons, libérer de la place") }
+                NavigationLink { RemovedTracksView() } label: {
+                    LabeledContent("Titres retirés des playlists", value: "\(app.playlists.removedByTrack().count)")
+                }
                 NavigationLink { RecapView() } label: { Text("Ton récap d'écoute") }
                 NavigationLink { HistorySettings() } label: { Text("Historique d'écoute") }
             }
@@ -538,5 +541,98 @@ struct DownloadAllMissingRow: View {
         .disabled(working)
         .task { missing = app.sync.missingEverywhere().count }
         if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
+    }
+}
+
+/// Les titres retirés des playlists (à la main, ici ou sur un autre appareil) : de quelles playlists, et les y remettre.
+struct RemovedTracksView: View {
+    @Environment(AppModel.self) private var app
+    @State private var picking: PlaylistEntry?
+
+    var body: some View {
+        let items = app.playlists.removedByTrack()
+        List {
+            if items.isEmpty {
+                ContentUnavailableView("Aucun titre retiré", systemImage: "checkmark.circle",
+                                       description: Text("Toutes tes playlists ont gardé leurs titres."))
+            } else {
+                Section {
+                    Button {
+                        var n = 0
+                        for (e, from) in items { for p in from { n += app.playlists.add(p.id, [e]) } }
+                        app.say("\(n) titre(s) remis")
+                    } label: { Label("Tout remettre là où c'était", systemImage: "arrow.uturn.backward") }
+                } footer: {
+                    Text("Touche un titre pour choisir les playlists où le remettre. Ce que tu remets ici est aussi remis sur tes autres appareils à la prochaine synchronisation.")
+                }
+                Section("\(items.count) titre(s)") {
+                    ForEach(items, id: \.entry.id) { e, from in
+                        SongRow(song: e.song, subtitle: "Retiré de : " + from.map(\.name).joined(separator: ", ")) { picking = e }
+                            .swipeActions {
+                                Button {
+                                    let n = from.reduce(0) { $0 + app.playlists.add($1.id, [e]) }
+                                    app.say("Remis dans \(n) playlist(s)")
+                                } label: { Label("Remettre", systemImage: "arrow.uturn.backward") }.tint(.accentColor)
+                            }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Titres retirés")
+        .sheet(item: $picking) { e in PlaylistPicker(entry: e).presentationDetents([.medium, .large]) }
+    }
+}
+
+/// Choix des playlists où mettre un titre : coche = le titre y est.
+private struct PlaylistPicker: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let entry: PlaylistEntry
+
+    var body: some View {
+        let lists = app.playlists.all.filter { !$0.isFavorites && !$0.isSmart }
+        let missing = lists.filter { p in !p.entries.contains { $0.id == entry.id } }
+        let removedFrom = missing.filter { $0.removed.contains(entry.id) }
+        NavigationStack {
+            List {
+                Section {
+                    if !removedFrom.isEmpty {
+                        Button("Remettre là où il a été retiré (\(removedFrom.count))") {
+                            for p in removedFrom { app.playlists.add(p.id, [entry]) }
+                            app.say("Remis dans \(removedFrom.count) playlist(s)")
+                        }
+                    }
+                    if !missing.isEmpty {
+                        Button("Mettre dans toutes les playlists (\(missing.count))") {
+                            for p in missing { app.playlists.add(p.id, [entry]) }
+                            app.say("Ajouté à \(missing.count) playlist(s)")
+                        }
+                    }
+                }
+                Section("Playlists") {
+                    ForEach(lists) { p in
+                        let inside = p.entries.contains { $0.id == entry.id }
+                        Button {
+                            if inside { app.playlists.remove(p.id, ids: [entry.id]) } else { app.playlists.add(p.id, [entry]) }
+                        } label: {
+                            HStack {
+                                Image(systemName: inside ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(inside ? Color.accentColor : .secondary)
+                                VStack(alignment: .leading) {
+                                    Text(p.name).foregroundStyle(.primary)
+                                    if !inside && p.removed.contains(entry.id) {
+                                        Text("Retiré" + (p.removedAt[entry.id].map { " le " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened) } ?? ""))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(entry.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
+        }
     }
 }

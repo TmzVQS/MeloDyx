@@ -486,10 +486,31 @@ final class AppModel {
         let dead = Set(deletedTracks.map(\.id))
         guard !dead.isEmpty else { return }
         let have = library.ids
+        let kept = library.tracks.map(library.display)
         for p in playlists.all where !p.isSmart && p.deletedAt == 0 {
-            let ids = Set(p.entries.map(\.id).filter { dead.contains($0) && !have.contains($0) })
+            let gone = p.entries.filter { dead.contains($0.id) && !have.contains($0.id) }
+            guard !gone.isEmpty else { continue }
+            // Doublon supprimé dont l'autre copie est gardée : la playlist pointe vers la copie au lieu de perdre le
+            // titre (avant la 1.4.3, il était retiré de toutes les playlists où la copie gardée n'était pas déjà)
+            var swaps: [String: PlaylistEntry] = [:]
+            for e in gone {
+                if let t = kept.first(where: { $0.id != e.id && Self.sameSong($0, e) }) {
+                    swaps[e.id] = PlaylistEntry(id: t.id, title: t.title, artist: t.artist, durationSec: t.durationSec, thumbnailUrl: t.thumbnailUrl ?? e.thumbnailUrl)
+                }
+            }
+            playlists.swap(p.id, swaps)
+            let ids = Set(gone.map(\.id)).subtracting(swaps.keys)
             if !ids.isEmpty { playlists.remove(p.id, ids: ids) }
         }
+    }
+
+    /// Même morceau : titre identique, artiste identique ou qui commence pareil (« X feat. Y »), durée à 4 s près.
+    static func sameSong(_ t: LocalTrack, _ e: PlaylistEntry) -> Bool {
+        guard TextTools.norm(t.title) == TextTools.norm(e.title) else { return false }
+        let (x, y) = (TextTools.norm(t.artist), TextTools.norm(e.artist))
+        let (s, l) = x.count <= y.count ? (x, y) : (y, x)
+        guard !s.isEmpty, s == l || l.hasPrefix(s + " ") else { return false }
+        return e.durationSec == 0 || t.durationSec == 0 || abs(t.durationSec - e.durationSec) <= 4
     }
 
     func deleteTracks(_ ids: Set<String>) {

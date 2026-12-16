@@ -405,6 +405,36 @@ public final class PlaylistStore {
         if changed { commit(list, keepOrder: true) }
     }
 
+    /// Remplace des titres par une autre version (même place) dans une playlist, sans compter de retrait :
+    /// un doublon supprimé dont l'autre copie est gardée. Si la copie y est déjà, l'ancienne ligne disparaît.
+    public func swap(_ playlistID: String, _ replacements: [String: PlaylistEntry]) {
+        guard !replacements.isEmpty else { return }
+        update(playlistID) { p in
+            var present = Set(p.entries.map(\.id))
+            p.entries = p.entries.compactMap { e in
+                guard let n = replacements[e.id] else { return e }
+                if present.contains(n.id) { return nil }
+                present.insert(n.id)
+                var x = n; x.addedAt = nowMillis(); return x
+            }
+        }
+    }
+
+    /// Titres retirés de chaque playlist (hors favoris, playlists intelligentes et corbeille), par titre.
+    public func removedByTrack() -> [(entry: PlaylistEntry, from: [LocalPlaylist])] {
+        var order: [String] = []
+        var info: [String: (PlaylistEntry, [LocalPlaylist], Millis)] = [:]
+        for p in all where !p.isFavorites && !p.isSmart && p.deletedAt == 0 {
+            let present = Set(p.entries.map(\.id))
+            for e in p.removedEntries where p.removed.contains(e.id) && !present.contains(e.id) {
+                let at = p.removedAt[e.id] ?? p.updatedAt
+                if var cur = info[e.id] { cur.1.append(p); cur.2 = max(cur.2, at); info[e.id] = cur }
+                else { order.append(e.id); info[e.id] = (e, [p], at) }
+            }
+        }
+        return order.compactMap { info[$0] }.sorted { $0.2 > $1.2 }.map { ($0.0, $0.1) }
+    }
+
     // MARK: - Favoris
 
     public func isFavorite(_ id: String) -> Bool { favorites.entries.contains { $0.id == id } }

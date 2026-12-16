@@ -156,24 +156,38 @@ final class SyncCoordinator {
 
     @ObservationIgnored private var lastAsk: [String: Date] = [:]
 
-    /// La liste « À télécharger » est confiée aux ordinateurs joignables : ils téléchargent, puis envoient les
-    /// fichiers à l'iPhone. Redemandée à chaque rencontre tant que les morceaux ne sont pas arrivés.
+    /// L'ordinateur qui s'occupe de la liste « À télécharger », et quand il l'a acceptée pour la dernière fois.
+    @ObservationIgnored private var assigned: (id: String, at: Date)?
+    /// Sans nouvelles de lui depuis ce délai, un autre ordinateur reprend la liste.
+    private static let handOver: TimeInterval = 30 * 60
+
+    /// La liste « À télécharger » est confiée à UN ordinateur joignable (le même tant qu'il répond) : il télécharge,
+    /// puis envoie les fichiers à l'iPhone. Avant la 1.4.3 elle partait à chaque ordinateur tour à tour : le Mac et
+    /// l'autre PC téléchargeaient les mêmes morceaux et la mention « demandé à … » alternait.
     func askComputers(force: Bool = false) async {
-        for p in downloaders { await ask(p, force: force) }
+        let list = downloaders.sorted { a, _ in a.id == assigned?.id }
+        for p in list where await ask(p, force: force) { return }
     }
 
-    private func ask(_ p: Peer, force: Bool) async {
-        guard app.settings.sync.source != .internet else { return }
+    @discardableResult
+    private func ask(_ p: Peer, force: Bool) async -> Bool {
+        guard app.settings.sync.source != .internet else { return false }
         let songs = app.downloads.forComputers
-        guard !songs.isEmpty else { return }
-        if !force, let t = lastAsk[p.id], Date().timeIntervalSince(t) < 60 { return }
+        guard !songs.isEmpty else { return false }
+        if let a = assigned, a.id != p.id, Date().timeIntervalSince(a.at) < Self.handOver,
+           downloaders.contains(where: { $0.id == a.id }) { return false }
+        if !force, let t = lastAsk[p.id], Date().timeIntervalSince(t) < 60 { return assigned?.id == p.id }
         lastAsk[p.id] = Date()
         do {
             try await service.requestDownloads(songs, from: p)
+            assigned = (p.id, Date())
             app.downloads.markRequested(songs.map(\.id), by: p.name)
             note("\(songs.count) titre(s) demandé(s) à \(p.name)")
+            return true
         } catch {
+            if assigned?.id == p.id { assigned = nil }
             note("Demande à \(p.name) : \(error.localizedDescription)")
+            return false
         }
     }
 
