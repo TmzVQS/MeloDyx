@@ -47,7 +47,7 @@ struct RootView: View {
             case "recherche": tab = .search
             case "biblio": tab = .library
             case "telecharger": tab = .downloads
-            case "reglages": app.showSettings = true
+            case "reglages", "retires": app.showSettings = true
             case "lecteur": app.showPlayer = true
             case "jumeler":
                 app.showSettings = true

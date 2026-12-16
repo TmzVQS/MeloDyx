@@ -4,6 +4,12 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
+    /// Pour recompter les titres retirés quand la liste est vidée.
+    @AppStorage(RemovedList.purgeKey) private var removedPurgedAt = 0.0
+    #if DEBUG
+    /// Captures du simulateur : -meloEcran retires ouvre directement « Titres retirés ».
+    @State private var debugRemoved = CommandLine.arguments.contains("retires")
+    #endif
 
     var body: some View {
         @Bindable var s = app.settings
@@ -50,7 +56,7 @@ struct SettingsView: View {
             Section("Bibliothèque") {
                 NavigationLink { StorageView() } label: { Text("Stockage, doublons, libérer de la place") }
                 NavigationLink { RemovedTracksView() } label: {
-                    LabeledContent("Titres retirés des playlists", value: "\(app.playlists.removedByTrack().count)")
+                    LabeledContent("Titres retirés des playlists", value: "\(RemovedList(app).count)")
                 }
                 NavigationLink { RecapView() } label: { Text("Ton récap d'écoute") }
                 NavigationLink { HistorySettings() } label: { Text("Historique d'écoute") }
@@ -72,6 +78,9 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Réglages")
+        #if DEBUG
+        .navigationDestination(isPresented: $debugRemoved) { RemovedTracksView() }
+        #endif
     }
 }
 
@@ -544,122 +553,175 @@ struct DownloadAllMissingRow: View {
     }
 }
 
+/// Titres retirés des playlists, tels que les montre l'iPhone : ceux retirés avant « Vider la liste » sont cachés
+/// (ici seulement : le retrait lui-même reste, pour que la synchronisation ne les remette pas).
+@MainActor
+struct RemovedList {
+    static let purgeKey = "retraitsVidesLe"
+    typealias Item = (entry: PlaylistEntry, from: [LocalPlaylist])
+    /// Retirés à la main, le morceau est encore là ou ailleurs.
+    let kept: [Item]
+    /// Morceaux supprimés de l'appareil (ici ou sur un autre).
+    let deleted: [Item]
+    let deletedAt: [String: Millis]
+    var count: Int { kept.count + deleted.count }
+
+    init(_ app: AppModel) {
+        let purged = Millis(UserDefaults.standard.double(forKey: Self.purgeKey))
+        let all = app.playlists.removedByTrack().compactMap { e, from -> Item? in
+            let shown = from.filter { ($0.removedAt[e.id] ?? $0.updatedAt) > purged }
+            return shown.isEmpty ? nil : (e, shown)
+        }
+        let at = Dictionary(app.deletedTracks.map { ($0.id, $0.at) }, uniquingKeysWith: max)
+        deletedAt = at
+        kept = all.filter { at[$0.entry.id] == nil || app.library.contains($0.entry.id) }
+        deleted = all.filter { at[$0.entry.id] != nil && !app.library.contains($0.entry.id) }
+    }
+}
+
 /// Les titres retirés des playlists (à la main, ici ou sur un autre appareil) : de quelles playlists, et les y remettre.
 struct RemovedTracksView: View {
     @Environment(AppModel.self) private var app
-    @State private var picking: PlaylistEntry?
+    @State private var askPurge = false
+    @AppStorage(RemovedList.purgeKey) private var purgedAt = 0.0
 
     var body: some View {
-        let all = app.playlists.removedByTrack()
-        let deletedAt = Dictionary(app.deletedTracks.map { ($0.id, $0.at) }, uniquingKeysWith: max)
-        let items = all.filter { deletedAt[$0.entry.id] == nil || app.library.contains($0.entry.id) }
-        let deleted = all.filter { deletedAt[$0.entry.id] != nil && !app.library.contains($0.entry.id) }
+        let list = RemovedList(app)
         List {
-            if items.isEmpty && deleted.isEmpty {
+            if list.count == 0 {
                 ContentUnavailableView("Aucun titre retiré", systemImage: "checkmark.circle",
                                        description: Text("Toutes tes playlists ont gardé leurs titres."))
             }
-            if !items.isEmpty {
+            if !list.kept.isEmpty {
                 Section {
                     Button {
                         var n = 0
-                        for (e, from) in items { for p in from { n += app.playlists.add(p.id, [e]) } }
+                        for (e, from) in list.kept { for p in from { n += app.playlists.add(p.id, [e]) } }
                         app.say("\(n) titre(s) remis")
-                    } label: { Label("Tout remettre là où c'était", systemImage: "arrow.uturn.backward") }
-                } footer: {
-                    Text("Touche un titre pour choisir les playlists où le remettre. Ce que tu remets ici est aussi remis sur tes autres appareils à la prochaine synchronisation.")
-                }
-                Section("\(items.count) titre(s)") {
-                    ForEach(items, id: \.entry.id) { e, from in
-                        row(e, from, subtitle: "Retiré de : " + from.map(\.name).joined(separator: ", "))
-                    }
-                }
-            }
-            if !deleted.isEmpty {
-                Section {
-                    Button {
-                        for (e, from) in deleted { for p in from { app.playlists.add(p.id, [e]) } }
-                        let n = app.downloads.enqueue(deleted.map(\.entry.song))
-                        app.say("\(deleted.count) titre(s) remis, \(n) à télécharger")
-                    } label: { Label("Tout remettre et retélécharger (\(deleted.count))", systemImage: "arrow.down.circle") }
-                    ForEach(deleted, id: \.entry.id) { e, from in
-                        let day = Date(timeIntervalSince1970: Double(deletedAt[e.id] ?? 0) / 1000).formatted(date: .abbreviated, time: .omitted)
-                        row(e, from, subtitle: "Supprimé le \(day) · " + from.map(\.name).joined(separator: ", "), download: true)
+                    } label: { Label("Tout remettre là où c'était (\(list.kept.count))", systemImage: "arrow.uturn.backward") }
+                    ForEach(list.kept, id: \.entry.id) { e, from in
+                        row(e, from, detail: "Retiré de : " + from.map(\.name).joined(separator: ", "), download: false)
                     }
                 } header: {
-                    Text("Supprimés de tes appareils (\(deleted.count))")
+                    Text("Retirés à la main")
+                }
+            }
+            if !list.deleted.isEmpty {
+                Section {
+                    Button {
+                        for (e, from) in list.deleted { for p in from { app.playlists.add(p.id, [e]) } }
+                        let n = app.downloads.enqueue(list.deleted.map(\.entry.song))
+                        app.say("\(list.deleted.count) titre(s) remis, \(n) à télécharger")
+                    } label: { Label("Tout remettre et retélécharger (\(list.deleted.count))", systemImage: "arrow.down.circle") }
+                    ForEach(list.deleted, id: \.entry.id) { e, from in
+                        let day = Date(timeIntervalSince1970: Double(list.deletedAt[e.id] ?? 0) / 1000).formatted(date: .abbreviated, time: .omitted)
+                        row(e, from, detail: "Supprimé le \(day) · " + from.map(\.name).joined(separator: ", "), download: true)
+                    }
+                } header: {
+                    Text("Supprimés de tes appareils")
                 } footer: {
-                    Text("Tu as supprimé ces morceaux. Si tu en remets un, il est retéléchargé et reste dans tes playlists sur tous tes appareils.")
+                    Text("Si tu remets un de ces morceaux, il est retéléchargé et reste dans tes playlists sur tous tes appareils. Un morceau dont tu as déjà une autre copie n'est pas retéléchargé en double.")
+                }
+            }
+            if list.count > 0 {
+                Section {
+                    Button("Vider la liste", role: .destructive) { askPurge = true }
+                } footer: {
+                    Text("Cache ces titres de la liste sur cet iPhone, sans rien changer à tes playlists. Les titres retirés ensuite y apparaîtront.")
                 }
             }
         }
         .navigationTitle("Titres retirés")
-        .sheet(item: $picking) { e in PlaylistPicker(entry: e).presentationDetents([.medium, .large]) }
+        .confirmationDialog("Vider la liste des titres retirés ?", isPresented: $askPurge, titleVisibility: .visible) {
+            Button("Vider la liste (\(list.count))", role: .destructive) {
+                purgedAt = Double(nowMillis())
+                app.say("Liste vidée")
+            }
+        }
     }
 
-    private func row(_ e: PlaylistEntry, _ from: [LocalPlaylist], subtitle: String, download: Bool = false) -> some View {
-        SongRow(song: e.song, subtitle: subtitle) { picking = e }
-            .swipeActions {
-                Button {
-                    let n = from.reduce(0) { $0 + app.playlists.add($1.id, [e]) }
-                    if download { app.downloads.enqueue([e.song]) }
-                    app.say("Remis dans \(n) playlist(s)" + (download ? ", en téléchargement" : ""))
-                } label: { Label("Remettre", systemImage: "arrow.uturn.backward") }.tint(.accentColor)
+    private func row(_ e: PlaylistEntry, _ from: [LocalPlaylist], detail: String, download: Bool) -> some View {
+        NavigationLink { RemovedTrackDetail(entry: e) } label: {
+            HStack(spacing: 12) {
+                CoverView(song: e.song, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(e.title).lineLimit(1)
+                    Text(e.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                }
             }
+        }
+        .swipeActions {
+            Button {
+                let n = from.reduce(0) { $0 + app.playlists.add($1.id, [e]) }
+                if download { app.downloads.enqueue([e.song]) }
+                app.say("Remis dans \(n) playlist(s)" + (download ? ", en téléchargement" : ""))
+            } label: { Label("Remettre", systemImage: "arrow.uturn.backward") }.tint(.accentColor)
+        }
     }
 }
 
-/// Choix des playlists où mettre un titre : coche = le titre y est.
-private struct PlaylistPicker: View {
+/// Un titre retiré : les playlists où il est (coché) ou pas, pour le remettre dans certaines ou toutes.
+private struct RemovedTrackDetail: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     let entry: PlaylistEntry
 
     var body: some View {
         let lists = app.playlists.all.filter { !$0.isFavorites && !$0.isSmart }
         let missing = lists.filter { p in !p.entries.contains { $0.id == entry.id } }
         let removedFrom = missing.filter { $0.removed.contains(entry.id) }
-        NavigationStack {
-            List {
-                Section {
-                    if !removedFrom.isEmpty {
-                        Button("Remettre là où il a été retiré (\(removedFrom.count))") {
-                            add(removedFrom)
-                            app.say("Remis dans \(removedFrom.count) playlist(s)")
-                        }
-                    }
-                    if !missing.isEmpty {
-                        Button("Mettre dans toutes les playlists (\(missing.count))") {
-                            add(missing)
-                            app.say("Ajouté à \(missing.count) playlist(s)")
-                        }
+        List {
+            Section {
+                HStack(spacing: 12) {
+                    CoverView(song: entry.song, size: 56)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.title).font(.headline).lineLimit(2)
+                        Text(entry.artist).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                Section("Playlists") {
-                    ForEach(lists) { p in
-                        let inside = p.entries.contains { $0.id == entry.id }
-                        Button {
-                            if inside { app.playlists.remove(p.id, ids: [entry.id]) } else { add([p]) }
-                        } label: {
-                            HStack {
-                                Image(systemName: inside ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(inside ? Color.accentColor : .secondary)
-                                VStack(alignment: .leading) {
-                                    Text(p.name).foregroundStyle(.primary)
-                                    if !inside && p.removed.contains(entry.id) {
-                                        Text("Retiré" + (p.removedAt[entry.id].map { " le " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened) } ?? ""))
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
+                Button { app.player.play([entry.song]) } label: { Label("Écouter", systemImage: "play.fill") }
+            }
+            if !missing.isEmpty {
+                Section {
+                    if !removedFrom.isEmpty {
+                        Button { add(removedFrom); app.say("Remis dans \(removedFrom.count) playlist(s)") } label: {
+                            Label("Remettre là où il a été retiré (\(removedFrom.count))", systemImage: "arrow.uturn.backward")
                         }
+                    }
+                    Button { add(missing); app.say("Ajouté à \(missing.count) playlist(s)") } label: {
+                        Label("Mettre dans toutes les playlists (\(missing.count))", systemImage: "text.badge.plus")
                     }
                 }
             }
-            .navigationTitle(entry.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
+            Section {
+                ForEach(lists) { p in
+                    let inside = p.entries.contains { $0.id == entry.id }
+                    Button {
+                        if inside { app.playlists.remove(p.id, ids: [entry.id]) } else { add([p]) }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name).foregroundStyle(.primary)
+                                if !inside, p.removed.contains(entry.id) {
+                                    Text("Retiré" + (p.removedAt[entry.id].map { " le " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened) } ?? ""))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if inside { Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text("Playlists")
+            } footer: {
+                Text("Coche une playlist pour y mettre ce titre, décoche-la pour l'en retirer.")
+            }
         }
+        .navigationTitle(entry.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     /// Remettre un morceau supprimé de l'appareil, c'est le vouloir de nouveau : il est retéléchargé.
