@@ -483,12 +483,15 @@ final class AppModel {
     /// restent « à télécharger » pour toujours, puis sont retéléchargés en double au bout de 8 jours (souvent un doublon
     /// effacé alors que l'autre version est dans la même playlist). Le retrait est synchronisé.
     func dropDeletedFromPlaylists() {
-        let dead = Set(deletedTracks.map(\.id))
+        var dead: [String: Millis] = [:]
+        for d in deletedTracks { dead[d.id] = max(dead[d.id] ?? 0, d.at) }
         guard !dead.isEmpty else { return }
         let have = library.ids
         let kept = library.tracks.map(library.display)
+        downloads.forget(deletedAt: dead)
         for p in playlists.all where !p.isSmart && p.deletedAt == 0 {
-            let gone = p.entries.filter { dead.contains($0.id) && !have.contains($0.id) }
+            // Remis à la main après la suppression (ajouté plus tard) : c'est un choix, il reste
+            let gone = p.entries.filter { e in dead[e.id].map { e.addedAt <= $0 } == true && !have.contains(e.id) }
             guard !gone.isEmpty else { continue }
             // Doublon supprimé dont l'autre copie est gardée : la playlist pointe vers la copie au lieu de perdre le
             // titre (avant la 1.4.3, il était retiré de toutes les playlists où la copie gardée n'était pas déjà)

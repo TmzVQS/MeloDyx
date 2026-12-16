@@ -13,6 +13,8 @@ struct DownloadJob: Identifiable, Hashable, Codable {
     var state: State = .waiting
     /// Playlist à compléter (pour l'afficher).
     var playlistID: String?
+    /// Mise en file (nil : avant la 1.4.3).
+    var queuedAt: Millis? = nowMillis()
     var requestedBy: String? { if case .requested(let n) = state { n } else { nil } }
 }
 
@@ -121,6 +123,15 @@ final class DownloadManager {
         // Un ordinateur sur le Wi-Fi s'en occupe tout de suite
         if added > 0 && app.settings.sync.source != .internet { Task { await app.sync.askComputers(force: true) } }
         return added
+    }
+
+    /// Morceaux supprimés (ici ou ailleurs) après leur mise en file : plus à télécharger. Sans ça ils restaient
+    /// « demandés à l'ordinateur » pour toujours (l'ordinateur ne retélécharge pas un titre supprimé tout seul).
+    func forget(deletedAt dead: [String: Millis]) {
+        jobs.removeAll { j in
+            guard let gone = dead[j.id], !running.contains(j.id) else { return false }
+            return (j.queuedAt ?? 0) <= gone
+        }
     }
 
     func cancel(_ id: String) { jobs.removeAll { $0.id == id && !running.contains(id) } }

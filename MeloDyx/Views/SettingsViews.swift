@@ -550,12 +550,16 @@ struct RemovedTracksView: View {
     @State private var picking: PlaylistEntry?
 
     var body: some View {
-        let items = app.playlists.removedByTrack()
+        let all = app.playlists.removedByTrack()
+        let deletedAt = Dictionary(app.deletedTracks.map { ($0.id, $0.at) }, uniquingKeysWith: max)
+        let items = all.filter { deletedAt[$0.entry.id] == nil || app.library.contains($0.entry.id) }
+        let deleted = all.filter { deletedAt[$0.entry.id] != nil && !app.library.contains($0.entry.id) }
         List {
-            if items.isEmpty {
+            if items.isEmpty && deleted.isEmpty {
                 ContentUnavailableView("Aucun titre retiré", systemImage: "checkmark.circle",
                                        description: Text("Toutes tes playlists ont gardé leurs titres."))
-            } else {
+            }
+            if !items.isEmpty {
                 Section {
                     Button {
                         var n = 0
@@ -567,19 +571,41 @@ struct RemovedTracksView: View {
                 }
                 Section("\(items.count) titre(s)") {
                     ForEach(items, id: \.entry.id) { e, from in
-                        SongRow(song: e.song, subtitle: "Retiré de : " + from.map(\.name).joined(separator: ", ")) { picking = e }
-                            .swipeActions {
-                                Button {
-                                    let n = from.reduce(0) { $0 + app.playlists.add($1.id, [e]) }
-                                    app.say("Remis dans \(n) playlist(s)")
-                                } label: { Label("Remettre", systemImage: "arrow.uturn.backward") }.tint(.accentColor)
-                            }
+                        row(e, from, subtitle: "Retiré de : " + from.map(\.name).joined(separator: ", "))
                     }
+                }
+            }
+            if !deleted.isEmpty {
+                Section {
+                    Button {
+                        for (e, from) in deleted { for p in from { app.playlists.add(p.id, [e]) } }
+                        let n = app.downloads.enqueue(deleted.map(\.entry.song))
+                        app.say("\(deleted.count) titre(s) remis, \(n) à télécharger")
+                    } label: { Label("Tout remettre et retélécharger (\(deleted.count))", systemImage: "arrow.down.circle") }
+                    ForEach(deleted, id: \.entry.id) { e, from in
+                        let day = Date(timeIntervalSince1970: Double(deletedAt[e.id] ?? 0) / 1000).formatted(date: .abbreviated, time: .omitted)
+                        row(e, from, subtitle: "Supprimé le \(day) · " + from.map(\.name).joined(separator: ", "), download: true)
+                    }
+                } header: {
+                    Text("Supprimés de tes appareils (\(deleted.count))")
+                } footer: {
+                    Text("Tu as supprimé ces morceaux. Si tu en remets un, il est retéléchargé et reste dans tes playlists sur tous tes appareils.")
                 }
             }
         }
         .navigationTitle("Titres retirés")
         .sheet(item: $picking) { e in PlaylistPicker(entry: e).presentationDetents([.medium, .large]) }
+    }
+
+    private func row(_ e: PlaylistEntry, _ from: [LocalPlaylist], subtitle: String, download: Bool = false) -> some View {
+        SongRow(song: e.song, subtitle: subtitle) { picking = e }
+            .swipeActions {
+                Button {
+                    let n = from.reduce(0) { $0 + app.playlists.add($1.id, [e]) }
+                    if download { app.downloads.enqueue([e.song]) }
+                    app.say("Remis dans \(n) playlist(s)" + (download ? ", en téléchargement" : ""))
+                } label: { Label("Remettre", systemImage: "arrow.uturn.backward") }.tint(.accentColor)
+            }
     }
 }
 
@@ -598,13 +624,13 @@ private struct PlaylistPicker: View {
                 Section {
                     if !removedFrom.isEmpty {
                         Button("Remettre là où il a été retiré (\(removedFrom.count))") {
-                            for p in removedFrom { app.playlists.add(p.id, [entry]) }
+                            add(removedFrom)
                             app.say("Remis dans \(removedFrom.count) playlist(s)")
                         }
                     }
                     if !missing.isEmpty {
                         Button("Mettre dans toutes les playlists (\(missing.count))") {
-                            for p in missing { app.playlists.add(p.id, [entry]) }
+                            add(missing)
                             app.say("Ajouté à \(missing.count) playlist(s)")
                         }
                     }
@@ -613,7 +639,7 @@ private struct PlaylistPicker: View {
                     ForEach(lists) { p in
                         let inside = p.entries.contains { $0.id == entry.id }
                         Button {
-                            if inside { app.playlists.remove(p.id, ids: [entry.id]) } else { app.playlists.add(p.id, [entry]) }
+                            if inside { app.playlists.remove(p.id, ids: [entry.id]) } else { add([p]) }
                         } label: {
                             HStack {
                                 Image(systemName: inside ? "checkmark.circle.fill" : "circle")
@@ -634,5 +660,11 @@ private struct PlaylistPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
         }
+    }
+
+    /// Remettre un morceau supprimé de l'appareil, c'est le vouloir de nouveau : il est retéléchargé.
+    private func add(_ lists: [LocalPlaylist]) {
+        for p in lists { app.playlists.add(p.id, [entry]) }
+        if !app.library.contains(entry.id) { app.downloads.enqueue([entry.song]) }
     }
 }
