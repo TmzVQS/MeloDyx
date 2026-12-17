@@ -579,10 +579,16 @@ struct RemovedList {
         deleted = all.filter { at[$0.entry.id] != nil && !app.library.contains($0.entry.id) }
     }
 
-    /// Doublons retirés, même après « Vider la liste » : pour qui veut vraiment les deux versions.
+    static let duplicatesPurgeKey = "doublonsVidesLe"
+    static let duplicatesDays = 30
+
+    /// Doublons retirés, pour qui veut vraiment les deux versions : oubliés au bout de 30 jours, ou dès « Vider la liste »
+    /// de leur page (comme pour les titres, le retrait lui-même reste).
     static func duplicates(_ app: AppModel) -> [Item] {
-        app.playlists.removedByTrack().compactMap { e, from -> Item? in
-            let shown = from.filter { hasOtherVersion(of: e, in: $0) }
+        let purged = max(Millis(UserDefaults.standard.double(forKey: duplicatesPurgeKey)),
+                         nowMillis() - Millis(duplicatesDays) * 86_400_000)
+        return app.playlists.removedByTrack().compactMap { e, from -> Item? in
+            let shown = from.filter { ($0.removedAt[e.id] ?? $0.updatedAt) > purged && hasOtherVersion(of: e, in: $0) }
             return shown.isEmpty ? nil : (e, shown)
         }
     }
@@ -610,8 +616,10 @@ struct RemovedTracksView: View {
     @Environment(AppModel.self) private var app
     @State private var askPurge = false
     @AppStorage(RemovedList.purgeKey) private var purgedAt = 0.0
+    @AppStorage(RemovedList.duplicatesPurgeKey) private var duplicatesPurgedAt = 0.0
 
     var body: some View {
+        let _ = duplicatesPurgedAt
         let list = RemovedList(app)
         let duplicates = RemovedList.duplicates(app).count
         List {
@@ -700,11 +708,37 @@ struct RemovedTracksView: View {
 /// Les doublons retirés : rien à faire en général, mais chacun peut être remis depuis sa page.
 private struct RemovedDuplicatesView: View {
     @Environment(AppModel.self) private var app
+    @State private var askPurge = false
+    @AppStorage(RemovedList.duplicatesPurgeKey) private var purgedAt = 0.0
 
     var body: some View {
+        let _ = purgedAt
+        let items = RemovedList.duplicates(app)
         List {
+            if items.isEmpty {
+                ContentUnavailableView("Aucun doublon retiré", systemImage: "checkmark.circle")
+            } else {
+                content(items)
+            }
+        }
+        .navigationTitle("Doublons retirés")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Vider la liste des doublons retirés ?", isPresented: $askPurge, titleVisibility: .visible) {
+            Button("Vider la liste (\(items.count))", role: .destructive) {
+                purgedAt = Double(nowMillis())
+                app.say("Liste vidée")
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ items: [RemovedList.Item]) -> some View {
             Section {
-                ForEach(RemovedList.duplicates(app), id: \.entry.id) { e, from in
+                Button("Vider la liste", role: .destructive) { askPurge = true }
+            } footer: {
+                Text("Oublie ces doublons sur cet iPhone, sans rien changer à tes playlists. Sinon, chacun disparaît tout seul \(RemovedList.duplicatesDays) jours après son retrait.")
+            }
+            Section {
+                ForEach(items, id: \.entry.id) { e, from in
                     NavigationLink { RemovedTrackDetail(entry: e) } label: {
                         HStack(spacing: 12) {
                             CoverView(song: e.song, size: 44)
@@ -719,9 +753,6 @@ private struct RemovedDuplicatesView: View {
             } footer: {
                 Text("Une autre version (studio, live, remasterisée…) est encore dans la même playlist. Touche un titre pour le remettre quand même.")
             }
-        }
-        .navigationTitle("Doublons retirés")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
