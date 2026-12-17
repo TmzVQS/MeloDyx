@@ -17,8 +17,9 @@ object DeletedTracks {
         fun covers(id: String, title: String, artist: String, dur: Long, added: Long): Boolean {
             if (added >= at) return false
             if (id == this.id) return true
-            return this.title.isNotBlank() && SongIndex.norm(title) == SongIndex.norm(this.title) && SongIndex.norm(artist) == SongIndex.norm(this.artist)
-                && (dur == 0L || this.dur == 0L || kotlin.math.abs(dur - this.dur) <= 3)
+            // Durée d'abord : elle écarte presque tout sans comparer les titres
+            return this.title.isNotBlank() && (dur == 0L || this.dur == 0L || kotlin.math.abs(dur - this.dur) <= 3)
+                && SongIndex.norm(title) == SongIndex.norm(this.title) && SongIndex.norm(artist) == SongIndex.norm(this.artist)
         }
         fun json(): JSONObject = JSONObject().put("id", id).put("title", title).put("artist", artist).put("dur", dur).put("at", at)
     }

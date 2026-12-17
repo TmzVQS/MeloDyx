@@ -140,6 +140,9 @@ object YouTubeRepo {
         streamCache[track.id]?.url ?: throw NoAudioStreamException()
     }
 
+    /** Adresse refusée par YouTube : oubliée, la prochaine tentative en demandera une neuve. */
+    fun forgetStream(id: String) { streamCache.remove(id) }
+
     suspend fun audioStreamUrlForId(id: String): String =
         audioStreamUrl(Track(id, Endpoints.watch(id), "", "", 0, null))
 

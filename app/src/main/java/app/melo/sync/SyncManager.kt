@@ -9,6 +9,7 @@ import app.melo.MeloApp
 import app.melo.data.Backup
 import app.melo.data.Merge
 import app.melo.data.Track
+import app.melo.download.Engine
 import app.melo.net.Endpoints
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import okio.source
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.OutputStream
@@ -137,10 +139,12 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         val s = runCatching { ServerSocket(47411) }.getOrElse { ServerSocket(0) }
         server = s
         port = s.localPort
+        val requetes = java.util.concurrent.Executors.newFixedThreadPool(6) { r -> Thread(r).apply { isDaemon = true } }
         Thread {
             while (!s.isClosed) {
-                val socket = runCatching { s.accept() }.getOrNull() ?: continue
-                Thread { runCatching { awake { handle(socket) } }; runCatching { socket.close() } }.start()
+                // Erreur passagère (trop de fichiers ouverts…) : petite attente, jamais de boucle à plein régime
+                val socket = runCatching { s.accept() }.getOrNull() ?: run { Thread.sleep(500); null } ?: continue
+                requetes.execute { runCatching { awake { handle(socket) } }; runCatching { socket.close() } }
             }
         }.apply { isDaemon = true }.start()
     }
@@ -295,13 +299,13 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                 if (courant()?.receive != true) { setState(p.id, State.Busy("Réception coupée")); break }
                 setState(p.id, State.Busy("Réception ${i + 1}/${wanted.size} : ${t.title}"))
                 runCatching {
-                    val (file, name) = request(p, "GET", "/v1/morceaux/${enc(t.id)}?formats=opus,ogg,webm,m4a,mp4,aac,mp3,flac,wav")
-                    val info = if (!name.isNullOrBlank()) t.copy(name = name, ext = name.substringAfterLast('.', t.ext).lowercase()) else t
-                    val tmp = File(app.cacheDir, "sync-${System.nanoTime()}.${info.ext}")
-                    tmp.writeBytes(file)
-                    val ok = receive(info, tmp)
-                    tmp.delete()
-                    if (ok) received++ else failed++
+                    // Écrit directement sur le disque : un morceau peut peser des dizaines de Mo
+                    val tmp = File(app.cacheDir, "sync-${System.nanoTime()}.part")
+                    try {
+                        val (_, name) = request(p, "GET", "/v1/morceaux/${enc(t.id)}?formats=opus,ogg,webm,m4a,mp4,aac,mp3,flac,wav", into = tmp)
+                        val info = if (!name.isNullOrBlank()) t.copy(name = name, ext = name.substringAfterLast('.', t.ext).lowercase()) else t
+                        if (receive(info, tmp)) received++ else failed++
+                    } finally { tmp.delete() }
                 }.onFailure { failed++ }
             }
             val manifest = if (courant()?.send == true) manifest() else emptyList()
@@ -313,8 +317,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                 setState(p.id, State.Busy("Envoi ${i + 1}/${toSend.size} : ${t.title}"))
                 runCatching {
                     val uri = uriOf(t.id) ?: error("absent")
-                    val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-                    request(p, "PUT", "/v1/morceaux/${enc(t.id)}", bytes, mapOf("X-Melo-Info" to SyncProtocol.b64url(t.toJson().toString().toByteArray())))
+                    request(p, "PUT", "/v1/morceaux/${enc(t.id)}", extra = mapOf("X-Melo-Info" to SyncProtocol.b64url(t.toJson().toString().toByteArray())), from = uri)
                     sent++
                 }.onFailure { failed++ }
             }
@@ -351,22 +354,41 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("%3A", ":")
 
-    private fun request(p: Peer, method: String, target: String, body: ByteArray = ByteArray(0), extra: Map<String, String> = emptyMap()): Pair<ByteArray, String?> {
+    private fun request(p: Peer, method: String, target: String, body: ByteArray = ByteArray(0), extra: Map<String, String> = emptyMap(),
+        /** Corps de la réponse écrit dans ce fichier (un morceau) plutôt que gardé en mémoire. */
+        into: File? = null,
+        /** Morceau envoyé comme corps, lu au fur et à mesure. */
+        from: android.net.Uri? = null,
+    ): Pair<ByteArray, String?> {
+        val octets = "application/octet-stream".toMediaType()
+        val (corps, sha) = if (from == null) body.toRequestBody(octets) to SyncProtocol.sha256Hex(body) else {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            app.contentResolver.openInputStream(from)!!.use { i ->
+                val buf = ByteArray(1 shl 16)
+                while (true) { val n = i.read(buf); if (n < 0) break; md.update(buf, 0, n); total += n }
+            }
+            object : okhttp3.RequestBody() {
+                override fun contentType() = octets
+                override fun contentLength() = total
+                override fun writeTo(sink: okio.BufferedSink) { app.contentResolver.openInputStream(from)!!.source().use { sink.writeAll(it) } }
+            } to md.digest().joinToString("") { "%02x".format(it) }
+        }
         val me = me(app).optString("id")
         var last: Throwable = IllegalStateException("Appareil injoignable (même Wi-Fi ? MeloDyx ouvert ?)")
         for (base in p.bases()) {
             val time = System.currentTimeMillis().toString()
-            val sha = SyncProtocol.sha256Hex(body)
             val b = Request.Builder().url(base + target)
                 .header("X-Melo-Device", me).header("X-Melo-Port", port.toString()).header("X-Melo-Time", time).header("X-Body-SHA256", sha)
                 .header("X-Melo-Sig", SyncProtocol.signature(p.keyBytes, method, target, time, sha))
             extra.forEach { (k, v) -> b.header(k, v) }
-            b.method(method, if (method == "GET") null else body.toRequestBody("application/octet-stream".toMediaType()))
+            b.method(method, if (method == "GET") null else corps)
             try {
                 client.newCall(b.build()).execute().use { r ->
                     if (r.code == 401) error("L'autre appareil ne reconnaît plus celui-ci : jumelez-les de nouveau")
                     if (!r.isSuccessful) error("L'autre appareil a répondu ${r.code}")
-                    return r.body.bytes() to r.header("X-Melo-Name")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+                    val data = if (into == null) r.body.bytes() else { into.outputStream().use { o -> r.body.byteStream().copyTo(o) }; ByteArray(0) }
+                    return data to r.header("X-Melo-Name")?.let { java.net.URLDecoder.decode(it, "UTF-8") }
                 }
             } catch (t: IllegalStateException) { throw t } catch (t: Throwable) {
                 // Un nom « .local » qu'Android ne sait pas résoudre ne doit pas masquer l'erreur de l'adresse IP
@@ -403,18 +425,12 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
         val src = File(dir, "$key.src")
         try {
             app.contentResolver.openInputStream(uri)!!.use { i -> src.outputStream().use { i.copyTo(it) } }
-            val ffmpeg = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-            val base = listOf(app.noBackupFilesDir, app.filesDir).map { File(it, "youtubedl-android/packages") }.firstOrNull { it.isDirectory }
             val tmp = File(dir, "$key.part.m4a")
             // Les tags d'un Opus sont rangés sur le flux audio (0:s:a:0) ; la pochette suit en image attachée
-            val pb = ProcessBuilder(ffmpeg.absolutePath, "-y", "-v", "error", "-i", src.absolutePath, "-map", "0:a:0", "-map", "0:v?",
+            val ok = Engine.ffmpeg(app, listOf("-y", "-v", "error", "-i", src.absolutePath, "-map", "0:a:0", "-map", "0:v?",
                 "-map_metadata", "0", "-map_metadata", "0:s:a:0", "-c:a", "aac", "-b:a", "192k", "-c:v", "copy",
-                "-disposition:v", "attached_pic", "-movflags", "+faststart", tmp.absolutePath)
-                .redirectErrorStream(true)
-            if (base != null) pb.environment()["LD_LIBRARY_PATH"] = listOf("python", "ffmpeg", "aria2c").joinToString(":") { File(base, "$it/usr/lib").absolutePath }
-            val proc = pb.start()
-            proc.inputStream.bufferedReader().readText()
-            if (!proc.waitFor(10, java.util.concurrent.TimeUnit.MINUTES) || proc.exitValue() != 0 || tmp.length() == 0L) { tmp.delete(); return null }
+                "-disposition:v", "attached_pic", "-movflags", "+faststart", tmp.absolutePath), timeoutSec = 600) != null
+            if (!ok || tmp.length() == 0L) { tmp.delete(); return null }
             tmp.renameTo(out)
             // Cache limité à ~1 Go : les plus anciennes conversions s'en vont
             dir.listFiles { f -> f.name.endsWith(".m4a") && !f.name.contains(".part") }?.sortedByDescending { it.lastModified() }
@@ -453,7 +469,13 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
     }
 
     /** Un morceau reçu : rangé dans Musique/MéloDyx et relié à son identifiant YouTube. */
-    private fun songIndex() = SongIndex(app.library.tracks.value.map { Triple(it.title, it.artist, it.durationMs / 1000) })
+    private fun songIndex(): SongIndex {
+        // Gardé tant que la bibliothèque n'a pas changé (il est demandé pour chaque morceau reçu)
+        val tracks = app.library.tracks.value
+        index?.let { (pour, idx) -> if (pour === tracks) return idx }
+        return SongIndex(tracks.map { Triple(it.title, it.artist, it.durationMs / 1000) }).also { index = tracks to it }
+    }
+    @Volatile private var index: Pair<List<app.melo.data.LocalTrack>, SongIndex>? = null
 
     private suspend fun receive(info: TrackInfo, file: File): Boolean {
         if (info.id in app.downloads.downloadedIds.value) return true

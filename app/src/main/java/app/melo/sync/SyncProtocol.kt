@@ -132,10 +132,7 @@ class SongIndex(items: List<Triple<String, String, Long>>) {
     }
 
     companion object {
-        fun norm(s: String): String = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "")
-            .replace(Regex("\\s*[(\\[].*?[)\\]]"), "")
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        fun norm(s: String): String = app.melo.data.TitleNorm.of(s)
         private fun key(t: String, a: String) = norm(t) + "|" + norm(a)
     }
 }

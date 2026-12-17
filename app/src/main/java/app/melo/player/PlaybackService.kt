@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -154,17 +155,59 @@ class PlaybackService : MediaLibraryService() {
         return items.mapNotNull { CastMedia.toCast(it, server) }
     }
 
+    /** Flux refusé (403, expiré…) : adresse oubliée avant chaque nouvel essai, sinon la même échouerait encore. */
+    private val refusedStreams = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val uri = info.loadEventInfo.dataSpec.uri
+            if (info.exception is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && uri.scheme == OnlineUri.SCHEME) {
+                OnlineUri.idOf(uri)?.let(YouTubeRepo::forgetStream)
+            }
+            return super.getRetryDelayMsFor(info)
+        }
+    }
+
     /** Un lecteur configuré à l'identique (le fondu enchaîné en utilise deux à la fois). */
     private fun buildPlayer(handleAudioFocus: Boolean): ExoPlayer = ExoPlayer.Builder(this)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources).setLoadErrorHandlingPolicy(refusedStreams))
         .setAudioAttributes(audioAttributes, handleAudioFocus)
         .setHandleAudioBecomingNoisy(true) // pause quand on débranche le casque
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
         // Session audio commune : l'égaliseur intégré s'applique à tous les lecteurs, fondu compris
         .also { p -> app.audioFx.sessionId.takeIf { it > 0 }?.let(p::setAudioSessionId) }
+        .also(::updateOffload)
         // Boucle et aléatoire comme à la dernière fermeture
         .also { p -> p.repeatMode = app.queueStore.repeatMode; p.shuffleModeEnabled = app.queueStore.shuffle }
+
+    /**
+     * Décodage confié à la puce audio du téléphone : le processeur dort presque tout le morceau (écran éteint).
+     * Impossible avec ce que l'appli fait elle-même sur le son : fondu enchaîné, égaliseur, vitesse modifiée.
+     * Titre en ligne non plus : la puce attend plusieurs secondes de musique avant de commencer.
+     * Format ou casque non pris en charge : ExoPlayer décode comme avant.
+     */
+    private fun updateOffload(p: ExoPlayer) {
+        val prefs = app.prefs
+        val ok = !speedChanging && !isOnline(p) && prefs.crossfadeSec.value == 0 && !prefs.eqEnabled.value && p.playbackParameters.speed == 1f
+        val mode = if (ok) AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED else AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        if (p.trackSelectionParameters.audioOffloadPreferences.audioOffloadMode == mode) return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setAudioOffloadPreferences(AudioOffloadPreferences.Builder().setAudioOffloadMode(mode).setIsGaplessSupportRequired(true).build())
+            .build()
+    }
+
+    /** Un changement de vitesse arrive : la puce audio le refuserait (retour à 1×), on lui retire donc le morceau avant. */
+    private var speedChanging = false
+    private var speedJob: Job? = null
+    private fun beforeSpeedChange() {
+        speedChanging = true
+        (session?.player as? ExoPlayer)?.let(::updateOffload)
+        speedJob?.cancel()
+        speedJob = scope.launch {
+            delay(1500)
+            speedChanging = false
+            (session?.player as? ExoPlayer)?.let(::updateOffload) // rendu à la puce si la vitesse est normale
+        }
+    }
 
     /** Signale la session audio aux égaliseurs du système. */
     private fun announceAudioSession(id: Int) {
@@ -200,20 +243,22 @@ class PlaybackService : MediaLibraryService() {
         crossfade?.setWatching(p.isPlaying && !casting && app.prefs.crossfadeSec.value > 0)
     }
 
+    private fun isOnline(p: Player) = p.currentMediaItem?.mediaId?.startsWith("yt:") == true
+
     /**
      * Fichier du téléphone : pas besoin de garder le Wi-Fi éveillé (seulement le processeur).
      * Titre en ligne : Wi-Fi gardé éveillé pour ne pas couper l'écoute écran éteint.
      */
     private fun updateWakeMode(p: Player) {
         val exo = p as? ExoPlayer ?: return
-        val online = p.currentMediaItem?.mediaId?.startsWith("yt:") == true
-        exo.setWakeMode(if (online) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
+        exo.setWakeMode(if (isOnline(p)) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
     }
 
     /** Suit le lecteur de la session : volume, file sauvegardée, widget. */
     private val sessionListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) applyVolume()
+            if (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) (player as? ExoPlayer)?.let(::updateOffload)
             if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) app.queueStore.repeatMode = player.repeatMode
             if (events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) app.queueStore.shuffle = player.shuffleModeEnabled
             if (events.contains(Player.EVENT_TIMELINE_CHANGED) || events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) saveQueue(player)
@@ -222,7 +267,10 @@ class PlaybackService : MediaLibraryService() {
                 if (player.isPlaying) startPositionSaver() else positionSaver?.cancel()
                 updateCrossfadeWatch()
             }
-            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) updateWakeMode(player)
+            if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                updateWakeMode(player)
+                (player as? ExoPlayer)?.let(::updateOffload)
+            }
             if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED,
                     Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
                 PlayerWidget.update(this@PlaybackService, player)
@@ -285,6 +333,9 @@ class PlaybackService : MediaLibraryService() {
         )
         // Réglage du fondu changé : on (ré)active ou coupe la surveillance
         scope.launch { app.prefs.crossfadeSec.collect { updateCrossfadeWatch() } }
+        scope.launch {
+            combine(app.prefs.crossfadeSec, app.prefs.eqEnabled) { _, _ -> }.collect { (session?.player as? ExoPlayer ?: parkedLocal)?.let(::updateOffload) }
+        }
 
         // L'historique d'écoute suit la lecture même quand l'appli est fermée (widget, voiture)
         app.player.connect()
@@ -322,6 +373,11 @@ class PlaybackService : MediaLibraryService() {
     // ---------------------------------------------------------------- Session, bibliothèque, Android Auto
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
+
+        override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
+            if (playerCommand == Player.COMMAND_SET_SPEED_AND_PITCH) beforeSpeedChange()
+            return super.onPlayerCommandRequest(session, controller, playerCommand)
+        }
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,

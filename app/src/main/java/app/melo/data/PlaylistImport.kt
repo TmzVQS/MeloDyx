@@ -358,21 +358,11 @@ object PlaylistImport {
         .replace("&lt;", "<").replace("&gt;", ">")
 
     /** Normalisation pour comparer des titres : minuscules, sans accents ni ponctuation. */
-    fun norm(s: String): String = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
-        .replace(MARKS, "")
-        .replace(BRACKETS, "") // « (Remastered) », « [Official Video] »
-        // Lettres de toutes les écritures (japonais, cyrillique, arabe…), pas seulement latines
-        .replace(NON_WORD, " ")
-        .trim()
+    fun norm(s: String): String = TitleNorm.of(s)
 
     /** Nombre de titres que Spotify montre sans compte pour une playlist. */
     private const val SPOTIFY_EMBED_LIMIT = 100
     private const val MAX_IMPORT = 5000
-
-    // Compilées une seule fois : norm() est appelée des milliers de fois sur une grosse bibliothèque
-    private val MARKS = Regex("\\p{M}+")
-    private val BRACKETS = Regex("""\s*[(\[].*?[)\]]""")
-    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 }
 
 class ImportException(message: String) : Exception(message) {

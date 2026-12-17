@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Moteur de conversion : yt-dlp (+ Python, FFmpeg et QuickJS) embarqué via
@@ -50,6 +51,33 @@ object Engine {
     }
 
     suspend fun awaitReady() = ready.await()
+
+    /**
+     * Lance le FFmpeg embarqué, en priorité basse (arrière-plan). Renvoie sa sortie, ou null s'il échoue ou
+     * dépasse [timeoutSec] (il est alors arrêté). Appel bloquant.
+     */
+    fun ffmpeg(context: Context, args: List<String>, timeoutSec: Long): String? {
+        val log = File.createTempFile("ffmpeg", ".log", context.cacheDir)
+        var proc: Process? = null
+        // Le programme lancé hérite de la priorité du fil qui le lance
+        val before = runCatching { android.os.Process.getThreadPriority(android.os.Process.myTid()) }.getOrDefault(0)
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+        return try {
+            val pb = ProcessBuilder(listOf(File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so").absolutePath, "-nostdin") + args)
+                .redirectErrorStream(true).redirectOutput(log)
+            listOf(context.noBackupFilesDir, context.filesDir).map { File(it, "youtubedl-android/packages") }.firstOrNull { it.isDirectory }?.let { base ->
+                pb.environment()["LD_LIBRARY_PATH"] = listOf("python", "ffmpeg", "aria2c").joinToString(":") { File(base, "$it/usr/lib").absolutePath }
+            }
+            proc = pb.start()
+            if (proc.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS) && proc.exitValue() == 0) log.readText() else null
+        } catch (t: java.io.IOException) {
+            null
+        } finally {
+            runCatching { proc?.destroyForcibly() }
+            log.delete()
+            runCatching { android.os.Process.setThreadPriority(before) }
+        }
+    }
 
     @Volatile private var lastRefresh = 0L
 

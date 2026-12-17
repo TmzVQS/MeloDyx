@@ -103,11 +103,28 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import androidx.lifecycle.repeatOnLifecycle
 
+/** Dernière pochette décodée : le mini-lecteur, le lecteur et son fond flou partagent la même image. */
+private var lastArt: Pair<ByteArray, androidx.compose.ui.graphics.ImageBitmap?>? = null
+
+private fun decodeNow(data: ByteArray): androidx.compose.ui.graphics.ImageBitmap? {
+    lastArt?.let { (d, b) -> if (d === data) return b }
+    val b = runCatching {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, o)
+        // Pas plus grand que nécessaire à l'écran (certaines pochettes font 3000 px)
+        var sample = 1
+        while (minOf(o.outWidth, o.outHeight) / (sample * 2) >= 1000) sample *= 2
+        BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    }.getOrNull()
+    lastArt = data to b
+    return b
+}
+
 /** Pochette du morceau en cours : intégrée (fichier local) ou distante. */
 @Composable
 private fun NowArtwork(now: NowPlaying, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
     val data = now.artworkData
-    val bitmap = remember(data) { data?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+    val bitmap = remember(data) { data?.let(::decodeNow) }
     Box(modifier.background(Melo.colors.surface), contentAlignment = Alignment.Center) {
         when {
             bitmap != null -> Image(bitmap, null, contentScale = contentScale, modifier = Modifier.fillMaxSize())

@@ -255,7 +255,12 @@ class MainActivity : ComponentActivity() {
                 playError?.let { err ->
                     Snackbar(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), containerColor = c.elevated, contentColor = c.text,
                         action = { Text(stringResource(R.string.ok), color = c.accent, modifier = Modifier.clickable { vm.player.clearError() }.padding(8.dp)) }) {
-                        Text(stringResource(R.string.err_playback, err))
+                        Text(when {
+                            "HTTP_STATUS" in err -> stringResource(R.string.err_playback_refused)
+                            "NETWORK" in err -> stringResource(R.string.err_playback_network)
+                            "FILE_NOT_FOUND" in err || "NO_PERMISSION" in err -> stringResource(R.string.err_playback_file)
+                            else -> stringResource(R.string.err_playback, err)
+                        })
                     }
                 }
                 now?.let {

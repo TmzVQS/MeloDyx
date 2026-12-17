@@ -139,7 +139,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         scope.launch {
             kotlinx.coroutines.flow.combine(library.tracks, library.loaded, prefs.normalizeVolume) { t, loaded, on ->
                 Triple(t, loaded, on)
-            }.collect { (t, loaded, on) -> if (on && loaded) loudness.scan(t) }
+            }.collect { (t, loaded, on) -> if (loaded) loudness.scan(if (on) t else emptyList()) }
         }
 
         // Sauvegarde automatique quotidienne (si un dossier a été choisi), une fois la bibliothèque lue
@@ -158,9 +158,13 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         app.melo.download.ImportQueue.restore(this)
 
         // Restes d'un téléchargement interrompu (la file, elle, est gardée et reprend à l'ouverture)
+        val started = System.currentTimeMillis()
         scope.launch(Dispatchers.IO) {
             java.io.File(cacheDir, "dl").deleteRecursively()
             java.io.File(cacheDir, "update").deleteRecursively()
+            // Échange ou analyse coupés quand Android a fermé l'appli (« sync-m4a » est un cache : gardé)
+            cacheDir.listFiles { f -> f.isFile && f.lastModified() < started && (f.name.startsWith("sync-") || f.name.startsWith("ffmpeg")) }
+                ?.forEach { it.delete() }
         }
 
         // Téléchargements mis en pause pour une mise à jour : installée (redémarrage) ou abandonnée, ils reprennent

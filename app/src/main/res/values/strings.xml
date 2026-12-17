@@ -863,6 +863,9 @@
     <string name="err_unsupported_link">Ce lien n\'est pas pris en charge (vidéo ou playlist uniquement).</string>
     <string name="err_import_apple">Impossible de lire cette playlist avec ce lien. Le plus simple : Réglages › Importer › « Choisir mes playlists Apple Music », qui fonctionne aussi avec les playlists privées.</string>
     <string name="err_import_apple_library">Ce lien mène à ta bibliothèque, qui est privée. Utilise plutôt Réglages › Importer › « Choisir mes playlists Apple Music » : tu te connectes, tu coches tes playlists, c\'est tout.</string>
+    <string name="err_playback_refused">YouTube a refusé ce titre. Réessaie dans un moment ou choisis une autre version.</string>
+    <string name="err_playback_network">Pas de connexion à Internet : impossible de lire ce titre en ligne.</string>
+    <string name="err_playback_file">Fichier introuvable : il a peut-être été supprimé du téléphone.</string>
     <string name="err_playback">Lecture impossible (%1$s)</string>
 
     <!-- Accessibilité -->
