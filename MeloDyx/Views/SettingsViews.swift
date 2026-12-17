@@ -678,22 +678,36 @@ struct RemovedList {
     }
 
     static let duplicatesPurgeKey = "doublonsVidesLe"
+    /// Versions de durée différente (live, single…), vidées à part des simples copies.
+    static let versionsPurgeKey = "versionsVideesLe"
     static let duplicatesDays = 30
 
     /// Doublons retirés, pour qui veut vraiment les deux versions : oubliés au bout de 30 jours, ou dès « Vider la liste »
     /// de leur page (comme pour les titres, le retrait lui-même reste).
     static func duplicates(_ app: AppModel) -> [Item] {
-        let purged = max(Millis(UserDefaults.standard.double(forKey: duplicatesPurgeKey)),
-                         nowMillis() - Millis(duplicatesDays) * 86_400_000)
+        let oldest = nowMillis() - Millis(duplicatesDays) * 86_400_000
+        let copies = max(oldest, Millis(UserDefaults.standard.double(forKey: duplicatesPurgeKey)))
+        let versions = max(oldest, Millis(UserDefaults.standard.double(forKey: versionsPurgeKey)))
         return app.playlists.removedByTrack().compactMap { e, from -> Item? in
-            let shown = from.filter { ($0.removedAt[e.id] ?? $0.updatedAt) > purged && hasOtherVersion(of: e, in: $0) }
-            return shown.isEmpty ? nil : (e, shown)
+            let shown = from.filter { p in
+                let others = otherVersions(of: e, in: p)
+                guard !others.isEmpty else { return false }
+                let same = others.contains { abs($0.durationSec - e.durationSec) <= 4 }
+                return (p.removedAt[e.id] ?? p.updatedAt) > (same ? copies : versions)
+            }
+            guard !shown.isEmpty else { return nil }
+            // Retiré d'autres playlists par la même suppression (à une minute près) : remis là aussi
+            func at(_ p: LocalPlaylist) -> Millis { p.removedAt[e.id] ?? p.updatedAt }
+            return (e, from.filter { p in shown.contains { abs(at($0) - at(p)) < 60_000 } })
         }
     }
 
-    private static func hasOtherVersion(of e: PlaylistEntry, in p: LocalPlaylist) -> Bool {
+    private static func hasOtherVersion(of e: PlaylistEntry, in p: LocalPlaylist) -> Bool { !otherVersions(of: e, in: p).isEmpty }
+
+    /// Les autres versions de ce titre encore dans la playlist.
+    static func otherVersions(of e: PlaylistEntry, in p: LocalPlaylist) -> [PlaylistEntry] {
         let title = norm(e.title)
-        return p.entries.contains { x in
+        return p.entries.filter { x in
             x.id != e.id && norm(x.title) == title
                 && TextTools.otherVersion(title: title, artist: norm(e.artist), title: title, artist: norm(x.artist))
         }
@@ -714,7 +728,7 @@ struct RemovedTracksView: View {
     @Environment(AppModel.self) private var app
     @State private var askPurge = false
     @AppStorage(RemovedList.purgeKey) private var purgedAt = 0.0
-    @AppStorage(RemovedList.duplicatesPurgeKey) private var duplicatesPurgedAt = 0.0
+    @AppStorage(RemovedList.versionsPurgeKey) private var duplicatesPurgedAt = 0.0
 
     var body: some View {
         let _ = duplicatesPurgedAt
@@ -759,7 +773,7 @@ struct RemovedTracksView: View {
             if duplicates > 0 {
                 Section {
                     NavigationLink { RemovedDuplicatesView() } label: {
-                        LabeledContent("Doublons retirés", value: "\(duplicates)")
+                        LabeledContent("Doublons et versions retirés", value: "\(duplicates)")
                     }
                 } footer: {
                     Text("Une autre version de ces titres est encore dans la même playlist.")
@@ -803,53 +817,67 @@ struct RemovedTracksView: View {
     }
 }
 
-/// Les doublons retirés : rien à faire en général, mais chacun peut être remis depuis sa page.
+/// Les doublons et autres versions retirés, avec la version encore là : un bouton remet et retélécharge celui qu'on veut.
 private struct RemovedDuplicatesView: View {
     @Environment(AppModel.self) private var app
     @State private var askPurge = false
     @AppStorage(RemovedList.duplicatesPurgeKey) private var purgedAt = 0.0
+    @AppStorage(RemovedList.versionsPurgeKey) private var versionsPurgedAt = 0.0
 
     var body: some View {
-        let _ = purgedAt
+        let _ = versionsPurgedAt
         let items = RemovedList.duplicates(app)
         List {
             if items.isEmpty {
-                ContentUnavailableView("Aucun doublon retiré", systemImage: "checkmark.circle")
+                ContentUnavailableView("Rien ici", systemImage: "checkmark.circle")
             } else {
                 content(items)
             }
         }
-        .navigationTitle("Doublons retirés")
+        .navigationTitle("Doublons et versions")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Vider la liste des doublons retirés ?", isPresented: $askPurge, titleVisibility: .visible) {
+        .confirmationDialog("Vider cette liste ?", isPresented: $askPurge, titleVisibility: .visible) {
             Button("Vider la liste (\(items.count))", role: .destructive) {
                 purgedAt = Double(nowMillis())
+                versionsPurgedAt = purgedAt
                 app.say("Liste vidée")
             }
         }
     }
 
+    private func time(_ s: Int) -> String { "\(s / 60):" + String(format: "%02d", s % 60) }
+
     @ViewBuilder private func content(_ items: [RemovedList.Item]) -> some View {
             Section {
                 Button("Vider la liste", role: .destructive) { askPurge = true }
             } footer: {
-                Text("Oublie ces doublons sur cet iPhone, sans rien changer à tes playlists. Sinon, chacun disparaît tout seul \(RemovedList.duplicatesDays) jours après son retrait.")
+                Text("Oublie ces titres sur cet iPhone, sans rien changer à tes playlists. Sinon, chacun disparaît tout seul \(RemovedList.duplicatesDays) jours après son retrait.")
             }
             Section {
                 ForEach(items, id: \.entry.id) { e, from in
-                    NavigationLink { RemovedTrackDetail(entry: e) } label: {
-                        HStack(spacing: 12) {
-                            CoverView(song: e.song, size: 44)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.title).lineLimit(1)
-                                Text(e.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                Text(from.map(\.name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    HStack(spacing: 12) {
+                        CoverView(song: e.song, size: 56)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(e.title).lineLimit(2)
+                            Text("\(e.artist) · \(time(e.durationSec))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            if let k = from.lazy.compactMap({ RemovedList.otherVersions(of: e, in: $0).first }).first {
+                                Text("Tu as : \(k.title) · \(time(k.durationSec))").font(.caption).foregroundStyle(.green).lineLimit(2)
                             }
+                            Text(from.map(\.name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                         }
+                        Spacer(minLength: 0)
+                        Button {
+                            for p in from { app.playlists.add(p.id, [e]) }
+                            app.say(app.downloads.enqueue([e.song]) > 0 ? "Remis, à télécharger" : "Remis")
+                        } label: { Image(systemName: "arrow.uturn.backward.circle.fill").font(.title) }
+                            .buttonStyle(.borderless).accessibilityLabel("Remettre \(e.title)")
+                    }
+                    .contextMenu {
+                        Button { app.player.play([e.song]) } label: { Label("Écouter", systemImage: "play.fill") }
                     }
                 }
             } footer: {
-                Text("Une autre version (studio, live, remasterisée…) est encore dans la même playlist. Touche un titre pour le remettre quand même.")
+                Text("En vert, la version encore dans la playlist. La flèche remet l'autre à côté, dans les mêmes playlists, et la retélécharge. Appui long pour l'écouter avant.")
             }
     }
 }

@@ -119,8 +119,20 @@ struct SongMenuItems: View {
             Button(role: .destructive) { app.playlists.remove(playlistID, ids: [song.id]) } label: { Label("Retirer de la playlist", systemImage: "minus.circle") }
         }
         if local != nil {
-            Button(role: .destructive) { app.deleteTracks([song.id]) } label: { Label("Supprimer de l'iPhone", systemImage: "trash") }
+            DeleteSongMenu(id: song.id)
         }
+    }
+}
+
+/// « Supprimer de l'iPhone », dans le menu d'un morceau : un deuxième appui confirme (la suppression passe aussi aux
+/// appareils jumelés).
+struct DeleteSongMenu: View {
+    @Environment(AppModel.self) private var app
+    let id: String
+    var body: some View {
+        Menu {
+            Button(role: .destructive) { app.deleteTracks([id]) } label: { Label("Confirmer la suppression", systemImage: "trash") }
+        } label: { Label("Supprimer de l'iPhone", systemImage: "trash") }
     }
 }
 
