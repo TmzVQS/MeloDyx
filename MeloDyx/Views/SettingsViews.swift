@@ -9,6 +9,7 @@ struct SettingsView: View {
     #if DEBUG
     /// Captures du simulateur : -meloEcran retires ouvre directement « Titres retirés ».
     @State private var debugRemoved = CommandLine.arguments.contains("retires")
+    @State private var debugDuplicates = CommandLine.arguments.contains("doublons")
     #endif
 
     var body: some View {
@@ -80,6 +81,7 @@ struct SettingsView: View {
         .navigationTitle("Réglages")
         #if DEBUG
         .navigationDestination(isPresented: $debugRemoved) { RemovedTracksView() }
+        .navigationDestination(isPresented: $debugDuplicates) { DuplicatesView() }
         #endif
     }
 }
@@ -333,7 +335,7 @@ struct DownloadsView: View {
 
 // MARK: - Stockage
 
-/// Espace utilisé, doublons (le meilleur fichier est gardé), « libérer de la place ».
+/// Espace utilisé, doublons, « libérer de la place ».
 struct StorageView: View {
     @Environment(AppModel.self) private var app
     @State private var cache: Int64 = 0
@@ -342,7 +344,7 @@ struct StorageView: View {
     var body: some View {
         let tracks = app.library.tracks
         let byFormat = Dictionary(grouping: tracks, by: \.formatLabel).mapValues { $0.reduce(Int64(0)) { $0 + $1.sizeBytes } }
-        let dups = duplicates()
+        let dups = DuplicateGroup.find(app.library.displayTracks).count
         let unused = freeable()
         List {
             Section("Espace") {
@@ -353,22 +355,8 @@ struct StorageView: View {
                 Button("Vider le cache") { Task { await app.player.source.clear(); app.covers.clearCache(); await measure() } }
             }
             Section {
-                if dups.isEmpty { Text("Aucun doublon").foregroundStyle(.secondary) }
-                ForEach(dups, id: \.self) { group in
-                    VStack(alignment: .leading) {
-                        Text(group[0].title).font(.headline)
-                        Text(group.map { "\($0.formatLabel) \($0.sizeBytes.fileSize)" }.joined(separator: " / ")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if !dups.isEmpty {
-                    Button("Garder le meilleur fichier de chaque doublon", role: .destructive) {
-                        var gone = Set<String>()
-                        for g in dups {
-                            let best = g.max { ($0.isLossless ? 1 : 0, $0.bitrateKbps, $0.sizeBytes) < ($1.isLossless ? 1 : 0, $1.bitrateKbps, $1.sizeBytes) }!
-                            for t in g where t.id != best.id { gone.insert(t.id); app.playlists.relink(t.id, to: best.id); app.history.relink(t.id, to: best.id) }
-                        }
-                        app.deleteTracks(gone)
-                    }
+                NavigationLink { DuplicatesView() } label: {
+                    LabeledContent("Choisir les fichiers à garder", value: dups == 0 ? "aucun doublon" : "\(dups)")
                 }
             } header: { Text("Doublons") }
             Section {
@@ -387,17 +375,127 @@ struct StorageView: View {
         free = Int64((try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0)
     }
 
-    private func duplicates() -> [[LocalTrack]] {
-        Dictionary(grouping: app.library.displayTracks) { TextTools.norm($0.title) + "|" + TextTools.norm(TextTools.mainArtist($0.artist)) }
-            .values.filter { $0.count > 1 }.map { $0 }
-    }
-
     private func freeable() -> [LocalTrack] {
         let inPlaylists = Set(app.playlists.all.flatMap { $0.entries.map(\.id) })
         let limit = nowMillis() - 182 * 86_400_000
         return app.library.tracks.filter { t in
             !inPlaylists.contains(t.id) && t.addedAt < limit && (app.history.stat(t.id)?.lastPlayed ?? 0) < limit
         }
+    }
+}
+
+/// Doublons : pour chaque titre en plusieurs fichiers, on choisit lesquels garder (pochette, album, durée, qualité).
+/// Les copies du même enregistrement sont cochées d'avance, jamais une autre version (live, remix…).
+struct DuplicatesView: View {
+    @Environment(AppModel.self) private var app
+    @State private var groups: [DuplicateGroup]?
+    @State private var toDelete: Set<String> = []
+    @State private var ask = false
+
+    var body: some View {
+        let list = groups ?? []
+        let selected = list.flatMap(\.tracks).filter { toDelete.contains($0.id) }
+        let size = selected.reduce(Int64(0)) { $0 + $1.sizeBytes }.fileSize
+        List {
+            if groups != nil && list.isEmpty {
+                ContentUnavailableView("Aucun doublon", systemImage: "checkmark.circle", description: Text("Chaque titre n'est présent qu'une fois."))
+            }
+            if !list.isEmpty {
+                Section {} footer: { Text("Touche un fichier pour le garder ou l'effacer. Le bouton ▶ le fait écouter.") }
+            }
+            ForEach(list) { g in
+                Section {
+                    ForEach(g.tracks) { row($0, in: g) }
+                } header: {
+                    Text(g.best.title).lineLimit(1)
+                } footer: {
+                    if g.versions { Text("Durées différentes : sûrement d'autres versions (live, remix…).") }
+                }
+            }
+        }
+        .navigationTitle("Doublons")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            if !selected.isEmpty {
+                Button(role: .destructive) { ask = true } label: {
+                    Text("Effacer \(selected.count) fichier(s) · \(size)").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large).tint(.red).padding()
+            }
+        }
+        .confirmationDialog("Effacer \(selected.count) fichier(s) ?", isPresented: $ask, titleVisibility: .visible) {
+            Button("Effacer", role: .destructive) { erase() }
+        } message: {
+            Text("Ils seront aussi effacés de tes appareils jumelés. Tes playlists et ton historique passent sur le fichier gardé.")
+        }
+        .task(id: app.library.tracks.map(\.id)) { refresh() }
+    }
+
+    private func row(_ t: LocalTrack, in g: DuplicateGroup) -> some View {
+        let gone = toDelete.contains(t.id)
+        return HStack(spacing: 12) {
+            Button { toggle(t, in: g) } label: {
+                HStack(spacing: 12) {
+                    CoverView(song: t.song, local: t, size: 56)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.title).lineLimit(2).strikethrough(gone)
+                        Text(t.album.isEmpty ? t.artist : "\(t.artist) · \(t.album)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text("\(t.durationSec / 60):\(String(format: "%02d", t.durationSec % 60)) · \(t.formatLabel) · \(t.sizeBytes.fileSize)")
+                            .font(.caption2).foregroundStyle(.secondary)
+                        Text(gone ? "À effacer" : "À garder").font(.caption2.weight(.semibold)).foregroundStyle(gone ? Color.red : Color.green)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: gone ? "trash.circle.fill" : "checkmark.circle.fill").font(.title2).foregroundStyle(gone ? Color.red : Color.green)
+                }
+                .opacity(gone ? 0.6 : 1)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button { app.player.play([t.song]) } label: { Image(systemName: "play.circle").font(.title2) }
+                .buttonStyle(.borderless).accessibilityLabel("Écouter")
+        }
+    }
+
+    /// Toujours au moins un fichier gardé. Avec deux fichiers, effacer celui qu'on gardait fait garder l'autre.
+    private func toggle(_ t: LocalTrack, in g: DuplicateGroup) {
+        if toDelete.contains(t.id) { toDelete.remove(t.id); return }
+        let others = g.tracks.filter { $0.id != t.id }
+        if others.allSatisfy({ toDelete.contains($0.id) }) {
+            guard others.count == 1 else { app.say("Garde au moins un fichier"); return }
+            toDelete.remove(others[0].id)
+        }
+        toDelete.insert(t.id)
+    }
+
+    /// Les choix déjà faits restent quand la bibliothèque change.
+    private func refresh() {
+        let known = Set((groups ?? []).flatMap(\.tracks).map(\.id))
+        let found = DuplicateGroup.find(app.library.displayTracks)
+        var next = Set<String>()
+        for g in found {
+            let ids = Set(g.tracks.map(\.id))
+            let seen = !ids.isDisjoint(with: known)
+            let marked = seen ? toDelete.intersection(ids) : g.suggested
+            if marked.count < ids.count { next.formUnion(marked) }
+        }
+        toDelete = next
+        groups = found
+    }
+
+    private func erase() {
+        var gone = Set<String>()
+        var swaps: [String: PlaylistEntry] = [:]
+        for g in groups ?? [] {
+            for t in g.tracks where toDelete.contains(t.id) {
+                guard let kept = g.replacement(for: t, deleting: toDelete) else { continue }
+                gone.insert(t.id)
+                swaps[t.id] = kept.entry
+                app.history.relink(t.id, to: kept.id)
+            }
+        }
+        guard !gone.isEmpty else { return }
+        for p in app.playlists.all where !p.isSmart && p.entries.contains(where: { gone.contains($0.id) }) { app.playlists.swap(p.id, swaps) }
+        app.deleteTracks(gone)
     }
 }
 

@@ -126,4 +126,17 @@ final class DeletedTracksTests: XCTestCase {
         XCTAssertFalse(same("Africa", "Rose Laurens", "Africa", "Toto"))
         XCTAssertFalse(same("Moskau", "", "Moskau", "Dschinghis Khan"))
     }
+
+    func testDuplicateGroups() {
+        func t(_ id: String, _ title: String, _ dur: Int, _ size: Int64, _ artist: String = "Toto") -> LocalTrack {
+            LocalTrack(id: id, fileName: id + ".m4a", title: title, artist: artist, durationSec: dur, sizeBytes: size)
+        }
+        let groups = DuplicateGroup.find([t("court", "Rosanna (Single Version)", 243, 5), t("long", "Rosanna", 331, 9),
+                                          t("a", "Africa", 295, 5), t("b", "Africa", 297, 9), t("autre", "Africa", 216, 5, "Rose Laurens")])
+        XCTAssertEqual(groups.count, 2)
+        let africa = groups[0], rosanna = groups[1]
+        XCTAssertEqual(africa.best.id, "b"); XCTAssertEqual(africa.suggested, ["a"]); XCTAssertFalse(africa.versions)
+        XCTAssertTrue(rosanna.suggested.isEmpty); XCTAssertTrue(rosanna.versions)
+        XCTAssertEqual(africa.replacement(for: africa.best, deleting: ["b"])?.id, "a")
+    }
 }
