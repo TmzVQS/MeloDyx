@@ -20,6 +20,14 @@ public enum TextTools {
         return s.trimmingCharacters(in: .whitespaces)
     }
 
+    /// Même chanson, peut-être dans une autre version (live, remasterisée, remix…) : même titre sans les parenthèses,
+    /// et l'un des artistes contient l'autre (« The Pogues » et « The Pogues, Joe Strummer »). Textes déjà passés par `norm`.
+    public static func otherVersion(title a: String, artist x: String, title b: String, artist y: String) -> Bool {
+        guard !a.isEmpty, a == b, !x.isEmpty, !y.isEmpty else { return false }
+        let (p, q) = (" \(x) ", " \(y) ")
+        return p.contains(q) || q.contains(p)
+    }
+
     /// Retire « (Radio Edit) », « [Clip officiel] », « feat. … » pour une recherche.
     public static func cleanTitle(_ t: String) -> String {
         t.replacingOccurrences(of: #"\s*[(\[][^)\]]*(edit|remaster|version|video|clip|audio|lyrics?|live|feat|ft\.)[^)\]]*[)\]]"#,

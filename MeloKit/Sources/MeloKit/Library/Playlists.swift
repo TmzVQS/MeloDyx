@@ -299,23 +299,6 @@ public final class PlaylistStore {
         }
     }
 
-    /// Remet les titres retirés à la main. Renvoie le nombre remis.
-    @discardableResult
-    public func restoreRemoved(_ playlistID: String) -> Int {
-        var count = 0
-        update(playlistID) { p in
-            let known = Set(p.entries.map(\.id))
-            let now = nowMillis()
-            let back = p.removedEntries.filter { !known.contains($0.id) }.map { e -> PlaylistEntry in var e = e; e.addedAt = now; return e }
-            count = back.count
-            p.entries += back
-            p.removed = []
-            p.removedEntries = []
-            p.removedAt = [:]
-        }
-        return count
-    }
-
     public func reorder(_ playlistID: String, orderedIDs: [String]) {
         update(playlistID) { p in
             guard !p.isSmart else { return }

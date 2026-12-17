@@ -667,11 +667,6 @@ struct PlaylistDetailView: View {
                         Label("Télécharger les \(missing.count) manquants", systemImage: "arrow.down.circle")
                     }
                 }
-                if !p.removedEntries.isEmpty {
-                    Button { let n = app.playlists.restoreRemoved(p.id); app.say("\(n) titre(s) remis") } label: {
-                        Label("Remettre les \(p.removedEntries.count) titres retirés", systemImage: "arrow.uturn.backward")
-                    }
-                }
                 ForEach(shown, id: \.1.id) { i, s in
                     SongRow(song: s, playlistID: p.isSmart ? nil : p.id) { app.player.play(songs, startAt: i) }
                 }

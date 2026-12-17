@@ -554,7 +554,8 @@ struct DownloadAllMissingRow: View {
 }
 
 /// Titres retirés des playlists, tels que les montre l'iPhone : ceux retirés avant « Vider la liste » sont cachés
-/// (ici seulement : le retrait lui-même reste, pour que la synchronisation ne les remette pas).
+/// (ici seulement : le retrait lui-même reste, pour que la synchronisation ne les remette pas). Les doublons (une autre
+/// version est encore dans la même playlist) ne sont pas proposés : ils ont leur page à part.
 @MainActor
 struct RemovedList {
     static let purgeKey = "retraitsVidesLe"
@@ -569,13 +570,38 @@ struct RemovedList {
     init(_ app: AppModel) {
         let purged = Millis(UserDefaults.standard.double(forKey: Self.purgeKey))
         let all = app.playlists.removedByTrack().compactMap { e, from -> Item? in
-            let shown = from.filter { ($0.removedAt[e.id] ?? $0.updatedAt) > purged }
+            let shown = from.filter { ($0.removedAt[e.id] ?? $0.updatedAt) > purged && !Self.hasOtherVersion(of: e, in: $0) }
             return shown.isEmpty ? nil : (e, shown)
         }
         let at = Dictionary(app.deletedTracks.map { ($0.id, $0.at) }, uniquingKeysWith: max)
         deletedAt = at
         kept = all.filter { at[$0.entry.id] == nil || app.library.contains($0.entry.id) }
         deleted = all.filter { at[$0.entry.id] != nil && !app.library.contains($0.entry.id) }
+    }
+
+    /// Doublons retirés, même après « Vider la liste » : pour qui veut vraiment les deux versions.
+    static func duplicates(_ app: AppModel) -> [Item] {
+        app.playlists.removedByTrack().compactMap { e, from -> Item? in
+            let shown = from.filter { hasOtherVersion(of: e, in: $0) }
+            return shown.isEmpty ? nil : (e, shown)
+        }
+    }
+
+    private static func hasOtherVersion(of e: PlaylistEntry, in p: LocalPlaylist) -> Bool {
+        let title = norm(e.title)
+        return p.entries.contains { x in
+            x.id != e.id && norm(x.title) == title
+                && TextTools.otherVersion(title: title, artist: norm(e.artist), title: title, artist: norm(x.artist))
+        }
+    }
+
+    /// Les mêmes titres sont comparés à chaque affichage : textes simplifiés gardés en mémoire.
+    private static var norms: [String: String] = [:]
+    private static func norm(_ s: String) -> String {
+        if let n = norms[s] { return n }
+        let n = TextTools.norm(s)
+        norms[s] = n
+        return n
     }
 }
 
@@ -587,10 +613,11 @@ struct RemovedTracksView: View {
 
     var body: some View {
         let list = RemovedList(app)
+        let duplicates = RemovedList.duplicates(app).count
         List {
             if list.count == 0 {
                 ContentUnavailableView("Aucun titre retiré", systemImage: "checkmark.circle",
-                                       description: Text("Toutes tes playlists ont gardé leurs titres."))
+                                       description: Text("Aucune chanson ne manque à tes playlists."))
             }
             if !list.kept.isEmpty {
                 Section {
@@ -621,6 +648,15 @@ struct RemovedTracksView: View {
                     Text("Supprimés de tes appareils")
                 } footer: {
                     Text("Si tu remets un de ces morceaux, il est retéléchargé et reste dans tes playlists sur tous tes appareils. Un morceau dont tu as déjà une autre copie n'est pas retéléchargé en double.")
+                }
+            }
+            if duplicates > 0 {
+                Section {
+                    NavigationLink { RemovedDuplicatesView() } label: {
+                        LabeledContent("Doublons retirés", value: "\(duplicates)")
+                    }
+                } footer: {
+                    Text("Une autre version de ces titres est encore dans la même playlist.")
                 }
             }
             if list.count > 0 {
@@ -658,6 +694,34 @@ struct RemovedTracksView: View {
                 app.say("Remis dans \(n) playlist(s)" + (download ? ", en téléchargement" : ""))
             } label: { Label("Remettre", systemImage: "arrow.uturn.backward") }.tint(.accentColor)
         }
+    }
+}
+
+/// Les doublons retirés : rien à faire en général, mais chacun peut être remis depuis sa page.
+private struct RemovedDuplicatesView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(RemovedList.duplicates(app), id: \.entry.id) { e, from in
+                    NavigationLink { RemovedTrackDetail(entry: e) } label: {
+                        HStack(spacing: 12) {
+                            CoverView(song: e.song, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.title).lineLimit(1)
+                                Text(e.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(from.map(\.name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                    }
+                }
+            } footer: {
+                Text("Une autre version (studio, live, remasterisée…) est encore dans la même playlist. Touche un titre pour le remettre quand même.")
+            }
+        }
+        .navigationTitle("Doublons retirés")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

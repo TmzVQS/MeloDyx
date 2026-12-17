@@ -114,4 +114,16 @@ final class DeletedTracksTests: XCTestCase {
         let rust = #"{"format":"melodyx-backup","version":1,"created":1,"deletedTracks":[{"id":"z","title":"T","artist":"A","dur":10,"at":5}]}"#
         XCTAssertEqual(try BackupData.parse(Data(rust.utf8)).deletedTracks.first?.id, "z")
     }
+
+    func testOtherVersion() {
+        func same(_ t: String, _ a: String, _ u: String, _ b: String) -> Bool {
+            let n = TextTools.norm
+            return TextTools.otherVersion(title: n(t), artist: n(a), title: n(u), artist: n(b))
+        }
+        XCTAssertTrue(same("No Milk Today", "Herman's Hermits", "No Milk Today", "Herman' s Hermits, Graham Gouldman"))
+        XCTAssertTrue(same("Rockin' Robin (2022 Remastered)", "Bobby Day", "Rockin' Robin", "Bobby Day"))
+        XCTAssertTrue(same("Fiesta", "The Pogues", "Fiesta (with Joe Strummer) [Live]", "The Pogues, Joe Strummer"))
+        XCTAssertFalse(same("Africa", "Rose Laurens", "Africa", "Toto"))
+        XCTAssertFalse(same("Moskau", "", "Moskau", "Dschinghis Khan"))
+    }
 }
