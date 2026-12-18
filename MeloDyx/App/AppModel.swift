@@ -149,6 +149,9 @@ final class AppModel {
                             print("MELOTEST siri « \(said) » → \(r.map(\.id))")
                             guard let a = r.first else { continue }
                             let i = PlayArtistIntent(); i.artist = a; _ = try await i.perform()
+                        } else if said.hasPrefix("libre ") {
+                            print("MELOTEST siri « \(said) »")
+                            let i = PlayAnythingIntent(); i.request = String(said.dropFirst(6)); _ = try await i.perform()
                         } else if said == "reprends" {
                             player.pause()
                             _ = try await ResumeMusicIntent().perform()

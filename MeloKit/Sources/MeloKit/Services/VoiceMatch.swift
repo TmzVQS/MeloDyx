@@ -28,6 +28,24 @@ public enum VoiceMatch {
         return kept.isEmpty ? all : kept
     }
 
+    /// Demande libre débarrassée de « mets-moi… » et de « … sur MéloDyx », avec ce qui est demandé si c'est dit.
+    public enum Kind: Sendable { case any, playlist, song, artist }
+    public static func request(_ said: String) -> (kind: Kind, text: String) {
+        func cut(_ s: String, _ pattern: String) -> String {
+            s.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .whitespaces)
+        }
+        var t = cut(said, #"[\s.!?]+$"#)
+        t = cut(t, #"\s+(sur|dans|avec)\s+m[ée]lo\s?d[iy]x$"#)
+        t = cut(t, #"^(lance|mets|met|joue|écoute|écouter|passe|play)([- ]moi)?\s+(?=\S)"#)
+        for (kind, pattern) in [(Kind.playlist, #"^((ma|la|mes|une)\s+)?playlists?\s+(?=\S)"#),
+                                (.song, #"^((le|la|un|une)\s+)?(titre|chanson|morceau|musique|son)\s+(?=\S)"#),
+                                (.artist, #"^((l['’]|un\s+)?artiste|du groupe|le groupe)\s+(?=\S)"#)] {
+            let r = cut(t, pattern)
+            if r != t { return (kind, r) }
+        }
+        return (.any, t)
+    }
+
     /// 0 = rien à voir, 100 = identique.
     public static func score(_ heard: String, _ name: String) -> Int { score(words(heard), words(name)) }
 

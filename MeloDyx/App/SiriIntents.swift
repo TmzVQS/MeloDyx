@@ -81,6 +81,19 @@ struct ArtistEntityQuery: EntityStringQuery {
 
 // MARK: - Les actions
 
+/// Une seule commande pour tout : playlist, titre ou artiste, dit librement.
+struct PlayAnythingIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Lancer ce que je dis"
+    static let description = IntentDescription("Siri demande quoi mettre : réponds par une playlist, un titre ou un artiste.")
+    @Parameter(title: "Quoi", requestValueDialog: "Je mets quoi ?") var request: String
+    static var parameterSummary: some ParameterSummary { Summary("Lancer \(\.$request)") }
+
+    @MainActor func perform() async throws -> some IntentResult {
+        try await AppModel.shared.voicePlay(request: request)
+        return .result()
+    }
+}
+
 struct PlayPlaylistIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Lire une playlist"
     static let description = IntentDescription("Lance une de tes playlists MéloDyx, dans l'ordre.")
@@ -124,9 +137,7 @@ struct PlayArtistIntent: AudioPlaybackIntent {
     static var parameterSummary: some ParameterSummary { Summary("Lire \(\.$artist)") }
 
     @MainActor func perform() async throws -> some IntentResult {
-        let name = artist.id
-        let app = AppModel.shared
-        try await app.voicePlay(app.library.displayTracks.filter { TextTools.mainArtist($0.artist) == name }.map(\.song), shuffled: true)
+        try await AppModel.shared.voicePlay(artist: artist.id)
         return .result()
     }
 }
@@ -149,9 +160,16 @@ struct ResumeMusicIntent: AudioPlaybackIntent {
 /// en une phrase ; tout le reste se demande en deux temps (« joue un titre sur MéloDyx » → « Quel titre ? »).
 struct MeloShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: PlayAnythingIntent(), phrases: [
+            "Demande à \(.applicationName)",
+            "Demande un son à \(.applicationName)",
+            "Commande \(.applicationName)",
+        ], shortTitle: "Lancer ce que je dis", systemImageName: "mic.fill")
         AppShortcut(intent: PlayPlaylistIntent(), phrases: [
+            // Sans « lance » ni « joue » : Siri garde ces verbes pour les applis qui ont son droit Musique (payant)
+            "Demande \(\.$playlist) à \(.applicationName)",
+            "\(.applicationName) playlist \(\.$playlist)",
             "Lance ma playlist \(\.$playlist) sur \(.applicationName)",
-            "Lance la playlist \(\.$playlist) sur \(.applicationName)",
             "Lance \(\.$playlist) sur \(.applicationName)",
             "Mets ma playlist \(\.$playlist) sur \(.applicationName)",
             "Joue ma playlist \(\.$playlist) sur \(.applicationName)",
@@ -162,6 +180,7 @@ struct MeloShortcuts: AppShortcutsProvider {
             "Lance ma playlist \(\.$playlist) en aléatoire sur \(.applicationName)",
         ], shortTitle: "Playlist en aléatoire", systemImageName: "shuffle")
         AppShortcut(intent: PlaySongIntent(), phrases: [
+            "Demande \(\.$song) à \(.applicationName)",
             "Joue un titre sur \(.applicationName)",
             "Lance une musique sur \(.applicationName)",
             "Joue le titre \(\.$song) sur \(.applicationName)",
@@ -222,6 +241,31 @@ extension AppModel {
         return online.isEmpty ? local : Array(online.prefix(1))
     }
 
+    /// Demande libre : ce qui ressemble le plus à ce qui est dit. À égalité, playlist, puis artiste, puis titre.
+    func voicePlay(request said: String) async throws {
+        let (kind, text) = VoiceMatch.request(said)
+        let list = VoiceMatch.best(text, in: voicePlaylists) { [$0.name] }.first
+        let artist = VoiceMatch.best(text, in: voiceArtists) { [$0] }.first
+        let song = VoiceMatch.best(text, in: library.displayTracks.map(\.song)) { [$0.title, $0.title + " " + $0.artist] }.first
+        let listScore = list.map { VoiceMatch.score(text, $0.name) } ?? 0
+        let artistScore = artist.map { VoiceMatch.score(text, $0) } ?? 0
+        let songScore = song.map { max(VoiceMatch.score(text, $0.title), VoiceMatch.score(text, $0.title + " " + $0.artist)) } ?? 0
+
+        // Sans précision, il faut une vraie ressemblance ; si « playlist » ou « artiste » est dit, la plus proche suffit
+        if let list, kind == .playlist || (kind == .any && listScore >= 65 && listScore >= max(artistScore, songScore)) {
+            return try await voicePlay(playlist: list.id, shuffled: false)
+        }
+        if let artist, kind == .artist || (kind == .any && artistScore >= 65 && artistScore >= songScore) {
+            return try await voicePlay(artist: artist)
+        }
+        if kind == .playlist { throw VoiceError.failed("aucune playlist ne s'appelle « \(text) »") }
+        try await voicePlay(Array(await voiceSongs(text).prefix(1)))
+    }
+
+    func voicePlay(artist name: String) async throws {
+        try await voicePlay(library.displayTracks.filter { TextTools.mainArtist($0.artist) == name }.map(\.song), shuffled: true)
+    }
+
     func songs(of p: LocalPlaylist) -> [Song] { p.smart.map { smartTracks($0).map(\.song) } ?? p.entries.map(\.song) }
 
     func voicePlay(playlist id: String, shuffled: Bool) async throws {
@@ -263,7 +307,13 @@ struct SiriHelpView: View {
     var body: some View {
         let example = app.playlists.all.first { !$0.isFavorites }?.name ?? app.playlists.favorites.name
         List {
-            Section("Dis Siri…") {
+            Section {
+                Text("« Demande à MéloDyx »")
+            } header: { Text("Pour tout lancer") } footer: {
+                Text("Siri répond « Je mets quoi ? ». Dis une playlist (« \(example) »), un titre (« Africa de Toto ») ou un artiste.")
+            }
+            Section("Ou en une seule phrase") {
+                Text("« Demande \(example) à MéloDyx »")
                 Text("« Lance ma playlist \(example) sur MéloDyx »")
                 Text("« Lance \(example) en aléatoire sur MéloDyx »")
                 Text("« Joue un titre sur MéloDyx », puis le nom du titre")
@@ -272,8 +322,8 @@ struct SiriHelpView: View {
             }
             Section {
                 ShortcutsLink()
-            } header: { Text("Sans dire « sur MéloDyx »") } footer: {
-                Text("Dans l'appli Raccourcis : +, ajoute l'action MéloDyx « Lire une playlist », choisis la playlist, puis nomme le raccourci « Lance ma playlist \(example) ». Siri le lance quand tu dis ce nom.")
+            } header: { Text("Sans dire « MéloDyx »") } footer: {
+                Text("Un seul raccourci suffit, pour toute ta musique. Dans l'appli Raccourcis : +, ajoute l'action MéloDyx « Lancer ce que je dis », laisse « Quoi » vide, et nomme-le par exemple « DJ ». Ensuite : « Dis Siri, DJ », puis ce que tu veux écouter.")
             }
         }
         .navigationTitle("Siri")

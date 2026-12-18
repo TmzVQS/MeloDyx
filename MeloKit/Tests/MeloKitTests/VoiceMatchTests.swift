@@ -33,6 +33,16 @@ final class VoiceMatchTests: XCTestCase {
         XCTAssertEqual(VoiceMatch.best("Rosanna", in: songs) { [$0.0] }.first?.1, "Toto")
     }
 
+    func testRequest() {
+        func r(_ s: String) -> String { let x = VoiceMatch.request(s); return "\(x.kind) \(x.text)" }
+        XCTAssertEqual(r("Lance ma playlist 80s"), "playlist 80s")
+        XCTAssertEqual(r("Mets-moi la chanson Africa de Toto sur MéloDyx."), "song Africa de Toto")
+        XCTAssertEqual(r("l'artiste Toto"), "artist Toto")
+        XCTAssertEqual(r("Joue Daft Punk"), "any Daft Punk")
+        XCTAssertEqual(r("Play"), "any Play")
+        XCTAssertEqual(r("OST"), "any OST")
+    }
+
     func testSynonyms() {
         XCTAssertEqual(VoiceMatch.synonyms("Rock 80s"), ["Rock années 80", "Rock 80"])
         XCTAssertEqual(VoiceMatch.synonyms("Années 90"), ["années 90s"])
