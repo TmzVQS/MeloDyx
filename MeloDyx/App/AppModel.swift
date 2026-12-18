@@ -464,6 +464,7 @@ final class AppModel {
     /// Au lancement et à chaque retour au premier plan.
     func onActive() {
         runDebugCommandOnce()
+        Notifier.askPermission()
         Task {
             await scanLibrary()
             // Fichiers que l'iPhone ne sait pas lire (Opus reçus tels quels d'un autre appareil avant la 1.3.5) :

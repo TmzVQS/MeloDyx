@@ -199,6 +199,13 @@ final class DownloadManager {
             }
             running.remove(job.id)
             if running.isEmpty && !jobs.contains(where: { $0.state == .waiting }) {
+                let failed = jobs.filter { if case .failed = $0.state { true } else { false } }
+                if failed.isEmpty { Notifier.resolved(id: "echecs-iphone") }
+                else {
+                    Notifier.problem(id: "echecs-iphone", version: failed.map(\.id).sorted().joined(separator: ","),
+                                     title: "Téléchargements en échec",
+                                     body: "\(failed.count) titre(s) n'ont pas pu être téléchargés sur l'iPhone : \(failed.prefix(3).map(\.song.title).joined(separator: ", "))\(failed.count > 3 ? "…" : ""). Ouvre Téléchargements pour réessayer.")
+                }
                 endBackground()
                 UIApplication.shared.isIdleTimerDisabled = false
             }

@@ -253,6 +253,10 @@ struct DownloadsView: View {
                                 Text(status(p)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
                         }
+                        if let a = app.sync.alerts[p.id] {
+                            Label(a.message, systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout).foregroundStyle(.orange)
+                        }
                     }
                     if !d.jobs.isEmpty && !app.sync.downloaders.isEmpty {
                         Button { Task { await app.sync.askComputers(force: true); await app.sync.syncAllSoon(reason: "à télécharger") } } label: {

@@ -279,6 +279,26 @@ public final class SyncService: @unchecked Sendable {
         _ = try await request(peer, me: me.id, key: peer.key, method: "POST", target: "/v1/telecharger", body: body)
     }
 
+    /// Problème signalé par l'autre appareil (ordinateur bloqué par YouTube, outils en panne…), nil si tout va bien
+    /// ou si l'appareil est trop ancien pour le dire (pas de GET /v1/alertes).
+    public struct PeerAlert: Sendable, Equatable {
+        public var code: String
+        public var message: String
+        public var since: Date?
+        public var waiting: Int
+    }
+
+    public func alert(from peer: Peer) async -> PeerAlert? {
+        guard let host else { return nil }
+        let me = await host.syncMe()
+        guard let res = try? await request(peer, me: me.id, key: peer.key, method: "GET", target: "/v1/alertes"),
+              let plain = try? SyncProtocol.open(res.0, key: peer.key),
+              let o = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
+              let code = o["code"] as? String, !code.isEmpty else { return nil }
+        let since = (o["depuis"] as? NSNumber).map(\.doubleValue).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
+        return PeerAlert(code: code, message: o["message"] as? String ?? "", since: since, waiting: (o["enFile"] as? NSNumber)?.intValue ?? 0)
+    }
+
     /// Une synchronisation complète avec un appareil : listes, puis morceaux dans les deux sens.
     public func sync(with peer: Peer, progress: (@Sendable (String) -> Void)? = nil) async throws -> Report {
         guard let host else { throw Failure.badReply }

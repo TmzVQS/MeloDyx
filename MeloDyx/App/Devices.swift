@@ -251,6 +251,7 @@ final class SyncCoordinator {
             }
             states[p.id] = .ok(Date())
             if let i = peers.firstIndex(where: { $0.id == p.id }) { peers[i].lastSync = Date(); persist() }
+            await checkAlert(p)
             if r.received > 0 { app.say("\(r.received) morceau(x) reçu(s) de \(p.name)") }
             if r.queued > 0 { app.say("\(r.queued) morceau(x) en transfert avec \(p.name) : ça continue même écran verrouillé") }
             // Ce qui manque encore (pas sur l'autre appareil) : par internet si c'est permis
@@ -317,6 +318,20 @@ final class SyncCoordinator {
     #if DEBUG
     func debugWanted(_ theirs: [TrackInfo]) async -> [TrackInfo] { await host.syncWanted(from: theirs) }
     #endif
+
+    /// Problème signalé par l'appareil (ordinateur bloqué par YouTube…) : gardé pour l'écran Téléchargements, et
+    /// notifié une fois ; la notification disparaît quand c'est réglé.
+    var alerts: [String: SyncService.PeerAlert] = [:]
+
+    func checkAlert(_ p: Peer) async {
+        let a = await service.alert(from: p)
+        alerts[p.id] = a
+        let id = "alerte-\(p.id)"
+        guard let a else { Notifier.resolved(id: id); return }
+        let title = a.code == "robot" ? "\(p.name) : YouTube bloque les téléchargements" : "\(p.name) ne peut pas télécharger"
+        Notifier.problem(id: id, version: "\(a.code)-\(Int(a.since?.timeIntervalSince1970 ?? 0))", title: title, body: a.message)
+        note("\(p.name) : \(a.message)")
+    }
 
     func note(_ line: String) {
         let f = DateFormatter(); f.dateFormat = "dd/MM HH:mm"

@@ -1,6 +1,7 @@
 import Foundation
 import MeloKit
 import UIKit
+import UserNotifications
 
 /// Morceaux échangés avec les autres appareils par la session d'arrière-plan d'iOS : le système les termine
 /// lui-même, écran verrouillé ou appli fermée, et relance MéloDyx en arrière-plan pour les ranger.
@@ -125,13 +126,19 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
 }
 
 /// Lancement de l'appli par iOS pour finir des transferts, et synchronisation de nuit (en charge, sur le Wi-Fi).
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     static var onNightSync: (@Sendable () async -> Void)?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         BGNight.register()
         BackgroundTransfers.shared.start()
+        UNUserNotificationCenter.current().delegate = self
         return true
+    }
+
+    /// Les alertes de problème s'affichent aussi quand MéloDyx est ouvert.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
