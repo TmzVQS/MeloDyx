@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import app.melo.Alerts
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -327,6 +328,7 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                 "$failed en échec".takeIf { failed > 0 }).joinToString(" · ")
             note("${p.name} : $text")
             setState(p.id, State.Ok(System.currentTimeMillis(), text))
+            checkAlert(p)
             // Encore manquants dans les playlists à télécharger : par internet si c'est permis
             if (source.value != "wifi") downloadMissing()
         } catch (t: Throwable) {
@@ -342,6 +344,23 @@ class SyncManager(private val app: MeloApp, private val scope: CoroutineScope) {
                 else -> t.message ?: "échec"
             }))
         }
+    }
+
+    /** Problème signalé par l'appareil (ordinateur bloqué par YouTube…), affiché dans Mes appareils. */
+    private val _alerts = MutableStateFlow<Map<String, String>>(emptyMap())
+    val alerts: StateFlow<Map<String, String>> = _alerts
+
+    /** GET /v1/alertes : notifié une fois, notification retirée quand c'est réglé (appareil trop ancien : 404, rien). */
+    private fun checkAlert(p: Peer) {
+        val o = runCatching { JSONObject(String(SyncProtocol.open(request(p, "GET", "/v1/alertes").first, p.keyBytes))) }.getOrNull()
+        val id = "alerte-${p.id}"
+        val code = o?.optString("code").orEmpty()
+        if (code.isEmpty()) { _alerts.value = _alerts.value - p.id; Alerts.resolved(app, id); return }
+        val message = o!!.optString("message")
+        _alerts.value = _alerts.value + (p.id to message)
+        val title = if (code == "robot") "${p.name} : YouTube bloque les téléchargements" else "${p.name} ne peut pas télécharger"
+        Alerts.problem(app, id, "$code-${o.optLong("depuis")}", title, message)
+        note("${p.name} : $message")
     }
 
     /** Titres des playlists suivies absents d'ici ; un titre supprimé n'est repris que s'il a été remis à la main depuis. */

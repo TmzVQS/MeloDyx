@@ -212,6 +212,9 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_CONCERTS, getString(R.string.channel_concerts), NotificationManager.IMPORTANCE_DEFAULT)
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ALERTS, "Problèmes (téléchargements bloqués…)", NotificationManager.IMPORTANCE_DEFAULT)
+        )
     }
 
     /**
@@ -246,6 +249,7 @@ class MeloApp : Application(), SingletonImageLoader.Factory {
     companion object {
         const val CHANNEL_DOWNLOADS = "downloads"
         const val CHANNEL_CONCERTS = "concerts"
+        const val CHANNEL_ALERTS = "problemes"
         const val CHANNEL_SYNC = "synchro"
         lateinit var instance: MeloApp
             private set

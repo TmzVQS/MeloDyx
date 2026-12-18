@@ -122,6 +122,9 @@ class Downloads(
         val now = System.currentTimeMillis()
         if (_youtubeBlockedUntil.value > now) return // déjà en attente (autres titres refusés en même temps)
         val level = prefs.botBackoffLevel
+        // Première fois de la série : prévenir (une seule notification, jusqu'à ce qu'un titre passe)
+        app.melo.Alerts.problem(context, "youtube-ici", "bloque", "YouTube bloque les téléchargements",
+            "Les titres attendent et repartent tout seuls. Pour reprendre tout de suite : Téléchargements › « Vérifier » (sans compte).")
         val until = now + botDelaysMs[level.coerceAtMost(botDelaysMs.lastIndex)]
         prefs.botBackoffLevel = level + 1
         prefs.botBlockUntil = until
@@ -549,7 +552,7 @@ class Downloads(
             }
             update(track.id) { it.copy(status = Status.DONE, progress = 1f, note = note) }
             // Un téléchargement réussi : la prochaine pause YouTube éventuelle repartira de 30 min
-            if (prefs.botBackoffLevel != 0) prefs.botBackoffLevel = 0
+            if (prefs.botBackoffLevel != 0) { prefs.botBackoffLevel = 0; app.melo.Alerts.resolved(context, "youtube-ici") }
             // Paroles récupérées dès maintenant pour qu'elles marchent hors ligne
             app.melo.MeloApp.instance.let { app ->
                 if (app.prefs.lyricsEnabled.value) app.scope.launch {

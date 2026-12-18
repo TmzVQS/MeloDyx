@@ -44,6 +44,7 @@ internal fun DevicesGroup() {
     val sync = MeloApp.instance.sync
     val peers by sync.peers.collectAsStateWithLifecycle()
     val states by sync.states.collectAsStateWithLifecycle()
+    val alerts by sync.alerts.collectAsStateWithLifecycle()
     val source by sync.source.collectAsStateWithLifecycle()
     val scopeSetting by sync.scopeSetting.collectAsStateWithLifecycle()
     val enabled by sync.enabled.collectAsStateWithLifecycle()
@@ -113,6 +114,7 @@ internal fun DevicesGroup() {
                         else -> if (p.lastSync > 0) "Dernière synchro : ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(p.lastSync))}" else "Jamais synchronisé"
                     }
                     Text(st, color = c.textSecondary, fontSize = 13.sp)
+                    alerts[p.id]?.let { Text("⚠ $it", color = androidx.compose.ui.graphics.Color(0xFFFF9500), fontSize = 13.sp) }
                 }
                 TextButton(onClick = { scope.launch { sync.syncWith(p) } }) { Text("Synchroniser", color = c.accent) }
                 TextButton(onClick = { sync.forget(p.id) }) { Text("Oublier", color = c.textSecondary) }
