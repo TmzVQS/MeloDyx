@@ -96,7 +96,7 @@ struct EditTrackSheet: View {
                 Section {
                     HStack { Spacer(); CoverView(local: track, size: 140, corner: 12); Spacer() }
                     PhotosPicker(selection: $photo, matching: .images) { Label("Choisir une pochette", systemImage: "photo") }
-                    if app.covers.customTrack(track.fileName) != nil {
+                    if app.covers.hasCustomTrack(track.fileName) {
                         Button("Remettre la pochette d'origine") { app.covers.setTrackCover(track.fileName, nil) }
                     }
                 }

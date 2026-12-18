@@ -1,6 +1,7 @@
 import AVFoundation
 import CryptoKit
 import Foundation
+import ImageIO
 import MeloKit
 import SwiftUI
 import UIKit
@@ -21,8 +22,36 @@ final class Covers {
         customFolder = dataFolder.appendingPathComponent("pochettes", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheFolder, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: customFolder, withIntermediateDirectories: true)
-        memory.countLimit = 400
+        // Images décodées, comptées en octets : avant, 400 pochettes de 600 px pouvaient occuper plus de 500 Mo
+        memory.totalCostLimit = 64 * 1024 * 1024
     }
+
+    /// Lit et décode une image hors du fil principal, réduite à `maxPixel` (jamais agrandie) : le défilement d'une
+    /// liste ne décode plus de grandes pochettes pendant l'affichage.
+    nonisolated static func decode(_ data: Data, maxPixel: Int) -> UIImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceShouldCacheImmediately: true]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    nonisolated static func decodeFile(_ url: URL, maxPixel: Int) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            guard let d = try? Data(contentsOf: url) else { return nil }
+            return decode(d, maxPixel: maxPixel)
+        }.value
+    }
+
+    private func remember(_ img: UIImage, _ key: String) {
+        let cost = Int(img.size.width * img.size.height * img.scale * img.scale * 4)
+        memory.setObject(img, forKey: key as NSString, cost: cost)
+    }
+
+    /// Taille par défaut (grand lecteur, écran verrouillé, couleurs).
+    static let large = 1200
 
     // MARK: - Couleurs (fond du lecteur)
 
@@ -76,45 +105,54 @@ final class Covers {
 
     // MARK: - Images en ligne
 
-    func image(url: String?) async -> UIImage? {
+    func image(url: String?, maxPixel: Int = Covers.large) async -> UIImage? {
         guard let url, let u = URL(string: url) else { return nil }
         let k = Self.key(url)
-        if let m = memory.object(forKey: k as NSString) { return m }
+        let mk = k + "@\(maxPixel)"
+        if let m = memory.object(forKey: mk as NSString) { return m }
         let file = cacheFolder.appendingPathComponent(k)
-        if let d = try? Data(contentsOf: file), let img = UIImage(data: d) {
-            memory.setObject(img, forKey: k as NSString); return img
+        if let img = await Self.decodeFile(file, maxPixel: maxPixel) {
+            remember(img, mk); return img
         }
-        guard let (d, resp) = try? await URLSession.shared.data(from: u), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let img = UIImage(data: d) else { return nil }
-        try? d.write(to: file)
-        memory.setObject(img, forKey: k as NSString)
+        guard let (d, resp) = try? await URLSession.shared.data(from: u), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let img = await Task.detached(priority: .userInitiated, operation: { () -> UIImage? in
+            guard let img = Self.decode(d, maxPixel: maxPixel) else { return nil }
+            try? d.write(to: file)
+            return img
+        }).value else { return nil }
+        remember(img, mk)
         return img
     }
 
     // MARK: - Morceaux
 
     /// Pochette d'un morceau : choisie par l'utilisateur, intégrée au fichier, ou en ligne.
-    func image(for song: Song, local: LocalTrack?) async -> UIImage? {
+    func image(for song: Song, local: LocalTrack?, maxPixel: Int = Covers.large) async -> UIImage? {
         if let local {
-            if let c = customTrack(local.fileName) { return c }
-            if let e = await embedded(local) { return e }
-            if let u = local.thumbnailUrl { return await image(url: u) }
+            if hasCustomTrack(local.fileName), let c = await custom(trackCoverURL(local.fileName), maxPixel: maxPixel) { return c }
+            if let e = await embedded(local, maxPixel: maxPixel) { return e }
+            if let u = local.thumbnailUrl { return await image(url: u, maxPixel: maxPixel) }
         }
-        return await image(url: song.thumbnailUrl)
+        return await image(url: song.thumbnailUrl, maxPixel: maxPixel)
     }
 
-    func embedded(_ t: LocalTrack) async -> UIImage? {
-        let k = "emb:" + t.fileName
+    /// Fichiers sans pochette intégrée : retenus pour ne pas relire leurs métadonnées à chaque affichage.
+    private var withoutEmbedded = Set<String>()
+
+    func embedded(_ t: LocalTrack, maxPixel: Int = Covers.large) async -> UIImage? {
+        let k = "emb:" + t.fileName + "@\(maxPixel)"
         if let m = memory.object(forKey: k as NSString) { return m }
+        if withoutEmbedded.contains(t.fileName) { return nil }
         let asset = AVURLAsset(url: app.library.url(of: t))
         guard let md = try? await asset.load(.commonMetadata) else { return nil }
         for m in md where m.commonKey == .commonKeyArtwork {
-            if let d = try? await m.load(.dataValue), let img = UIImage(data: d) {
-                let small = img.preparingThumbnail(of: CGSize(width: 600, height: 600)) ?? img
-                memory.setObject(small, forKey: k as NSString)
-                return small
+            if let d = try? await m.load(.dataValue),
+               let img = await Task.detached(priority: .userInitiated, operation: { Self.decode(d, maxPixel: maxPixel) }).value {
+                remember(img, k)
+                return img
             }
         }
+        withoutEmbedded.insert(t.fileName)
         return nil
     }
 
@@ -137,6 +175,28 @@ final class Covers {
     func customPlaylist(_ id: String) -> UIImage? { load(playlistCoverURL(id)) }
     func customTrack(_ fileName: String) -> UIImage? { load(trackCoverURL(fileName)) }
 
+    /// Pochettes choisies présentes (noms de fichiers), lues une fois : plus de lecture ratée du disque pour chaque
+    /// morceau affiché qui n'en a pas (presque tous).
+    private var customNames: Set<String>?
+    private var customFiles: Set<String> {
+        if let c = customNames { return c }
+        let names = Set(((try? FileManager.default.contentsOfDirectory(atPath: customFolder.path)) ?? []))
+        customNames = names
+        return names
+    }
+    func hasCustomTrack(_ fileName: String) -> Bool { customFiles.contains(trackCoverURL(fileName).lastPathComponent) }
+    func hasCustomPlaylist(_ id: String) -> Bool { customFiles.contains(playlistCoverURL(id).lastPathComponent) }
+
+    /// Pochette choisie, décodée hors du fil principal.
+    func custom(_ u: URL, maxPixel: Int) async -> UIImage? {
+        guard customFiles.contains(u.lastPathComponent) else { return nil }
+        let k = "file:" + u.lastPathComponent + "#\(version)@\(maxPixel)"
+        if let m = memory.object(forKey: k as NSString) { return m }
+        guard let img = await Self.decodeFile(u, maxPixel: maxPixel) else { return nil }
+        remember(img, k)
+        return img
+    }
+
     func setPlaylistCover(_ id: String, _ image: UIImage?) {
         save(image, to: playlistCoverURL(id))
         app.playlists.touchCover(id)
@@ -145,10 +205,11 @@ final class Covers {
     func setTrackCover(_ fileName: String, _ image: UIImage?) { save(image, to: trackCoverURL(fileName)) }
 
     private func load(_ u: URL) -> UIImage? {
+        guard customFiles.contains(u.lastPathComponent) else { return nil }
         let k = "file:" + u.lastPathComponent + "#\(version)"
         if let m = memory.object(forKey: k as NSString) { return m }
         guard let d = try? Data(contentsOf: u), let img = UIImage(data: d) else { return nil }
-        memory.setObject(img, forKey: k as NSString)
+        remember(img, k)
         return img
     }
 
@@ -166,6 +227,7 @@ final class Covers {
             try? FileManager.default.removeItem(at: u)
         }
         version += 1
+        customNames = nil
         // Les vues se redessinent
         app.coversVersion += 1
     }
@@ -177,6 +239,7 @@ final class Covers {
 
     func clearCache() {
         memory.removeAllObjects()
+        withoutEmbedded.removeAll()
         try? FileManager.default.removeItem(at: cacheFolder)
         try? FileManager.default.createDirectory(at: cacheFolder, withIntermediateDirectories: true)
     }
@@ -210,17 +273,21 @@ struct CoverView: View {
 
     private var taskKey: String { [song?.id, local?.fileName, url, playlistID, String(app.coversVersion)].compactMap { $0 }.joined(separator: "|") }
 
+    /// Pixels utiles à cette taille (écran 3x), par paliers pour partager le cache entre listes.
+    private var pixels: Int { size <= 64 ? 192 : size <= 130 ? 400 : Covers.large }
+
     private func load() async {
+        let px = pixels
         if let playlistID {
-            if let c = app.covers.customPlaylist(playlistID) { image = c; return }
-            image = await app.playlistMosaic(playlistID)
+            if let c = await app.covers.custom(app.covers.playlistCoverURL(playlistID), maxPixel: px) { image = c; return }
+            image = await app.playlistMosaic(playlistID, maxPixel: px)
             return
         }
-        if let local { image = await app.covers.image(for: local.song, local: local); return }
+        if let local { image = await app.covers.image(for: local.song, local: local, maxPixel: px); return }
         if let song {
-            image = await app.covers.image(for: song, local: app.library.track(song.id))
+            image = await app.covers.image(for: song, local: app.library.track(song.id), maxPixel: px)
             return
         }
-        image = await app.covers.image(url: url)
+        image = await app.covers.image(url: url, maxPixel: px)
     }
 }

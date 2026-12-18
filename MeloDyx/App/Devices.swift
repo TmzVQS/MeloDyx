@@ -271,7 +271,7 @@ final class SyncCoordinator {
     /// sous un autre identifiant ne compte pas).
     func missingEverywhere() -> [Song] {
         let have = app.library.ids
-        let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
+        let songs = app.library.songIndex
         var out: [Song] = []
         var seen = Set<String>()
         for p in app.playlists.all where !p.isSmart {
@@ -313,6 +313,10 @@ final class SyncCoordinator {
         }
         return out.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.durationSec) }
     }
+
+    #if DEBUG
+    func debugWanted(_ theirs: [TrackInfo]) async -> [TrackInfo] { await host.syncWanted(from: theirs) }
+    #endif
 
     func note(_ line: String) {
         let f = DateFormatter(); f.dateFormat = "dd/MM HH:mm"
@@ -361,7 +365,7 @@ final class SyncCoordinator {
                 guard let app = coordinator?.app, app.settings.sync.source != .internet else { return [] }
                 // Pas ce qu'on a supprimé (ici ou ailleurs) depuis que l'autre appareil l'a
                 let theirs = theirs.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.dur, added: $0.added) }
-                let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
+                let songs = app.library.songIndex
                 var out = SyncWants.wanted(scope: coordinator?.forceAll == true ? .all : app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
                                            playlists: app.playlists.all)
                 // Toujours ceux de la liste « À télécharger » (même identifiant, ou même titre, artiste et durée)
@@ -382,7 +386,7 @@ final class SyncCoordinator {
                 // Format illisible sur iPhone (Opus…) : refusé, l'iPhone le redemandera en M4A (l'autre appareil le convertit)
                 guard Playable.canPlay(info.ext) || Playable.canPlay((info.name as NSString).pathExtension) else { return false }
                 // Déjà là sous un autre identifiant (même titre, artiste et durée) : pas de copie
-                if SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) }).has(title: info.title, artist: info.artist, dur: info.dur) { app.downloads.prune(); return true }
+                if app.library.songIndex.has(title: info.title, artist: info.artist, dur: info.dur) { app.downloads.prune(); return true }
                 // Le nom vient de l'autre appareil : jamais de dossier, ni de caractère interdit
                 let ext = String(info.ext.filter { $0.isLetter || $0.isNumber }.prefix(5)).lowercased()
                 var stem = String(((info.name.components(separatedBy: CharacterSet(charactersIn: "/\\")).last ?? "") as NSString).deletingPathExtension

@@ -12,7 +12,7 @@ struct LibraryView: View {
                                                        (.ALBUMS, "square.stack"), (.SONGS, "music.note")]
 
     var body: some View {
-        let recent = Array(app.localAlbums.sorted { ($0.tracks.map(\.addedAt).max() ?? 0) > ($1.tracks.map(\.addedAt).max() ?? 0) }.prefix(12))
+        let recent = Array(app.localAlbums.map { ($0, $0.tracks.map(\.addedAt).max() ?? 0) }.sorted { $0.1 > $1.1 }.prefix(12).map(\.0))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Self.rows, id: \.0) { tab, icon in
@@ -128,7 +128,7 @@ struct SongsList: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        let tracks = Self.sorted(app.library.displayTracks.filter(matches), app: app)
+        let tracks = app.librarySongs(filter: filter)
         List(selection: editing ? $selection : nil) {
             if tracks.isEmpty {
                 Placeholder(icon: "music.note", title: "Aucun morceau sur l'iPhone",
@@ -187,10 +187,6 @@ struct SongsList: View {
             if CommandLine.arguments.contains("-meloChoisir") { editing = true; selection = Set(tracks.prefix(3).map(\.id)) }
         }
         #endif
-    }
-
-    private func matches(_ t: LocalTrack) -> Bool {
-        filter.isEmpty || [t.title, t.artist, t.album].contains { $0.localizedCaseInsensitiveContains(filter) }
     }
 
     static func sorted(_ list: [LocalTrack], app: AppModel) -> [LocalTrack] {
@@ -273,7 +269,7 @@ struct SongsGrid: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        let tracks = SongsList.sorted(app.library.displayTracks.filter { filter.isEmpty || [$0.title, $0.artist, $0.album].contains { $0.localizedCaseInsensitiveContains(filter) } }, app: app)
+        let tracks = app.librarySongs(filter: filter)
         ScrollView {
             if tracks.isEmpty { Placeholder(icon: "music.note", title: "Aucun morceau sur l'iPhone") }
             LazyVGrid(columns: tileColumns, spacing: 16) {
@@ -441,6 +437,37 @@ struct LocalAlbum: Hashable, Identifiable {
 
 extension AppModel {
     var localAlbums: [LocalAlbum] {
+        let rev = library.revision
+        if let c = albumsCache, c.revision == rev { return c.albums }
+        let albums = computeAlbums()
+        albumsCache = (rev, albums)
+        return albums
+    }
+
+    var localArtists: [(name: String, tracks: [LocalTrack])] {
+        let rev = library.revision
+        if let c = artistsCache, c.revision == rev { return c.artists }
+        let artists = computeArtists()
+        artistsCache = (rev, artists)
+        return artists
+    }
+
+    /// Morceaux de la bibliothèque filtrés et triés, gardés tant que rien ne change : choisir des morceaux ou
+    /// revenir sur la page ne refait plus le tri de 2 500 titres.
+    func librarySongs(filter: String) -> [LocalTrack] {
+        let sort = settings.librarySort
+        // « Les plus écoutés » dépend aussi des écoutes
+        let plays = sort == .MOST_PLAYED ? history.stats.values.reduce(0) { $0 + $1.count } : 0
+        let key = "\(library.revision)|\(sort.rawValue)|\(plays)|\(filter)"
+        if let c = songsCache, c.key == key { return c.tracks }
+        let list = SongsList.sorted(library.displayTracks.filter { t in
+            filter.isEmpty || [t.title, t.artist, t.album].contains { $0.localizedCaseInsensitiveContains(filter) }
+        }, app: self)
+        songsCache = (key, list)
+        return list
+    }
+
+    private func computeAlbums() -> [LocalAlbum] {
         let groups = Dictionary(grouping: library.displayTracks.filter { !$0.album.isEmpty }) { TextTools.norm($0.album) + "|" + TextTools.norm(TextTools.mainArtist($0.artist)) }
         return groups.values.map { ts in
             let sorted = ts.sorted { ($0.discNumber, $0.trackNumber, $0.title) < ($1.discNumber, $1.trackNumber, $1.title) }
@@ -449,7 +476,7 @@ extension AppModel {
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    var localArtists: [(name: String, tracks: [LocalTrack])] {
+    private func computeArtists() -> [(name: String, tracks: [LocalTrack])] {
         Dictionary(grouping: library.displayTracks) { TextTools.mainArtist($0.artist) }
             .map { ($0.key.isEmpty ? "Artiste inconnu" : $0.key, $0.value) }
             .sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }

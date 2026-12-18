@@ -90,10 +90,23 @@ public final class LocalLibrary {
         byID = m
         ids = Set(m.keys)
         byName = nil
+        cachedSongIndex = nil
+        revision &+= 1
+    }
+    /// Change à chaque modification des morceaux ou des corrections (pour garder des calculs en cache).
+    public private(set) var revision = 0
+    @ObservationIgnored private var cachedSongIndex: SongIndex?
+    /// Les morceaux par titre, artiste et durée (pour reconnaître un son reçu sous un autre identifiant), gardé
+    /// jusqu'au prochain changement : avant, il était refait pour chaque morceau reçu pendant une synchronisation.
+    public var songIndex: SongIndex {
+        if let c = cachedSongIndex { return c }
+        let s = SongIndex(tracks.map { ($0.title, $0.artist, $0.durationSec) })
+        cachedSongIndex = s
+        return s
     }
     /// Morceaux par titre et artiste normalisés, construit à la première recherche (et après chaque changement).
     @ObservationIgnored private var byName: [String: [Int]]?
-    public private(set) var edits: [String: TrackEdit] = [:]
+    public private(set) var edits: [String: TrackEdit] = [:] { didSet { revision &+= 1 } }
     /// Dossier des fichiers audio.
     public let musicFolder: URL
     private let indexFile: URL
@@ -105,6 +118,7 @@ public final class LocalLibrary {
         indexFile = dataFolder.appendingPathComponent("library.json")
         editsFile = dataFolder.appendingPathComponent("track_edits.json")
         try? FileManager.default.createDirectory(at: musicFolder, withIntermediateDirectories: true)
+        Storage.flush()
         if let data = try? Data(contentsOf: indexFile), let list = try? JSONDecoder().decode([LocalTrack].self, from: data) {
             tracks = list
         }
@@ -195,8 +209,12 @@ public final class LocalLibrary {
     public static let audioExtensions: Set<String> = ["m4a", "mp4", "aac", "mp3", "opus", "ogg", "webm", "flac", "wav", "aif", "aiff", "caf", "alac"]
 
     private func persist() {
-        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
-        if let data = try? e.encode(tracks) { try? data.write(to: indexFile, options: .atomic) }
+        // Encodage et écriture (750 Ko pour 2 500 morceaux) hors du fil principal
+        let snapshot = tracks
+        Storage.writeLater(indexFile) {
+            let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
+            return try? e.encode(snapshot)
+        }
         onChange?()
     }
 

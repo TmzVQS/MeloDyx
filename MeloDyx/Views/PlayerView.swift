@@ -47,8 +47,8 @@ struct PlayerView: View {
                         .frame(maxHeight: .infinity)
                     }
 
-                    ScrubBar(position: p.position, duration: p.duration, loading: p.isLoading, error: p.error) { p.seek(to: $0) }
-                        .padding(.bottom, 14)
+                    // Vue à part : la position change 4 fois par seconde, seule la barre se redessine (pas tout le lecteur)
+                    LiveScrubBar().padding(.bottom, 14)
 
                     HStack {
                         Spacer()
@@ -198,6 +198,28 @@ private extension Image {
     func pill() -> some View {
         font(.body.weight(.semibold)).foregroundStyle(.white)
             .frame(width: 32, height: 32).background(.white.opacity(0.16), in: Circle())
+    }
+}
+
+/// La barre du lecteur, branchée sur la position en cours.
+struct LiveScrubBar: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let p = app.player!
+        ScrubBar(position: p.position, duration: p.duration, loading: p.isLoading, error: p.error) { p.seek(to: $0) }
+    }
+}
+
+/// Suit la position de lecture et ne prévient que quand la ligne de paroles change (la page des paroles
+/// n'est plus recalculée 4 fois par seconde).
+private struct LyricLineTracker: View {
+    @Environment(AppModel.self) private var app
+    let lyrics: Lyrics?
+    @Binding var line: Int?
+    var body: some View {
+        let i = lyrics?.index(at: Int(app.player.position * 1000))
+        Color.clear.frame(width: 0, height: 0)
+            .onChange(of: i, initial: true) { _, n in if line != n { line = n } }
     }
 }
 
@@ -379,11 +401,11 @@ struct LyricsView: View {
     @State private var loaded = false
     @State private var fullScreen = false
     @State private var shareImage: UIImage?
+    @State private var current: Int?
 
     var body: some View {
         Group {
             if let synced = lyrics?.synced {
-                let current = lyrics?.index(at: Int(app.player.position * 1000))
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
@@ -402,6 +424,7 @@ struct LyricsView: View {
                     }
                     .onChange(of: current) { _, c in if let c { withAnimation { proxy.scrollTo(c, anchor: .center) } } }
                 }
+                .background { LyricLineTracker(lyrics: lyrics, line: $current) }
             } else if let plain = lyrics?.plain {
                 ScrollView { Text(plain).font(.title3).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical) }
             } else if !app.settings.lyrics {

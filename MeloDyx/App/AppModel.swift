@@ -47,6 +47,10 @@ final class AppModel {
     @ObservationIgnored private(set) var domotech: DomoTechCoordinator!
 
     var coversVersion = 0
+    /// Albums et artistes de la bibliothèque, recalculés seulement quand elle change (pas à chaque affichage).
+    @ObservationIgnored var albumsCache: (revision: Int, albums: [LocalAlbum])?
+    @ObservationIgnored var songsCache: (key: String, tracks: [LocalTrack])?
+    @ObservationIgnored var artistsCache: (revision: Int, artists: [(name: String, tracks: [LocalTrack])])?
     var toast: String?
     var importProgress: ImportProgress?
     private(set) var missing: [MissingTrack] = []
@@ -98,6 +102,9 @@ final class AppModel {
         playlists.onChange = changed
         history.onChange = changed
         library.onChange = changed
+        #if DEBUG
+        if CommandLine.arguments.contains("-meloGuet") { HangWatch.start() }
+        #endif
     }
 
     /// Versions de test seulement : `-meloTest "joue:daft punk"` cherche et joue le premier résultat,
@@ -119,6 +126,42 @@ final class AppModel {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 print("MELOTEST après saut : position=\(player.position)")
                 showPlayer = true
+                return
+            }
+            // Défilement rapide simulé : 300 pochettes de la liste des morceaux demandées d'un coup
+            if verb == "pochettes" {
+                await scanLibrary()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                print("MELOTEST pochettes : début"); fflush(stdout)
+                let t = Date()
+                await withTaskGroup(of: Bool.self) { g in
+                    for tr in library.tracks.prefix(300) { g.addTask { @MainActor in await self.covers.image(for: tr.song, local: tr, maxPixel: 192) != nil } }
+                    var n = 0
+                    for await ok in g where ok { n += 1 }
+                    print("MELOTEST pochettes : \(n) chargées")
+                }
+                print(String(format: "MELOTEST pochettes : %.0f ms en tout", Date().timeIntervalSince(t) * 1000))
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                print("MELOTEST pochettes : fin"); fflush(stdout)
+                return
+            }
+            // Ce que fait une synchronisation sur le fil principal, avec un appareil qui a la même bibliothèque
+            if verb == "synchro" {
+                await scanLibrary()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                print("MELOTEST synchro : début (\(library.tracks.count) morceaux)"); fflush(stdout)
+                let theirs = library.tracks.map { TrackInfo($0) }
+                var t = Date()
+                let wanted = await sync.debugWanted(theirs)
+                print(String(format: "MELOTEST synchro : choix des morceaux %.0f ms (%d voulus)", Date().timeIntervalSince(t) * 1000, wanted.count))
+                t = Date()
+                applyMerged(BackupData.merged(exportBackup(withCovers: false), exportBackup(withCovers: false)))
+                print(String(format: "MELOTEST synchro : fusion %.0f ms", Date().timeIntervalSince(t) * 1000))
+                t = Date()
+                runAutoBackupIfDue(force: true)
+                print(String(format: "MELOTEST synchro : sauvegarde du jour %.0f ms (fil principal)", Date().timeIntervalSince(t) * 1000))
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                print("MELOTEST synchro : fin"); fflush(stdout)
                 return
             }
             // Diagnostic de l'écoute en ligne, client par client : -meloTest "flux:id1,id2"
@@ -526,12 +569,23 @@ final class AppModel {
     }()
 
     private func saveDeleted() {
+        deletedIndexCache = nil
         if let d = try? JSONEncoder().encode(deletedTracks) { try? d.write(to: dataFolder.appendingPathComponent("morceaux-supprimes.json"), options: .atomic) }
     }
 
+    /// Les morceaux supprimés rangés pour une recherche immédiate (refait à chaque changement de la liste).
+    @ObservationIgnored private var deletedIndexCache: DeletedIndex?
+    private var deletedIndex: DeletedIndex {
+        if let c = deletedIndexCache { return c }
+        let i = DeletedIndex(deletedTracks)
+        deletedIndexCache = i
+        return i
+    }
+
     /// Supprimé ces derniers jours (ici ou ailleurs) : pas de retéléchargement ni de réception automatiques.
+    /// (Avant, chaque appel comparait le titre à toute la liste : 4 s de blocage par synchronisation.)
     func wasDeleted(id: String, title: String, artist: String, dur: Int, added: Millis = 0) -> Bool {
-        deletedTracks.contains { $0.covers(id: id, title: title, artist: artist, dur: dur, added: added) }
+        deletedIndex.covers(id: id, title: title, artist: artist, dur: dur, added: added)
     }
 
     /// Supprime des morceaux de l'appareil, et des autres appareils à la prochaine synchronisation.
@@ -595,9 +649,9 @@ final class AppModel {
         say(ids.count == 1 ? "Morceau supprimé" : "\(ids.count) morceaux supprimés")
     }
 
-    func playlistMosaic(_ id: String) async -> UIImage? {
+    func playlistMosaic(_ id: String, maxPixel: Int = Covers.large) async -> UIImage? {
         guard let p = playlists.playlist(id), let first = p.entries.first else { return nil }
-        return await covers.image(for: first.song, local: library.track(first.id))
+        return await covers.image(for: first.song, local: library.track(first.id), maxPixel: maxPixel)
     }
 
     /// Morceaux d'une playlist intelligente ou automatique.
@@ -757,8 +811,9 @@ final class AppModel {
         b.downloads = library.tracks.compactMap { t in t.youtubeID.map { ($0, t.fileName) } }
         b.deletedTracks = deletedTracks
         if withCovers {
-            for p in b.playlists { if let d = try? Data(contentsOf: covers.playlistCoverURL(p.id)) { b.playlistCovers[p.id] = d } }
-            for t in library.tracks { if let d = try? Data(contentsOf: covers.trackCoverURL(t.fileName)) { b.trackCovers[t.fileName] = d } }
+            // Seulement les pochettes qui existent (avant : une lecture ratée du disque par morceau, 2 500 à chaque sauvegarde)
+            for p in b.playlists where covers.hasCustomPlaylist(p.id) { if let d = try? Data(contentsOf: covers.playlistCoverURL(p.id)) { b.playlistCovers[p.id] = d } }
+            for t in library.tracks where covers.hasCustomTrack(t.fileName) { if let d = try? Data(contentsOf: covers.trackCoverURL(t.fileName)) { b.trackCovers[t.fileName] = d } }
         }
         return b
     }
@@ -799,26 +854,61 @@ final class AppModel {
         // Morceaux supprimés sur un autre appareil : supprimés ici aussi (s'ils étaient là avant)
         deletedTracks = DeletedTrack.merge(deletedTracks, m.deletedTracks)
         saveDeleted()
-        let gone = Set(library.tracks.filter { t in deletedTracks.contains { $0.covers(id: t.id, title: t.title, artist: t.artist, dur: t.durationSec, added: t.addedAt) } }.map(\.id))
+        let gone = Set(library.tracks.filter { t in wasDeleted(id: t.id, title: t.title, artist: t.artist, dur: t.durationSec, added: t.addedAt) }.map(\.id))
         if !gone.isEmpty { library.delete(gone) }
         dropDeletedFromPlaylists()
     }
 
     /// Sauvegarde du jour dans « Sauvegardes » (visible dans l'app Fichiers), les 7 dernières gardées,
     /// puis envoi à DomoTech sur l'ordinateur pour les statistiques.
-    func runAutoBackupIfDue(force: Bool = false) {
-        guard settings.autoBackup || force else { return }
+    /// L'encodage (1 Mo de JSON) et l'écriture se font hors du fil principal ; la tâche rendue permet d'attendre la fin
+    /// (réveil en arrière-plan).
+    @discardableResult
+    func runAutoBackupIfDue(force: Bool = false) -> Task<Void, Never>? {
+        guard settings.autoBackup || force, !backupRunning else { return nil }
         let name = DomoTechClient.fileName(device: "iPhone")
-        let target = backupFolder.appendingPathComponent(name)
+        let folder = backupFolder
+        let target = folder.appendingPathComponent(name)
         let doneToday = FileManager.default.fileExists(atPath: target.path)
-        guard force || !doneToday || (settings.lastAutoBackup.map { Date().timeIntervalSince($0) > 3 * 3600 } ?? true) else { return }
-        guard let data = try? exportBackup().data() else { return }
-        try? data.write(to: target, options: .atomic)
-        settings.lastAutoBackup = Date()
-        let old = ((try? FileManager.default.contentsOfDirectory(at: backupFolder, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.lastPathComponent.hasPrefix("MeloDyx-") && $0.pathExtension == "json" }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-        for f in old.dropFirst(7) { try? FileManager.default.removeItem(at: f) }
-        if settings.sendToDomoTech { Task { await domotech.sendAll(data: data, name: name) } }
+        guard force || !doneToday || (settings.lastAutoBackup.map { Date().timeIntervalSince($0) > 3 * 3600 } ?? true) else { return nil }
+        backupRunning = true
+        let backup = UncheckedBox(exportBackup())
+        return Task {
+            defer { backupRunning = false }
+            let data: Data? = await Task.detached(priority: .utility) {
+                guard let data = try? backup.value.data(), (try? data.write(to: target, options: .atomic)) != nil else { return nil }
+                let old = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                    .filter { $0.lastPathComponent.hasPrefix("MeloDyx-") && $0.pathExtension == "json" }
+                    .sorted { $0.lastPathComponent > $1.lastPathComponent }
+                for f in old.dropFirst(7) { try? FileManager.default.removeItem(at: f) }
+                return data
+            }.value
+            guard let data else { return }
+            settings.lastAutoBackup = Date()
+            if settings.sendToDomoTech { Task { await domotech.sendAll(data: data, name: name) } }
+        }
+    }
+    @ObservationIgnored private var backupRunning = false
+}
+
+/// Pour passer à une tâche de fond une valeur qui n'y sera que lue (sauvegarde déjà construite).
+struct UncheckedBox<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
+
+#if DEBUG
+/// Guetteur de blocages (versions de test, -meloGuet) : le fil principal est sondé toutes les 50 ms et chaque
+/// réponse de plus de 100 ms est notée « MELOTEST blocage … ms ».
+enum HangWatch {
+    static func start() {
+        let q = DispatchQueue(label: "guet")
+        func ping() {
+            let sent = Date()
+            DispatchQueue.main.async {
+                let d = Date().timeIntervalSince(sent)
+                if d > 0.1 { print(String(format: "MELOTEST blocage %.0f ms", d * 1000)); fflush(stdout) }
+                q.asyncAfter(deadline: .now() + 0.05) { ping() }
+            }
+        }
+        q.async { ping() }
     }
 }
+#endif

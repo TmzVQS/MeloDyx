@@ -54,3 +54,30 @@ public struct DeletedTrack: Codable, Hashable, Sendable {
         init(from decoder: Decoder) throws { value = try? DeletedTrack(from: decoder) }
     }
 }
+
+/// Les morceaux supprimés rangés pour une recherche immédiate : même réponse que `contains { $0.covers(…) }`
+/// sur toute la liste, sans comparer chaque morceau à chaque suppression.
+public struct DeletedIndex: Sendable {
+    /// Date de suppression la plus récente par identifiant.
+    private var byID: [String: Millis] = [:]
+    /// Par titre et artiste normalisés : (date, durée) de chaque suppression qui a un titre.
+    private var byKey: [String: [(at: Millis, dur: Int)]] = [:]
+    public let isEmpty: Bool
+
+    public init(_ list: [DeletedTrack]) {
+        isEmpty = list.isEmpty
+        for d in list {
+            byID[d.id] = max(byID[d.id] ?? .min, d.at)
+            if !d.title.isEmpty { byKey[Self.key(d.title, d.artist), default: []].append((d.at, d.dur)) }
+        }
+    }
+
+    private static func key(_ t: String, _ a: String) -> String { TextTools.norm(t) + "|" + TextTools.norm(a) }
+
+    public func covers(id: String, title: String, artist: String, dur: Int, added: Millis) -> Bool {
+        if isEmpty { return false }
+        if let at = byID[id], added < at { return true }
+        guard let list = byKey[Self.key(title, artist)] else { return false }
+        return list.contains { added < $0.at && (dur == 0 || $0.dur == 0 || abs(dur - $0.dur) <= 3) }
+    }
+}

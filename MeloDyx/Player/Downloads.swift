@@ -91,7 +91,7 @@ final class DownloadManager {
     /// Retire ce qui est arrivé sur l'iPhone (reçu d'un appareil, même sous un autre identifiant).
     func prune() {
         let have = app.library.ids
-        let songs = SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) })
+        let songs = app.library.songIndex
         jobs.removeAll { j in
             !running.contains(j.id) && (have.contains(j.id) || songs.has(title: j.song.title, artist: j.song.artist, dur: j.song.durationSec))
         }
@@ -182,7 +182,7 @@ final class DownloadManager {
                 }
                 // Arrivé entre-temps par le Wi-Fi (ou une autre file) : pas de deuxième copie
                 if app.library.contains(track.id) || app.library.track(for: job.song) != nil
-                    || SongIndex(app.library.tracks.map { ($0.title, $0.artist, $0.durationSec) }).has(title: track.title, artist: track.artist, dur: track.durationSec) {
+                    || app.library.songIndex.has(title: track.title, artist: track.artist, dur: track.durationSec) {
                     try? FileManager.default.removeItem(at: app.library.musicFolder.appendingPathComponent(track.fileName))
                 } else {
                     app.library.add(track)

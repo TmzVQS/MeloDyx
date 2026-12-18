@@ -23,10 +23,10 @@ struct MeloDyxApp: App {
         }
         .onChange(of: phase) { _, p in
             if p == .active { app.onActive() }
-            if p == .background { Background.schedule(); BGNight.schedule(); app.sync.enterBackground() }
+            if p == .background { Background.schedule(); BGNight.schedule(); app.sync.enterBackground(); Storage.flush() }
         }
         .backgroundTask(.appRefresh(Background.refreshID)) {
-            await MainActor.run { app.runAutoBackupIfDue() }
+            await MainActor.run { app.runAutoBackupIfDue() }?.value
             await app.sync.syncAllSoon(reason: "arrière-plan")
             await app.refreshSyncedPlaylists()
             Background.schedule()

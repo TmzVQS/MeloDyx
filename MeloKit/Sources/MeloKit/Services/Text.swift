@@ -5,6 +5,17 @@ public enum TextTools {
 
     /// Pour comparer des titres : minuscules, sans accents, sans « (Remastered) » ni ponctuation.
     public static func norm(_ s: String) -> String {
+        if let v = normCache.get(s) { return v }
+        let v = computeNorm(s)
+        normCache.set(s, v)
+        return v
+    }
+
+    /// Les mêmes titres reviennent sans cesse (synchronisation, doublons, morceaux supprimés) : chaque texte n'est
+    /// normalisé qu'une fois. Sans ça, vérifier 2 500 morceaux contre 80 supprimés prenait 4 s sur le fil principal.
+    private static let normCache = NormCache()
+
+    private static func computeNorm(_ s: String) -> String {
         var t = s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
         t = t.replacingOccurrences(of: #"\s*[(\[].*?[)\]]"#, with: "", options: .regularExpression)
         t = t.replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
@@ -49,5 +60,23 @@ public enum TextTools {
         }
         let artist = !na.isEmpty && !sa.isEmpty && (sa.contains(na) || na.contains(sa)) ? 3 : 0
         return (title, artist)
+    }
+}
+
+/// Cache de `TextTools.norm`, utilisable depuis n'importe quel fil.
+final class NormCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [String: String] = [:]
+    private let limit = 60_000
+
+    func get(_ k: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return map[k]
+    }
+
+    func set(_ k: String, _ v: String) {
+        lock.lock(); defer { lock.unlock() }
+        if map.count >= limit { map.removeAll(keepingCapacity: true) }
+        map[k] = v
     }
 }

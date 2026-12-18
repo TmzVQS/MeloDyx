@@ -188,6 +188,7 @@ public final class PlaylistStore {
         file = folder.appendingPathComponent("playlists.json")
         tombFile = folder.appendingPathComponent("playlists-effacees.json")
         self.favoritesName = favoritesName
+        Storage.flush()
         let loaded = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [Any] }
             .map(PlaylistCodec.decode) ?? []
         tombstones = (try? Data(contentsOf: tombFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: NSNumber] }?
@@ -504,8 +505,10 @@ public final class PlaylistStore {
     }
 
     private func persist() {
-        Storage.writeJSON(PlaylistCodec.encode(all + trash), to: file)
-        Storage.writeJSON(tombstones, to: tombFile)
+        // Encodage et écriture hors du fil principal (plus de 700 Ko avec 76 playlists)
+        let lists = all + trash, tomb = tombstones
+        Storage.writeLater(file) { try? JSONSerialization.data(withJSONObject: PlaylistCodec.encode(lists), options: [.sortedKeys]) }
+        Storage.writeLater(tombFile) { try? JSONSerialization.data(withJSONObject: tomb, options: [.sortedKeys]) }
     }
 }
 
@@ -517,7 +520,32 @@ public enum Storage {
         try? data.write(to: url, options: .atomic)
     }
 
+    private static let queue = DispatchQueue(label: "melokit.storage", qos: .utility)
+    private static let generations = Generations()
+
+    /// Écrit hors du fil principal, dans l'ordre des demandes ; si le même fichier est redemandé entre-temps,
+    /// seule la dernière version est écrite. `flush()` attend la fin des écritures.
+    public static func writeLater(_ url: URL, _ make: @escaping @Sendable () -> Data?) {
+        let gen = generations.bump(url)
+        queue.async {
+            guard generations.isLatest(url, gen), let data = make() else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Attend que toutes les écritures demandées soient faites (passage en arrière-plan, tests).
+    public static func flush() { queue.sync {} }
+
+    private final class Generations: @unchecked Sendable {
+        private let lock = NSLock()
+        private var map: [URL: Int] = [:]
+        func bump(_ u: URL) -> Int { lock.lock(); defer { lock.unlock() }; map[u, default: 0] += 1; return map[u]! }
+        func isLatest(_ u: URL, _ g: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return map[u] == g }
+    }
+
     public static func readJSON(_ url: URL) -> Any? {
-        (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        flush()
+        return (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
     }
 }

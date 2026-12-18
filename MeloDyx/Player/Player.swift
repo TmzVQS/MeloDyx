@@ -613,8 +613,10 @@ final class Player {
             queue = [cur] + rest
             index = 0
         } else if let o = originalOrder {
-            queue = o.filter { q in queue.contains(q) } + queue.filter { q in !o.contains(q) }
-            index = queue.firstIndex(of: cur) ?? 0
+            // Par identifiants (avant : chaque titre comparé à toute la file, des secondes pour 2 500 titres)
+            let now = Dictionary(queue.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), inOriginal = Set(o.map(\.id))
+            queue = o.compactMap { now[$0.id] } + queue.filter { !inOriginal.contains($0.id) }
+            index = queue.firstIndex { $0.id == cur.id } ?? 0
             originalOrder = nil
         }
         preparedNext = nil
