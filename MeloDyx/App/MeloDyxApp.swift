@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct MeloDyxApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var app = AppModel()
+    @State private var app = AppModel.shared
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {

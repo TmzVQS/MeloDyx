@@ -8,8 +8,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.4.11"
-    CURRENT_PROJECT_VERSION: "42"
+    MARKETING_VERSION: "1.4.12"
+    CURRENT_PROJECT_VERSION: "43"
     SWIFT_VERSION: "5.0"
     # Équipe : ton compte Apple connecté dans Xcode (local.xcconfig, jamais versionné)
     CODE_SIGN_STYLE: Automatic
@@ -53,6 +53,11 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         BGTaskSchedulerPermittedIdentifiers: [io.github.tmzvqs.melodyx.refresh, io.github.tmzvqs.melodyx.sync]
+        # Siri : façons dont il peut écrire le nom de l'appli
+        INAlternativeAppNames:
+          - INAlternativeAppName: Melodyx
+          - INAlternativeAppName: Mélodix
+          - INAlternativeAppName: Mélo Dix
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleURLTypes:

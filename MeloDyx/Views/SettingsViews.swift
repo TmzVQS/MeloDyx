@@ -62,6 +62,9 @@ struct SettingsView: View {
                 NavigationLink { RecapView() } label: { Text("Ton récap d'écoute") }
                 NavigationLink { HistorySettings() } label: { Text("Historique d'écoute") }
             }
+            Section("Siri") {
+                NavigationLink { SiriHelpView() } label: { Text("Lancer la musique à la voix") }
+            }
             Section("Comptes") {
                 NavigationLink { ScrobbleView() } label: { Text("ListenBrainz et Last.fm") }
             }

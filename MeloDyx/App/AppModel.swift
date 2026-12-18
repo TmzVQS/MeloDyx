@@ -31,6 +31,11 @@ struct ImportProgress: Equatable {
 @Observable
 final class AppModel {
 
+    /// Un seul modèle, que l'appli soit ouverte à l'écran ou réveillée par Siri en arrière-plan.
+    static let shared = AppModel()
+    /// Noms de playlists déjà donnés à Siri.
+    @ObservationIgnored var siriNames: [String] = []
+
     let settings = Settings()
     let dataFolder: URL
     let musicFolder: URL
@@ -126,6 +131,39 @@ final class AppModel {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 print("MELOTEST après saut : position=\(player.position)")
                 showPlayer = true
+                return
+            }
+            // Siri : ce que donnent des demandes, jusqu'au son (-meloTest "siri:rock années 80|titre africa de toto|artiste toto")
+            if verb == "siri" {
+                player.debugMute()
+                await scanLibrary()
+                for said in q.components(separatedBy: "|") {
+                    do {
+                        if said.hasPrefix("titre ") {
+                            let r = try await SongEntityQuery().entities(matching: String(said.dropFirst(6)))
+                            print("MELOTEST siri « \(said) » → \(r.map { $0.song.title + " — " + $0.song.artist })")
+                            guard let s = r.first.flatMap({ SongEntity(id: $0.id) }) else { continue }
+                            let i = PlaySongIntent(); i.song = s; _ = try await i.perform()
+                        } else if said.hasPrefix("artiste ") {
+                            let r = try await ArtistEntityQuery().entities(matching: String(said.dropFirst(8)))
+                            print("MELOTEST siri « \(said) » → \(r.map(\.id))")
+                            guard let a = r.first else { continue }
+                            let i = PlayArtistIntent(); i.artist = a; _ = try await i.perform()
+                        } else if said == "reprends" {
+                            player.pause()
+                            _ = try await ResumeMusicIntent().perform()
+                        } else {
+                            let r = try await PlaylistEntityQuery().entities(matching: said)
+                            print("MELOTEST siri « \(said) » → \(r.map(\.name))")
+                            guard let p = r.first else { continue }
+                            let i = PlayPlaylistIntent(); i.playlist = p; _ = try await i.perform()
+                        }
+                        print("MELOTEST siri : lecture=\(player.isPlaying) « \(player.current?.song.title ?? "-") » file=\(player.queue.count) \(player.debugState)")
+                    } catch { print("MELOTEST siri ÉCHEC « \(said) » : \(error)") }
+                    fflush(stdout)
+                }
+                player.pause()
+                print("MELOTEST siri fin"); fflush(stdout)
                 return
             }
             // Défilement rapide simulé : 300 pochettes de la liste des morceaux demandées d'un coup
@@ -465,6 +503,7 @@ final class AppModel {
     func onActive() {
         runDebugCommandOnce()
         Notifier.askPermission()
+        refreshSiriNames()
         Task {
             await scanLibrary()
             // Fichiers que l'iPhone ne sait pas lire (Opus reçus tels quels d'un autre appareil avant la 1.3.5) :
@@ -514,6 +553,7 @@ final class AppModel {
 
     /// Une donnée a changé : sauvegarde du jour et synchronisation, un peu plus tard (regroupées).
     private func dataChanged() {
+        refreshSiriNames()
         changeTask?.cancel()
         changeTask = Task {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
