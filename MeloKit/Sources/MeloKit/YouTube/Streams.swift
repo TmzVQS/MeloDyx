@@ -72,15 +72,18 @@ public actor YouTubeStreams {
         // Refus « connexion requise / limite d'âge » d'un des clients : c'est lui qu'on signale à la fin
         var refusal: Error?
         func note(_ e: Error) { if Self.isAgeRestricted(e) { refusal = refusal ?? e } }
-        var iosStream: InnerTube.AudioStream?
-        do { iosStream = try await youtube.player(videoId) } catch { note(error) }
-        if let ios = iosStream {
+        // Le client iOS, deux fois : YouTube refuse parfois une adresse (403) puis accepte la suivante
+        for attempt in 0..<2 {
+            var iosStream: InnerTube.AudioStream?
+            do { iosStream = try await youtube.player(videoId) } catch { note(error) }
+            guard let ios = iosStream else { break }
             do {
                 try await ChunkedDownload.fetch(ios, to: destination, progress: progress)
                 return ios
             } catch {
-                firstError = error
+                firstError = firstError ?? error
                 youtube.forget(videoId)
+                guard attempt == 0, case InnerTube.Failure.http(403) = error else { break }
             }
         }
         // Client téléviseur (comme yt-dlp), puis client web avec jetons BotGuard (comme NewPipe)

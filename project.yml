@@ -8,8 +8,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.4.13"
-    CURRENT_PROJECT_VERSION: "44"
+    MARKETING_VERSION: "1.4.14"
+    CURRENT_PROJECT_VERSION: "45"
     SWIFT_VERSION: "5.0"
     # Équipe : ton compte Apple connecté dans Xcode (local.xcconfig, jamais versionné)
     CODE_SIGN_STYLE: Automatic

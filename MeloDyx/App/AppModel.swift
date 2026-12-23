@@ -495,7 +495,10 @@ final class AppModel {
                     print("MELOTEST téléchargé : \(library.contains(first.id)) \(downloads.jobs.map { "\($0.state)" })")
                     if let t = library.track(first.id) { print("MELOTEST fichier : \(t.fileName) \(t.sizeBytes) octets"); play([t]); showPlayer = true }
                 }
-                try await Task.sleep(nanoseconds: 8_000_000_000)
+                // Jusqu'au son (40 s au plus) : le temps d'attente avant le son est noté
+                let t0 = Date()
+                for _ in 0..<80 where !player.isPlaying && player.error == nil { try await Task.sleep(nanoseconds: 500_000_000) }
+                print(String(format: "MELOTEST son après %.1f s", Date().timeIntervalSince(t0)))
                 print("MELOTEST lecture : en cours=\(player.isPlaying) position=\(player.position) durée=\(player.duration) erreur=\(player.error ?? "-")")
             } catch { print("MELOTEST erreur : \(error)") }
         }
