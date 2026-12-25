@@ -214,6 +214,8 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
             .filter { matchesQuery(filter, it.first) }
     }
     val sel = selection
+    // Dossier ouvert : ici et non dans son en-tête, qui sort de la liste quand on descend
+    BackHandler(enabled = openFolder != null && view == LibView.PLAYLISTS) { openFolder = null }
     if (sel != null) BackHandler { selection = null }
 
     // Position dans la liste de chaque onglet, retrouvée au retour
@@ -466,7 +468,6 @@ private fun FolderHeader(vm: AppViewModel, name: String, onBack: () -> Unit) {
     val c = Melo.colors
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    BackHandler(onBack = onBack)
     if (renaming) {
         app.melo.ui.components.NameDialog(stringResource(R.string.rename_folder), name, R.string.folder_name, onDismiss = { renaming = false }) {
             renaming = false; vm.renameFolder(name, it)

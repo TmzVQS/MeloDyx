@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -263,7 +264,9 @@ fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> U
     val c = MaterialTheme.colorScheme
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = state, containerColor = c.background, contentColor = c.onBackground, tonalElevation = 0.dp, shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
+    // Fermeture refusée (connexion en cours) : la feuille remonte au lieu de rester ouverte sans se voir
+    val dismiss: () -> Unit = { onDismissRequest(); scope.launch { delay(150); if (!state.isVisible) state.show() } }
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = state, containerColor = c.background, contentColor = c.onBackground, tonalElevation = 0.dp, shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
         scrimColor = Color.Black.copy(alpha = .38f), dragHandle = { Box(Modifier.padding(top = 7.dp, bottom = 4.dp).size(38.dp, 5.dp).background(c.surfaceContainerHighest, CircleShape)) }) {
         CompositionLocalProvider(LocalInCard provides false, LocalInBar provides false, LocalActions provides Actions.NONE, LocalTextStyle provides MaterialTheme.typography.bodyLarge) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -271,7 +274,7 @@ fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> U
                     CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em)) { title() }
                 }
                 Spacer(Modifier.width(12.dp))
-                Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceContainerHigh).clickable(role = Role.Button) { scope.launch { state.hide(); onDismissRequest() } }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceContainerHigh).clickable(role = Role.Button) { scope.launch { state.hide(); dismiss() } }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Close, stringResource(R.string.cd_close), Modifier.size(20.dp), tint = c.onSurfaceVariant)
                 }
             }

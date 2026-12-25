@@ -14,6 +14,7 @@ import app.melo.ui.components.Message
 import app.melo.ui.components.FloatingTabs
 import app.melo.ui.components.SideTabs
 import app.melo.ui.components.ScreenSlide
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -217,7 +218,8 @@ class MainActivity : ComponentActivity() {
         val here = Place(routes.lastOrNull(), routes.size, settings, tab)
 
         Box(Modifier.fillMaxSize().background(c.background)) {
-            Row(Modifier.fillMaxSize()) {
+            // Lecteur ouvert : la page cachée derrière n'est plus lue par TalkBack
+            Row(Modifier.fillMaxSize().then(if (playerOpen && now != null) Modifier.clearAndSetSemantics {} else Modifier)) {
             if (wide) SideTabs(tab, activeDownloads, select)
             Box(Modifier.weight(1f).fillMaxHeight()) {
             Box(Modifier.fillMaxSize().glassSource(glass).background(c.background).statusBarsPadding()) {

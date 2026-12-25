@@ -545,7 +545,7 @@
     <string name="home_tip_body">Écoute tes playlists : MéloDyx retient tes préférés (sur le téléphone uniquement) et te montre ici tes écoutes récentes, tes titres les plus écoutés et des mix.</string>
     <string name="home_explore">Explorer</string>
     <string name="import_where_playlists">Tes playlists importées sont rangées dans Bibliothèque › Playlists.</string>
-    <string name="import_open_library">Ouvrir</string>
+    <string name="import_open_library">Voir mes playlists</string>
     <string name="home_empty_body">Écoute quelques titres : MéloDyx retient tes préférés (sur le téléphone uniquement) et te propose des mix.</string>
     <string name="see_all">Tout voir</string>
 
