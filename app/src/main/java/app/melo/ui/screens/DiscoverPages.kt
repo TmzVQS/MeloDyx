@@ -1,5 +1,13 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.PushPin
+import app.melo.ui.components.Page
 import app.melo.ui.components.covers
 
 import androidx.compose.foundation.clickable
@@ -9,18 +17,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.LibraryAdd
@@ -30,7 +35,7 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.melo.ui.components.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,15 +67,6 @@ import app.melo.ui.components.PillButton
 import app.melo.ui.components.RemoteArtwork
 import app.melo.ui.components.SectionTitle
 import app.melo.ui.theme.Melo
-
-@Composable
-private fun BackBar(onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp)) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = Melo.colors.accent)
-        }
-    }
-}
 
 @Composable
 private fun Loading() {
@@ -109,22 +105,15 @@ fun ArtistPage(vm: AppViewModel, name: String, bottomPadding: Dp, onBack: () -> 
     val pinned = "ar:$name" in pins
     val deleter = rememberTrackDeleter(vm)
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
+    Page(name, bottomPadding, onBack, actions = { PinButton(pinned) { vm.togglePin("ar:$name") } }) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { BackBar(onBack) }
-                androidx.compose.material3.TextButton(onClick = { vm.togglePin("ar:$name") }, modifier = Modifier.padding(end = 8.dp)) {
-                    Text(stringResource(if (pinned) R.string.unpin else R.string.pin), color = c.accent, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Text(name, style = MaterialTheme.typography.displaySmall, color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
             Text(
                 if (local.isEmpty()) stringResource(R.string.artist_nothing_local)
                 else res.getQuantityString(R.plurals.n_titles, local.size, local.size) + " · " + stringResource(R.string.n_on_phone, local.size),
-                color = c.textSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                color = c.textSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (local.isNotEmpty()) {
                     PillButton(stringResource(R.string.play), Icons.Rounded.PlayArrow, { vm.playLocal(local, 0) }, Modifier.weight(1f))
                 }
@@ -147,7 +136,7 @@ fun ArtistPage(vm: AppViewModel, name: String, bottomPadding: Dp, onBack: () -> 
         if (local.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.on_phone_section)) }
             itemsIndexed(local, key = { _, t -> "l${t.id}" }) { i, t ->
-                LocalTrackRow(vm, t, playing = now?.mediaId == "local:${t.id}", onPlay = { vm.playLocal(local, i) }, deleter = deleter)
+                LocalTrackRow(vm, t, playing = now?.mediaId == "local:${t.id}", onPlay = { vm.playLocal(local, i) }, deleter = deleter, first = i == 0, last = i == local.lastIndex)
             }
         }
 
@@ -167,7 +156,7 @@ fun ArtistPage(vm: AppViewModel, name: String, bottomPadding: Dp, onBack: () -> 
                 if (a.value.isNotEmpty()) item { app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList) }
                 run {
                     covers(a.value, coversAsList, key = { it.url },
-                        art = { album, size, m -> RemoteArtwork(album.thumbnailUrl, size, corner = if (size < 100.dp) 6.dp else 10.dp, modifier = m) },
+                        art = { album, size, m -> RemoteArtwork(album.thumbnailUrl, size, corner = if (size < 100.dp) 10.dp else 16.dp, modifier = m) },
                         title = { it.name },
                         subtitle = { album ->
                             val owned = local.count { PlaylistImport.norm(it.album) == PlaylistImport.norm(album.name) }
@@ -185,7 +174,7 @@ fun ArtistPage(vm: AppViewModel, name: String, bottomPadding: Dp, onBack: () -> 
             item {
                 SectionTitle(stringResource(R.string.similar_artists))
                 androidx.compose.foundation.lazy.LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(list, key = { it.name }) { a ->
@@ -219,8 +208,7 @@ fun OnlineAlbumPage(vm: AppViewModel, route: Route.Album, bottomPadding: Dp, onB
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(route, reload) { content = Remote.Loading; content = vm.albumContent(route) }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item { BackBar(onBack) }
+    Page((content as? Remote.Ready)?.value?.album?.name ?: route.name, bottomPadding, onBack, bigTitle = false) {
         when (val r = content) {
             Remote.Loading -> item { Loading() }
             is Remote.Failed -> item {
@@ -234,7 +222,7 @@ fun OnlineAlbumPage(vm: AppViewModel, route: Route.Album, bottomPadding: Dp, onB
                 val missing = tracks.filterNot { index.contains(it) }
                 item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        RemoteArtwork(album.thumbnailUrl, 220.dp, corner = 14.dp)
+                        RemoteArtwork(album.thumbnailUrl, 230.dp, corner = 22.dp, modifier = Modifier.shadow(20.dp, RoundedCornerShape(22.dp)))
                         Spacer(Modifier.height(16.dp))
                         Text(album.name, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
                         val artistName = album.artist.ifBlank { route.artist }
@@ -249,7 +237,7 @@ fun OnlineAlbumPage(vm: AppViewModel, route: Route.Album, bottomPadding: Dp, onB
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PillButton(stringResource(R.string.listen), Icons.Rounded.PlayArrow, { vm.playPreferLocal(tracks, 0) },
                             Modifier.weight(1f), enabled = tracks.isNotEmpty())
                         PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,
@@ -261,7 +249,7 @@ fun OnlineAlbumPage(vm: AppViewModel, route: Route.Album, bottomPadding: Dp, onB
                         // Playlist de Parcourir : l'enregistrer dans la bibliothèque (synchronisée)
                         val saved by vm.savedSources.collectAsStateWithLifecycle()
                         val inLibrary = album.url in saved
-                        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             PillButton(stringResource(if (inLibrary) R.string.in_library else R.string.save_to_library),
                                 if (inLibrary) Icons.Rounded.Check else Icons.Rounded.LibraryAdd,
                                 { vm.saveOnlinePlaylist(album, tracks, download = false) }, Modifier.weight(1f), enabled = !inLibrary)
@@ -277,7 +265,7 @@ fun OnlineAlbumPage(vm: AppViewModel, route: Route.Album, bottomPadding: Dp, onB
                             if (missing.isEmpty()) stringResource(R.string.album_complete)
                             else res.getQuantityString(R.plurals.download_missing_long, missing.size, missing.size),
                             Icons.Rounded.Download, { vm.downloads.enqueueAll(missing) },
-                            Modifier.padding(horizontal = 20.dp).fillMaxWidth(), filled = true, enabled = missing.isNotEmpty(),
+                            Modifier.padding(horizontal = 16.dp).fillMaxWidth(), filled = true, enabled = missing.isNotEmpty(),
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -294,6 +282,12 @@ fun OnlineAlbumPage(vm: AppViewModel, route: Route.Album, bottomPadding: Dp, onB
     }
 }
 
+
+/** Punaise ronde : épingler ou détacher. */
+@Composable
+internal fun PinButton(pinned: Boolean, onToggle: () -> Unit) = IconButton(onClick = onToggle) {
+    Icon(if (pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, stringResource(if (pinned) R.string.unpin else R.string.pin), tint = if (pinned) Melo.colors.accent else Melo.colors.text)
+}
 
 /** Genres, humeurs et classements de Parcourir : requête YouTube Music de chaque tuile. */
 data class BrowseTile(val label: String, val query: String?, val color: Long)
@@ -327,14 +321,15 @@ fun browseTiles(): List<BrowseTile> = listOf(
 /** Tuiles colorées de Parcourir (sous la recherche). */
 fun androidx.compose.foundation.lazy.LazyListScope.browseGrid(tiles: List<BrowseTile>, onTile: (BrowseTile) -> Unit) {
     items(tiles.chunked(2), key = { "browse-" + it.first().label }) { row ->
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             row.forEach { t ->
+                val base = lerp(Color(t.color), Color.Black, .08f)
                 Box(
-                    Modifier.weight(1f).height(84.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                        .background(androidx.compose.ui.graphics.Color(t.color)).clickable { onTile(t) }.padding(12.dp),
-                    contentAlignment = Alignment.BottomStart,
+                    Modifier.weight(1f).height(92.dp).clip(RoundedCornerShape(22.dp))
+                        .background(Brush.verticalGradient(listOf(lerp(base, Color.White, .10f), lerp(base, Color.Black, .14f)))).clickable { onTile(t) }.padding(14.dp),
+                    contentAlignment = Alignment.TopStart,
                 ) {
-                    Text(t.label, color = androidx.compose.ui.graphics.Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(t.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -350,12 +345,7 @@ fun BrowsePage(vm: AppViewModel, route: Route.Browse, bottomPadding: Dp, onBack:
     var lists by remember(route) { mutableStateOf<Remote<List<OnlineAlbum>>>(Remote.Loading) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(route, reload) { lists = Remote.Loading; lists = vm.browsePlaylists(route.query) }
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item {
-            BackBar(onBack)
-            Text(route.title, style = MaterialTheme.typography.displaySmall, color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
-            Spacer(Modifier.height(8.dp))
-        }
+    Page(route.title, bottomPadding, onBack) {
         when (val l = lists) {
             Remote.Loading -> item { Loading() }
             is Remote.Failed -> item {
@@ -370,7 +360,7 @@ fun BrowsePage(vm: AppViewModel, route: Route.Browse, bottomPadding: Dp, onBack:
                 if (l.value.isNotEmpty()) item { app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList) }
                 run {
                     covers(l.value, coversAsList, key = { it.url }, titleLines = 2,
-                        art = { p, size, m -> RemoteArtwork(p.thumbnailUrl, size, corner = if (size < 100.dp) 6.dp else 10.dp, modifier = m) },
+                        art = { p, size, m -> RemoteArtwork(p.thumbnailUrl, size, corner = if (size < 100.dp) 10.dp else 16.dp, modifier = m) },
                         title = { it.name },
                         subtitle = { p -> if (p.artist.isNotBlank()) Text(p.artist, fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         onClick = { p -> vm.open(Route.Album(p, p.artist, p.name, isPlaylist = true)) })
@@ -391,13 +381,7 @@ fun TrendingPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
     var list by remember { mutableStateOf<Remote<List<app.melo.data.Track>>>(Remote.Loading) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(reload) { list = Remote.Loading; list = vm.trendingMusic() }
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item {
-            BackBar(onBack)
-            Text(stringResource(R.string.browse_trending), style = MaterialTheme.typography.displaySmall, color = c.text,
-                modifier = Modifier.padding(horizontal = 20.dp))
-            Spacer(Modifier.height(8.dp))
-        }
+    Page(stringResource(R.string.browse_trending), bottomPadding, onBack) {
         when (val l = list) {
             Remote.Loading -> item { Loading() }
             is Remote.Failed -> item {
@@ -408,7 +392,7 @@ fun TrendingPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
             is Remote.Ready -> {
                 val tracks = l.value
                 item {
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PillButton(stringResource(R.string.listen), Icons.Rounded.PlayArrow, { vm.playPreferLocal(tracks, 0) },
                             Modifier.weight(1f), enabled = tracks.isNotEmpty())
                         PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,

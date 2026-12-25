@@ -1,5 +1,15 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.heightIn
+import app.melo.ui.components.Alert
+import app.melo.ui.components.rowShape
+import app.melo.ui.components.Tints
+import app.melo.ui.components.MenuRow
+import app.melo.ui.components.MenuCard
+import app.melo.ui.components.DialogBar
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
@@ -19,24 +29,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import app.melo.ui.components.DropdownMenu
+import app.melo.ui.components.DropdownMenuItem
+import app.melo.ui.components.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.melo.ui.components.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,7 +58,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,19 +88,8 @@ fun MissingTracksCard(vm: AppViewModel, sourceKey: String? = null, modifier: Mod
     if (list.isEmpty()) return
     if (open) MissingTracksDialog(vm, sourceKey) { open = false }
     val res = LocalContext.current.resources
-    Row(
-        modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(c.surface).clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.SearchOff, null, tint = c.accent)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(res.getQuantityString(R.plurals.missing_card_title, list.size, list.size), color = c.text, fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.missing_card_sub), color = c.textSecondary, fontSize = 13.sp)
-        }
-        Text(stringResource(R.string.see_all), color = c.accent, fontSize = 15.sp)
+    MenuCard(modifier.padding(vertical = 6.dp)) {
+        MenuRow(Icons.Rounded.SearchOff, Tints.orange, res.getQuantityString(R.plurals.missing_card_title, list.size, list.size), stringResource(R.string.missing_card_sub)) { open = true }
     }
 }
 
@@ -109,15 +104,10 @@ fun MissingTracksDialog(vm: AppViewModel, sourceKey: String?, onDismiss: () -> U
     var searching by remember { mutableStateOf<MissingTrack?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.done), color = c.accent, fontWeight = FontWeight.Bold) }
-                Text(stringResource(R.string.missing_title), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                TextButton(onClick = { confirmClear = true }, enabled = list.isNotEmpty()) {
-                    Text(stringResource(R.string.missing_clear), color = if (list.isNotEmpty()) c.accent else c.iconMuted)
-                }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding()) {
+            DialogBar(stringResource(R.string.missing_title), onDismiss) {
+                TextButton(onClick = { confirmClear = true }, enabled = list.isNotEmpty()) { Text(stringResource(R.string.missing_clear)) }
             }
             Text(stringResource(R.string.missing_hint), color = c.textSecondary, fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
@@ -129,9 +119,9 @@ fun MissingTracksDialog(vm: AppViewModel, sourceKey: String?, onDismiss: () -> U
                     item(key = "h-$collection") {
                         Text(res.getQuantityString(R.plurals.missing_group, tracks.size, collection, tracks.size),
                             color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp))
                     }
-                    items(tracks, key = { it.key }) { m -> MissingRow(m, onSearch = { searching = m }, onCopy = {
+                    itemsIndexed(tracks, key = { _, it -> it.key }) { i, m -> MissingRow(m, i == 0, i == tracks.lastIndex, onSearch = { searching = m }, onCopy = {
                         val cb = context.getSystemService(ClipboardManager::class.java)
                         cb?.setPrimaryClip(ClipData.newPlainText(m.label, m.label))
                         Toast.makeText(context, context.getString(R.string.missing_copied), Toast.LENGTH_SHORT).show()
@@ -143,42 +133,43 @@ fun MissingTracksDialog(vm: AppViewModel, sourceKey: String?, onDismiss: () -> U
     // Après la liste, pour s'afficher par-dessus
     searching?.let { m -> MissingSearchDialog(vm, m) { searching = null } }
     if (confirmClear) {
-        AlertDialog(
+        Alert(
+            danger = true,
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.missing_clear_title)) },
             text = { Text(stringResource(R.string.missing_clear_body)) },
             confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearMissing(sourceKey, all = sourceKey == null) }) {
-                Text(stringResource(R.string.missing_clear), color = c.accent) } },
+                Text(stringResource(R.string.missing_clear)) } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
 
 @Composable
-private fun MissingRow(m: MissingTrack, onSearch: () -> Unit, onCopy: () -> Unit, onDismissTrack: () -> Unit) {
+private fun MissingRow(m: MissingTrack, first: Boolean, last: Boolean, onSearch: () -> Unit, onCopy: () -> Unit, onDismissTrack: () -> Unit) {
     val c = Melo.colors
     var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp)) {
-        Row(Modifier.height(64.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(rowShape(first, last)).background(c.surface)) {
+        if (!first) HorizontalDivider(Modifier.padding(start = 16.dp))
+        Row(Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(m.title, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (m.artist.isNotBlank()) Text(m.artist, color = c.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             TextButton(onClick = onSearch) {
-                Icon(Icons.Rounded.Search, null, tint = c.accent, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Search, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.missing_search), color = c.accent)
+                Text(stringResource(R.string.missing_search))
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.iconMuted) }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.cd_more), tint = c.iconMuted) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.missing_copy)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
                         onClick = { menu = false; onCopy() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.missing_dismiss)) }, onClick = { menu = false; onDismissTrack() })
+                    DropdownMenuItem(danger = true, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, text = { Text(stringResource(R.string.missing_dismiss)) }, onClick = { menu = false; onDismissTrack() })
                 }
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
     }
 }
 
@@ -200,14 +191,9 @@ private fun MissingSearchDialog(vm: AppViewModel, m: MissingTrack, onDismiss: ()
         results = Remote.Loading
         results = vm.searchTracks(query.trim(), mode)
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = c.accent) }
-                Text(m.label, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                Spacer(Modifier.width(72.dp))
-            }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
+            DialogBar(m.label, onDismiss)
             Text(stringResource(R.string.missing_search_hint), color = c.textSecondary, fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             SearchField(query, { query = it }, { keyboard?.hide(); submitted++ }, { query = "" }, stringResource(R.string.search_placeholder))
@@ -227,9 +213,10 @@ private fun MissingSearchDialog(vm: AppViewModel, m: MissingTrack, onDismiss: ()
                 is Remote.Ready -> if (r.value.isEmpty()) {
                     EmptyState(Icons.Rounded.SearchOff, stringResource(R.string.search_empty_title), stringResource(R.string.missing_search_empty))
                 } else LazyColumn(Modifier.weight(1f)) {
-                    items(r.value, key = { it.id }) { t ->
-                        Column(Modifier.fillMaxWidth().padding(start = 16.dp)) {
-                            Row(Modifier.height(72.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    itemsIndexed(r.value, key = { _, it -> it.id }) { i, t ->
+                        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(rowShape(i == 0, i == r.value.lastIndex)).background(c.surface)) {
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 76.dp))
+                            Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.clickable { vm.playNowPreferLocal(t) }, contentAlignment = Alignment.Center) {
                                     RemoteArtwork(t.thumbnailUrl, 52.dp)
                                     Icon(Icons.Rounded.PlayArrow, stringResource(R.string.missing_preview),
@@ -245,9 +232,8 @@ private fun MissingSearchDialog(vm: AppViewModel, m: MissingTrack, onDismiss: ()
                                     val msg = vm.resolveMissing(m, t)
                                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                     onDismiss()
-                                }) { Text(stringResource(R.string.missing_choose), color = c.accent, fontWeight = FontWeight.SemiBold) }
+                                }) { Text(stringResource(R.string.missing_choose)) }
                             }
-                            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
                         }
                     }
                 }

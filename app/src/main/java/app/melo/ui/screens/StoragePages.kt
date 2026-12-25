@@ -1,28 +1,25 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import app.melo.ui.components.rowShape
+import app.melo.ui.components.SelectionMark
+import app.melo.ui.components.Segmented
+import app.melo.ui.components.PillButton
+import app.melo.ui.components.Page
 import android.text.format.Formatter
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,25 +48,17 @@ import app.melo.ui.components.LocalArtwork
 import app.melo.ui.theme.Melo
 
 @Composable
-private fun PageHeader(title: String, subtitle: String?, onBack: () -> Unit) {
-    val c = Melo.colors
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
-    }
-    Text(title, style = androidx.compose.material3.MaterialTheme.typography.displaySmall, color = c.text,
-        modifier = Modifier.padding(horizontal = 20.dp))
-    if (subtitle != null) Text(subtitle, color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-}
+private fun PageHint(text: String) = Text(text, color = Melo.colors.textSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp))
 
 /** Ligne cochable d'un fichier : pochette, titre, format, débit, taille. */
 @Composable
-private fun FileRow(t: LocalTrack, checked: Boolean, badge: String?, onToggle: () -> Unit) {
+private fun FileRow(t: LocalTrack, checked: Boolean, badge: String?, first: Boolean, last: Boolean, onToggle: () -> Unit) {
     val c = Melo.colors
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 20.dp, vertical = 6.dp),
+    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(rowShape(first, last)).background(c.surface).toggleable(checked, role = Role.Checkbox) { onToggle() }
+        .drawBehind { if (!first) drawLine(c.separator, Offset(108.dp.toPx(), 0f), Offset(size.width, 0f), 1f) }.padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (checked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-            tint = if (checked) c.accent else c.iconMuted)
+        SelectionMark(checked)
         Spacer(Modifier.width(12.dp))
         LocalArtwork(t.uri, 44.dp)
         Spacer(Modifier.width(12.dp))
@@ -87,14 +76,8 @@ private fun FileRow(t: LocalTrack, checked: Boolean, badge: String?, onToggle: (
 
 /** Bouton principal en bas de liste. */
 @Composable
-private fun BigAction(text: String, enabled: Boolean, onClick: () -> Unit) {
-    val c = Melo.colors
-    Box(
-        Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) c.accent else c.surface).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, color = if (enabled) c.onAccent else c.textSecondary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-}
+private fun BigAction(text: String, enabled: Boolean, onClick: () -> Unit) =
+    PillButton(text, null, onClick, Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth(), filled = true, enabled = enabled)
 
 /** Doublons : pour chaque titre en plusieurs exemplaires, on garde le meilleur fichier. */
 @Composable
@@ -120,24 +103,21 @@ fun DuplicatesPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
     val deleter = rememberTrackDeleter(vm)
     val list = groups
     val selected = list.orEmpty().flatMap { it.tracks }.filter { it.id in toDelete }
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item {
-            PageHeader(stringResource(R.string.dupes_title), list?.let {
-                if (it.isEmpty()) stringResource(R.string.dupes_none)
-                else context.resources.getQuantityString(R.plurals.dupes_summary, it.size, it.size)
-            }, onBack)
+    Page(stringResource(R.string.dupes_title), bottomPadding, onBack) {
+        list?.let {
+            item { PageHint(if (it.isEmpty()) stringResource(R.string.dupes_none) else context.resources.getQuantityString(R.plurals.dupes_summary, it.size, it.size)) }
         }
         if (list == null) {
             item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) } }
-            return@LazyColumn
+            return@Page
         }
         list.forEach { g ->
             item(key = "g-" + g.keep.id) {
                 Text(g.keep.title + " — " + g.keep.artist, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp))
             }
-            items(g.tracks, key = { "t-" + it.id }) { t ->
-                FileRow(t, t.id in toDelete, if (t.id == g.keep.id) stringResource(R.string.dupes_best) else null) {
+            itemsIndexed(g.tracks, key = { _, it -> "t-" + it.id }) { i, t ->
+                FileRow(t, t.id in toDelete, if (t.id == g.keep.id) stringResource(R.string.dupes_best) else null, i == 0, i == g.tracks.lastIndex) {
                     // On ne peut pas tout effacer d'un groupe : il reste toujours au moins un fichier
                     val next = if (t.id in toDelete) toDelete - t.id else toDelete + t.id
                     if (g.tracks.any { it.id !in next }) toDelete = next
@@ -169,34 +149,26 @@ fun CleanupPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
     val deleter = rememberTrackDeleter(vm)
     val list = candidates
     val selected = list.orEmpty().filter { it.id !in unchecked }
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
+    Page(stringResource(R.string.cleanup_title), bottomPadding, onBack) {
         item {
-            PageHeader(stringResource(R.string.cleanup_title), stringResource(R.string.cleanup_sub), onBack)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(3, 6, 12).forEach { m ->
-                    val on = m == months
-                    Box(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.accent else c.surface)
-                        .clickable { months = m; candidates = null }, contentAlignment = Alignment.Center) {
-                        Text(context.resources.getQuantityString(R.plurals.cleanup_months, m, m), color = if (on) c.onAccent else c.text, fontSize = 14.sp)
-                    }
-                }
-            }
+            PageHint(stringResource(R.string.cleanup_sub))
+            Segmented(listOf(3, 6, 12).map { it to context.resources.getQuantityString(R.plurals.cleanup_months, it, it) }, months, { if (it != months) { months = it; candidates = null } }, Modifier.padding(top = 6.dp))
         }
         if (list == null) {
             item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) } }
-            return@LazyColumn
+            return@Page
         }
         if (list.isEmpty()) {
             item { Text(stringResource(R.string.cleanup_none), color = c.textSecondary, fontSize = 15.sp, modifier = Modifier.padding(20.dp)) }
-            return@LazyColumn
+            return@Page
         }
         item {
             val bytes = selected.sumOf { it.sizeBytes }
             BigAction(context.resources.getQuantityString(R.plurals.delete_n_files, selected.size, selected.size,
                 Formatter.formatShortFileSize(context, bytes)), selected.isNotEmpty()) { deleter.request(selected) }
         }
-        items(list, key = { it.id }) { t ->
-            FileRow(t, t.id !in unchecked, null) { unchecked = if (t.id in unchecked) unchecked - t.id else unchecked + t.id }
+        itemsIndexed(list, key = { _, it -> it.id }) { i, t ->
+            FileRow(t, t.id !in unchecked, null, i == 0, i == list.lastIndex) { unchecked = if (t.id in unchecked) unchecked - t.id else unchecked + t.id }
         }
     }
 }

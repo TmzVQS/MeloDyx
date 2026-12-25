@@ -1,7 +1,11 @@
 package app.melo.account
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.runtime.CompositionLocalProvider
+import app.melo.ui.components.IconButton
 import android.annotation.SuppressLint
-import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -42,14 +46,13 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import app.melo.ui.components.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import app.melo.ui.components.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -354,13 +357,15 @@ class AppleImportActivity : ComponentActivity() {
     @Composable
     private fun TopBar(title: String, action: String? = null, onAction: () -> Unit = {}) {
         val c = Melo.colors
-        Row(Modifier.fillMaxWidth().background(c.background).statusBarsPadding().height(56.dp).padding(horizontal = 8.dp),
+        Row(Modifier.fillMaxWidth().background(c.background).statusBarsPadding().height(56.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { finish() }) { Text(stringResource(R.string.cancel), color = c.accent) }
-            Text(title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (action != null) TextButton(onClick = onAction) { Text(action, color = c.accent, fontWeight = FontWeight.Bold) }
-            else Spacer(Modifier.width(88.dp))
+            CompositionLocalProvider(app.melo.ui.components.LocalInBar provides true) {
+                IconButton(onClick = { finish() }) { Icon(Icons.Rounded.Close, stringResource(R.string.cancel), tint = c.text) }
+                Text(title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (action != null) TextButton(onClick = onAction) { Text(action) }
+                else Spacer(Modifier.width(44.dp))
+            }
         }
     }
 
@@ -375,7 +380,7 @@ class AppleImportActivity : ComponentActivity() {
                 StepLine(Icons.Rounded.Download, stringResource(R.string.apple_step3))
                 StepLine(Icons.AutoMirrored.Rounded.Logout, stringResource(R.string.apple_step4))
                 Spacer(Modifier.height(18.dp))
-                Row(Modifier.clip(RoundedCornerShape(12.dp)).background(c.surface).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clip(RoundedCornerShape(22.dp)).background(c.surface).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Lock, null, tint = c.accent)
                     Spacer(Modifier.width(12.dp))
                     Text(stringResource(R.string.apple_privacy), color = c.textSecondary, fontSize = 13.sp)
@@ -426,7 +431,7 @@ class AppleImportActivity : ComponentActivity() {
         }
         Column(Modifier.fillMaxSize()) {
             TopBar(stringResource(R.string.apple_title))
-            Row(Modifier.fillMaxWidth().height(HINT_HEIGHT).background(c.elevated).padding(horizontal = 16.dp),
+            Row(Modifier.fillMaxWidth().height(HINT_HEIGHT).background(c.surface).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(if (list.isEmpty()) R.string.apple_sign_in_hint else R.string.apple_more_hint),
@@ -435,14 +440,14 @@ class AppleImportActivity : ComponentActivity() {
                 )
                 if (list.isEmpty()) {
                     TextButton(onClick = { web?.loadUrl(Endpoints.APPLE_MUSIC_LIBRARY_PLAYLISTS) }) {
-                        Text(stringResource(R.string.apple_show_playlists), color = c.accent, fontSize = 13.sp, textAlign = TextAlign.Center)
+                        Text(stringResource(R.string.apple_show_playlists), fontSize = 13.sp, textAlign = TextAlign.Center)
                     }
                 }
             }
             Spacer(Modifier.weight(1f))
             AnimatedVisibility(visible = list.isNotEmpty()) {
                 Row(Modifier.navigationBarsPadding().height(FOUND_BAR_HEIGHT).fillMaxWidth().background(c.background)
-                    .padding(horizontal = 16.dp, vertical = 10.dp).clip(RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp).clip(RoundedCornerShape(50))
                     .background(c.accent).clickable {
                         if (selected.isEmpty()) selected = list.filter { it.kind == ApplePlaylist.Kind.PLAYLIST }.mapTo(HashSet()) { it.id }
                         step = Step.Choose
@@ -481,7 +486,7 @@ class AppleImportActivity : ComponentActivity() {
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
                 item(key = "h-playlists") { SectionHeader(stringResource(R.string.apple_section_playlists, lists.size), lists) }
-                items(lists, key = { it.id }) { p -> ChoiceRow(p) }
+                itemsIndexed(lists, key = { _, it -> it.id }) { i, p -> ChoiceRow(p, i == 0, i == lists.lastIndex) }
                 item(key = "h-albums") {
                     SectionHeader(stringResource(R.string.apple_section_albums, albums.size), albums)
                     if (albums.isEmpty()) {
@@ -498,19 +503,19 @@ class AppleImportActivity : ComponentActivity() {
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                     }
                 }
-                items(albums, key = { it.id }) { p -> ChoiceRow(p) }
+                itemsIndexed(albums, key = { _, it -> it.id }) { i, p -> ChoiceRow(p, i == 0, i == albums.lastIndex) }
                 item(key = "h-all") {
                     SectionHeader(stringResource(R.string.apple_section_all), null)
-                    ChoiceRow(allSongsItem())
+                    ChoiceRow(allSongsItem(), true, true)
                 }
             }
-            Column(Modifier.background(c.elevated).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Column(Modifier.background(c.surface).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.apple_download), color = c.text, fontSize = 16.sp)
                         Text(stringResource(R.string.apple_download_sub), color = c.textSecondary, fontSize = 12.sp)
                     }
-                    Switch(download, { download = it }, colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    Switch(download, { download = it })
                 }
                 Spacer(Modifier.height(10.dp))
                 PillButton(
@@ -526,31 +531,32 @@ class AppleImportActivity : ComponentActivity() {
     @Composable
     private fun SectionHeader(title: String, items: List<ApplePlaylist>?) {
         val c = Melo.colors
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (!items.isNullOrEmpty()) {
                 val ids = items.mapTo(HashSet()) { it.id }
                 val allOn = selected.containsAll(ids)
                 TextButton(onClick = { selected = if (allOn) selected - ids else selected + ids }) {
-                    Text(stringResource(if (allOn) R.string.select_none else R.string.select_all), color = c.accent)
+                    Text(stringResource(if (allOn) R.string.select_none else R.string.select_all))
                 }
             }
         }
     }
 
     @Composable
-    private fun ChoiceRow(p: ApplePlaylist) {
+    private fun ChoiceRow(p: ApplePlaylist, first: Boolean, last: Boolean) {
         val c = Melo.colors
         val on = p.id in selected
-        Column(Modifier.fillMaxWidth().clickable { selected = if (on) selected - p.id else selected + p.id }.padding(start = 16.dp)) {
-            Row(Modifier.height(68.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(app.melo.ui.components.rowShape(first, last)).background(c.surface).clickable { selected = if (on) selected - p.id else selected + p.id }) {
+            if (!first) HorizontalDivider(Modifier.padding(start = 116.dp))
+            Row(Modifier.heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SelectionMark(on)
                 Spacer(Modifier.width(12.dp))
                 if (p.kind == ApplePlaylist.Kind.ALL_SONGS) {
-                    Box(Modifier.size(50.dp).clip(RoundedCornerShape(8.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)).background(c.accent), contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = c.onAccent)
                     }
-                } else RemoteArtwork(p.artworkUrl, 50.dp)
+                } else RemoteArtwork(p.artworkUrl, 50.dp, corner = 10.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -562,7 +568,6 @@ class AppleImportActivity : ComponentActivity() {
                     if (sub.isNotBlank()) Text(sub, color = c.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
         }
     }
 
@@ -580,13 +585,13 @@ class AppleImportActivity : ComponentActivity() {
             Text(s.detail, color = c.textSecondary, fontSize = 14.sp)
             Spacer(Modifier.height(14.dp))
             val f = s.fraction
-            if (f != null) LinearProgressIndicator({ f }, Modifier.fillMaxWidth(), color = c.accent, trackColor = c.surface)
-            else LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.surface)
+            if (f != null) LinearProgressIndicator({ f }, Modifier.fillMaxWidth(), color = c.accent, trackColor = c.fill)
+            else LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.fill)
             Spacer(Modifier.height(24.dp))
             Text(stringResource(R.string.apple_keep_open), color = c.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             // Les playlists déjà terminées restent dans la bibliothèque ; la session Apple est effacée
-            TextButton(onClick = { finish() }) { Text(stringResource(R.string.apple_stop), color = c.accent) }
+            TextButton(onClick = { finish() }) { Text(stringResource(R.string.apple_stop)) }
         }
     }
 

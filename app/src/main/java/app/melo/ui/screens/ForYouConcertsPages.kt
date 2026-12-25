@@ -1,5 +1,15 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.rounded.Tune
+import app.melo.ui.components.rowShape
+import app.melo.ui.components.Tints
+import app.melo.ui.components.MenuRow
+import app.melo.ui.components.MenuCard
+import app.melo.ui.components.Page
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,21 +19,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
@@ -33,16 +37,15 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.AlertDialog
+import app.melo.ui.components.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.melo.ui.components.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import app.melo.ui.components.OutlinedTextField
+import app.melo.ui.components.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,11 +109,11 @@ fun LazyListScope.forYouSection(vm: AppViewModel, lists: List<LbPlaylist>) {
     item {
         val c = Melo.colors
         SectionTitle(stringResource(R.string.home_for_you))
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(lists, key = { it.id }) { p ->
-                Column(Modifier.width(150.dp).clickable { vm.open(Route.ForYouPlaylist(p.id, lbName(p))) }) {
-                    Box(Modifier.size(150.dp).clip(RoundedCornerShape(10.dp))) {
-                        RemoteArtwork(p.coverUrl, 150.dp, corner = 10.dp)
+                Column(Modifier.width(150.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).clickable { vm.open(Route.ForYouPlaylist(p.id, lbName(p))) }) {
+                    Box(Modifier.size(150.dp).clip(RoundedCornerShape(16.dp))) {
+                        RemoteArtwork(p.coverUrl, 150.dp, corner = 16.dp)
                         // Nom lisible sur n'importe quelle pochette
                         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
                         Text(lbName(p), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2,
@@ -143,8 +146,7 @@ fun ForYouPage(vm: AppViewModel, route: Route.ForYouPlaylist, bottomPadding: Dp,
         content = vm.forYouContent(route) { d, t -> done = d; total = t }
     }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item { PageBackBar(onBack) }
+    Page((content as? Remote.Ready)?.value?.title.orEmpty(), bottomPadding, onBack, bigTitle = false) {
         when (val r = content) {
             Remote.Loading -> item {
                 Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -168,7 +170,7 @@ fun ForYouPage(vm: AppViewModel, route: Route.ForYouPlaylist, bottomPadding: Dp,
                 val inLibrary = app.melo.data.LocalPlaylist.LB_SOURCE_PREFIX + route.id in saved
                 item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        RemoteArtwork(pl.coverUrl, 220.dp, corner = 14.dp)
+                        RemoteArtwork(pl.coverUrl, 230.dp, corner = 22.dp, modifier = Modifier.shadow(20.dp, RoundedCornerShape(22.dp)))
                         Spacer(Modifier.height(16.dp))
                         Text(pl.title, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
                         Text(stringResource(R.string.lb_by), color = c.textSecondary, fontSize = 15.sp)
@@ -179,7 +181,7 @@ fun ForYouPage(vm: AppViewModel, route: Route.ForYouPlaylist, bottomPadding: Dp,
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PillButton(stringResource(R.string.listen), Icons.Rounded.PlayArrow, { vm.playPreferLocal(tracks, 0) },
                             Modifier.weight(1f), enabled = tracks.isNotEmpty())
                         PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,
@@ -187,7 +189,7 @@ fun ForYouPage(vm: AppViewModel, route: Route.ForYouPlaylist, bottomPadding: Dp,
                             Modifier.weight(1f), enabled = tracks.isNotEmpty())
                     }
                     Spacer(Modifier.height(12.dp))
-                    Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PillButton(stringResource(if (inLibrary) R.string.in_library else R.string.save_to_library),
                             if (inLibrary) Icons.Rounded.Check else Icons.Rounded.LibraryAdd,
                             { vm.saveForYou(route, pl, download = false) }, Modifier.weight(1f), enabled = !inLibrary && tracks.isNotEmpty())
@@ -212,17 +214,6 @@ fun ForYouPage(vm: AppViewModel, route: Route.ForYouPlaylist, bottomPadding: Dp,
     }
 }
 
-@Composable
-private fun PageBackBar(onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = Melo.colors.accent)
-        }
-        Spacer(Modifier.weight(1f))
-        trailing()
-    }
-}
-
 // ==================================================================== Concerts
 
 /** Carrousel de l'accueil : prochaines dates de tes artistes près de chez toi (ou dans ton pays). */
@@ -232,10 +223,10 @@ fun LazyListScope.concertsSection(vm: AppViewModel, concerts: List<Concert>) {
         val c = Melo.colors
         val context = LocalContext.current
         SectionTitle(stringResource(R.string.home_concerts), action = stringResource(R.string.see_all)) { vm.open(Route.Concerts) }
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(concerts.take(15), key = { it.id }) { k ->
-                Column(Modifier.width(220.dp).clickable { openUrl(context, k.url) }) {
-                    RemoteArtwork(k.imageUrl, 124.dp, corner = 10.dp, modifier = Modifier.width(220.dp).height(124.dp))
+                Column(Modifier.width(220.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).clickable { openUrl(context, k.url) }) {
+                    RemoteArtwork(k.imageUrl, 124.dp, corner = 16.dp, modifier = Modifier.width(220.dp).height(124.dp))
                     Spacer(Modifier.height(6.dp))
                     Text(k.myArtist ?: k.artists.firstOrNull() ?: k.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -250,19 +241,8 @@ fun LazyListScope.concertsSection(vm: AppViewModel, concerts: List<Concert>) {
 /** Accès à la page Concerts depuis l'accueil (avant toute configuration). */
 @Composable
 internal fun ConcertsEntryCard(vm: AppViewModel, configured: Boolean) {
-    val c = Melo.colors
-    Row(
-        Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(c.surface).clickable { vm.open(Route.Concerts) }.padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Event, null, tint = c.accent)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.concerts_title), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(if (configured) R.string.concerts_card_sub else R.string.concerts_card_setup), color = c.textSecondary, fontSize = 13.sp)
-        }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
+    MenuCard(Modifier.padding(top = 20.dp)) {
+        MenuRow(Icons.Rounded.Event, Tints.orange, stringResource(R.string.concerts_title), stringResource(if (configured) R.string.concerts_card_sub else R.string.concerts_card_setup)) { vm.open(Route.Concerts) }
     }
 }
 
@@ -282,21 +262,16 @@ fun ConcertsPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
     if (setup) ConcertSetupDialog(vm) { setup = false }
     LaunchedEffect(key, place, radius) { if (key.isNotBlank()) vm.refreshConcerts() }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item {
-            PageBackBar(onBack) {
-                TextButton(onClick = { setup = true }) { Text(stringResource(R.string.concerts_settings), color = c.accent, fontWeight = FontWeight.SemiBold) }
-            }
-            Text(stringResource(R.string.concerts_title), style = MaterialTheme.typography.displaySmall, color = c.text,
-                modifier = Modifier.padding(horizontal = 20.dp))
-        }
+    Page(stringResource(R.string.concerts_title), bottomPadding, onBack, actions = {
+        IconButton(onClick = { setup = true }) { Icon(Icons.Rounded.Tune, stringResource(R.string.concerts_settings)) }
+    }) {
         if (key.isBlank()) {
             item {
                 EmptyState(Icons.Rounded.Event, stringResource(R.string.concerts_setup_title), stringResource(R.string.concerts_setup_body)) {
                     PillButton(stringResource(R.string.concerts_setup_action), null, { setup = true }, filled = true)
                 }
             }
-            return@LazyColumn
+            return@Page
         }
         item {
             Text(
@@ -306,13 +281,13 @@ fun ConcertsPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
             )
             Segmented(
                 listOf(stringResource(R.string.concerts_mine), stringResource(R.string.concerts_nearby)), mode,
-                Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                Modifier.padding(vertical = 10.dp),
             ) { mode = it }
             if (mode == 0) {
                 Segmented(
                     listOf(stringResource(if (place.isSet) R.string.concerts_filter_near else R.string.concerts_filter_country),
                         stringResource(R.string.concerts_filter_all)),
-                    if (everywhere) 1 else 0, Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp), small = true,
+                    if (everywhere) 1 else 0, Modifier.padding(bottom = 6.dp),
                 ) { everywhere = it == 1 }
             }
         }
@@ -357,8 +332,8 @@ fun ConcertsPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
             val byMonth = list.groupBy { it.date.take(7) }
             byMonth.forEach { (month, concerts) ->
                 item(key = "m-$mode-$month") { SectionTitle(monthTitle(month)) }
-                items(concerts, key = { "c-$mode-" + it.id }) { k ->
-                    ConcertRow(k, onOpen = { openUrl(context, k.url) },
+                itemsIndexed(concerts, key = { _, it -> "c-$mode-" + it.id }) { i, k ->
+                    ConcertRow(k, i == 0, i == concerts.lastIndex, onOpen = { openUrl(context, k.url) },
                         onArtist = (k.myArtist ?: k.artists.firstOrNull())?.let { a -> { vm.open(Route.Artist(a)) } })
                 }
             }
@@ -381,12 +356,13 @@ fun ConcertsPage(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ConcertRow(k: Concert, onOpen: () -> Unit, onArtist: (() -> Unit)?) {
+private fun ConcertRow(k: Concert, first: Boolean, last: Boolean, onOpen: () -> Unit, onArtist: (() -> Unit)?) {
     val c = Melo.colors
     val res = LocalContext.current.resources
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(rowShape(first, last)).background(c.surface).clickable(onClick = onOpen)
+        .drawBehind { if (!first) drawLine(c.separator, Offset(90.dp.toPx(), 0f), Offset(size.width, 0f), 1f) }.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        RemoteArtwork(k.imageUrl, 64.dp, corner = 8.dp)
+        RemoteArtwork(k.imageUrl, 64.dp, corner = 12.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             val headline = k.myArtist ?: k.artists.firstOrNull() ?: k.name
@@ -425,19 +401,8 @@ private fun openUrl(context: android.content.Context, url: String) {
 }
 
 @Composable
-private fun Segmented(labels: List<String>, selected: Int, modifier: Modifier = Modifier, small: Boolean = false, onSelect: (Int) -> Unit) {
-    val c = Melo.colors
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        labels.forEachIndexed { i, label ->
-            val on = i == selected
-            Box(
-                Modifier.weight(1f).height(if (small) 32.dp else 36.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (on) c.accent else c.surface).clickable { onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) c.onAccent else c.text, fontSize = if (small) 13.sp else 14.sp, maxLines = 1) }
-        }
-    }
-}
+private fun Segmented(labels: List<String>, selected: Int, modifier: Modifier = Modifier, side: Dp = 16.dp, onSelect: (Int) -> Unit) =
+    app.melo.ui.components.Segmented(labels.mapIndexed { i, l -> i to l }, selected, onSelect, modifier, side)
 
 /** Réglages des concerts : clé Ticketmaster, ville, rayon, notifications. */
 @Composable
@@ -469,7 +434,7 @@ internal fun ConcertSetupDialog(vm: AppViewModel, onDone: () -> Unit) {
         onDismissRequest = onDone,
         title = { Text(stringResource(R.string.concerts_settings_title)) },
         text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+            Column {
                 Text(stringResource(R.string.concerts_key_help), fontSize = 13.sp, color = c.textSecondary)
                 Text("developer.ticketmaster.com", fontSize = 13.sp, color = c.accent,
                     modifier = Modifier.clickable { openUrl(context, "https://developer-acct.ticketmaster.com/user/register") }.padding(vertical = 4.dp))
@@ -500,15 +465,14 @@ internal fun ConcertSetupDialog(vm: AppViewModel, onDone: () -> Unit) {
 
                 Text(stringResource(R.string.concerts_radius), fontSize = 15.sp, color = c.text, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-                Segmented(RADII.map { "$it km" }, RADII.indexOf(radius).coerceAtLeast(0), small = true) { radius = RADII[it] }
+                Segmented(RADII.map { "$it km" }, RADII.indexOf(radius).coerceAtLeast(0), side = 0.dp) { radius = RADII[it] }
 
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.concerts_notify), fontSize = 15.sp, color = c.text)
                         Text(stringResource(R.string.concerts_notify_sub), fontSize = 12.sp, color = c.textSecondary)
                     }
-                    Switch(notify, vm.prefs::setConcertNotify,
-                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    Switch(notify, vm.prefs::setConcertNotify)
                 }
                 Text(stringResource(R.string.concerts_privacy), fontSize = 12.sp, color = c.textSecondary, modifier = Modifier.padding(top = 10.dp))
             }
@@ -521,7 +485,6 @@ internal fun ConcertSetupDialog(vm: AppViewModel, onDone: () -> Unit) {
                 onDone()
             }) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
     )
 }
 

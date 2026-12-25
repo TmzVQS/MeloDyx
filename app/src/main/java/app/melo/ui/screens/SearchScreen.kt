@@ -1,5 +1,15 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import app.melo.ui.components.IconButton
+import app.melo.ui.components.rowShape
+import app.melo.ui.components.Tints
+import app.melo.ui.components.IconBadge
+import app.melo.ui.components.Card
+import app.melo.ui.components.Page
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +56,6 @@ import app.melo.data.SearchMode
 import app.melo.ui.AppViewModel
 import app.melo.ui.ListState
 import app.melo.ui.components.EmptyState
-import app.melo.ui.components.LargeTitle
 import app.melo.ui.components.PillButton
 import app.melo.ui.components.SearchField
 import app.melo.ui.components.Segmented
@@ -93,8 +101,7 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
     } }
     LaunchedEffect(nearEnd, state) { if (nearEnd) vm.loadMoreSearch() }
 
-    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item { LargeTitle(stringResource(R.string.tab_search)) }
+    Page(stringResource(R.string.tab_search), bottomPadding, state = listState) {
         item {
             SearchField(
                 value = query, onValueChange = vm::setQuery, onSubmit = { submit() }, onClear = vm::clearSearch,
@@ -109,35 +116,34 @@ fun SearchScreen(vm: AppViewModel, bottomPadding: androidx.compose.ui.unit.Dp) {
         }
 
         if (suggestions.isNotEmpty() && state !is ListState.Loading) {
-            items(suggestions) { s ->
+            itemsIndexed(suggestions) { i, s ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { submit(s) }.padding(horizontal = 20.dp).height(46.dp),
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(rowShape(i == 0, i == suggestions.lastIndex)).background(c.surface).clickable { submit(s) }
+                        .drawBehind { if (i > 0) drawLine(c.separator, Offset(48.dp.toPx(), 0f), Offset(size.width, 0f), 1f) }
+                        .padding(start = 16.dp, end = 4.dp).heightIn(min = 50.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.Search, null, tint = c.iconMuted, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(14.dp))
                     Text(s, color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    Icon(Icons.Rounded.NorthWest, stringResource(R.string.cd_fill_query), tint = c.iconMuted,
-                        modifier = Modifier.size(18.dp).clickable { vm.setQuery("$s ") })
+                    IconButton(onClick = { vm.setQuery("$s ") }) { Icon(Icons.Rounded.NorthWest, stringResource(R.string.cd_fill_query), tint = c.iconMuted, modifier = Modifier.size(18.dp)) }
                 }
             }
-            return@LazyColumn
+            return@Page
         }
 
         when (val s = state) {
             ListState.Idle -> {
                 item {
-                    Row(
-                        Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(c.surface).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.Link, null, tint = c.accent, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(stringResource(R.string.search_hint_links), color = c.textSecondary, fontSize = 13.sp)
+                    Card(Modifier.padding(vertical = 6.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconBadge(Icons.Rounded.Link, Tints.blue)
+                            Spacer(Modifier.width(14.dp))
+                            Text(stringResource(R.string.search_hint_links), color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp)
+                        }
                     }
                 }
-                // Parcourir : genres, humeurs, classements (comme l'onglet Rechercher d'Apple Music)
+                // Parcourir : genres, humeurs, classements
                 item { app.melo.ui.components.SectionTitle(stringResource(R.string.browse_title)) }
                 browseGrid(tiles) { t ->
                     if (t.query == null) vm.open(app.melo.ui.Route.Trending)
@@ -213,10 +219,10 @@ fun CollectionActions(
     onSave: (() -> Unit)? = null,
 ) {
     val c = Melo.colors
-    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(
             androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.n_titles, total, total) + " · " + stringResource(R.string.n_on_phone_already, total - missing),
-            color = c.textSecondary, fontSize = 13.sp,
+            color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp),
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -237,7 +243,7 @@ fun CollectionActions(
 fun NotFoundNote(titles: List<String>) {
     val c = Melo.colors
     androidx.compose.foundation.layout.Column(
-        Modifier.padding(20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).padding(14.dp)
+        Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface).padding(14.dp)
     ) {
         Text(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.missing_card_title, titles.size, titles.size), color = c.text, fontSize = 15.sp)
         Spacer(Modifier.height(6.dp))

@@ -18,11 +18,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,21 +44,40 @@ import app.melo.ui.theme.Melo
 @Composable
 fun CoversToggle(asList: Boolean, onChange: (Boolean) -> Unit) {
     val c = Melo.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) {
-        Row(Modifier.clip(RoundedCornerShape(50)).background(c.separator.copy(alpha = 0.35f)).padding(3.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+        Row(Modifier.clip(RoundedCornerShape(50)).background(c.fill).padding(3.dp)) {
             listOf(false to (Icons.Rounded.GridView to R.string.show_grid_short), true to (Icons.AutoMirrored.Rounded.ViewList to R.string.show_list_short))
                 .forEach { (list, info) ->
-                    val selected = list == asList
-                    Row(Modifier.clip(RoundedCornerShape(50)).background(if (selected) c.accent else Color.Transparent)
-                        .clickable { if (!selected) onChange(list) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    val on = list == asList
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(if (!on) Color.Transparent else if (c.isDark) Color(0xFF636366) else Color.White)
+                        .selectable(on, role = Role.RadioButton) { if (!on) onChange(list) }.heightIn(min = 38.dp).padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Icon(info.first, null, tint = if (selected) Color.White else c.textSecondary, modifier = Modifier.size(18.dp))
+                        Icon(info.first, null, tint = if (on) c.text else c.textSecondary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        androidx.compose.material3.Text(stringResource(info.second), fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                            color = if (selected) Color.White else c.textSecondary)
+                        Text(stringResource(info.second), fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (on) c.text else c.textSecondary)
                     }
                 }
         }
+    }
+}
+
+/** Ligne à pochette d'une liste groupée (album, playlist, dossier, artiste) : pochette, nom, détail, chevron. */
+@Composable
+fun CoverRow(first: Boolean, last: Boolean, title: String, onClick: () -> Unit, inset: Dp = 86.dp, value: String? = null, color: Color = Melo.colors.text, chevron: Boolean = true,
+    art: @Composable () -> Unit, subtitle: @Composable () -> Unit = {}) {
+    val c = Melo.colors
+    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(rowShape(first, last)).background(c.surface).clickable(onClick = onClick)
+        .drawBehind { if (!first) drawLine(c.separator, Offset(inset.toPx(), 0f), Offset(size.width, 0f), 1f) }
+        .heightIn(min = 60.dp).padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        art()
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 17.sp, lineHeight = 22.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            subtitle()
+        }
+        if (value != null) Text(value, color = c.textSecondary, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 6.dp))
+        if (chevron) Chevron()
     }
 }
 
@@ -71,29 +95,16 @@ fun <T> LazyListScope.covers(
     titleLines: Int = 1,
     onClick: (T) -> Unit,
 ) {
-    if (asList) items(list, key = { "l-" + key(it) }) { item ->
-        val c = Melo.colors
-        Column(Modifier.fillMaxWidth().clickable { onClick(item) }.padding(start = 20.dp)) {
-            Row(Modifier.height(72.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                art(item, 56.dp, Modifier.size(56.dp))
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    androidx.compose.material3.Text(title(item), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    subtitle(item)
-                }
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted, modifier = Modifier.size(22.dp))
-            }
-            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
-        }
+    if (asList) itemsIndexed(list, key = { _, t -> "l-" + key(t) }) { i, item ->
+        CoverRow(i == 0, i == list.lastIndex, title(item), { onClick(item) }, art = { art(item, 56.dp, Modifier.size(56.dp)) }) { subtitle(item) }
     } else items(list.chunked(2), key = { row -> "g-" + key(row.first()) }) { row ->
         val c = Melo.colors
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             row.forEach { item ->
-                Column(Modifier.weight(1f).clickable { onClick(item) }) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).clickable { onClick(item) }) {
                     art(item, 170.dp, Modifier.fillMaxWidth().aspectRatio(1f))
-                    Spacer(Modifier.height(6.dp))
-                    androidx.compose.material3.Text(title(item), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text,
+                    Spacer(Modifier.height(7.dp))
+                    Text(title(item), fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text,
                         maxLines = titleLines, overflow = TextOverflow.Ellipsis)
                     subtitle(item)
                 }

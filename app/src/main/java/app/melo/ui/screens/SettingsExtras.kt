@@ -1,19 +1,19 @@
 package app.melo.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import app.melo.ui.components.FilterChip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
+import app.melo.ui.components.AlertDialog
+import app.melo.ui.components.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -135,7 +135,6 @@ private fun LastFmDialog(onDone: () -> Unit) {
                 }
             }) { Text(stringResource(R.string.scrobble_connect_action)) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDone) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -170,7 +169,6 @@ private fun ListenBrainzDialog(onDone: () -> Unit) {
                 }
             }) { Text(stringResource(R.string.scrobble_connect_action)) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDone) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -178,14 +176,12 @@ private fun ListenBrainzDialog(onDone: () -> Unit) {
 @Composable
 internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     val c = Melo.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(if (subtitle != null) 60.dp else 50.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, color = c.text, fontSize = 17.sp)
-            if (subtitle != null) Text(subtitle, color = c.textSecondary, fontSize = 13.sp)
+            if (subtitle != null) Text(subtitle, color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp)
         }
-        androidx.compose.material3.Switch(checked, onChange,
-            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+        app.melo.ui.components.Switch(checked, null, Modifier.padding(start = 12.dp))
     }
 }
 
@@ -204,13 +200,13 @@ internal fun EqualizerGroup(vm: AppViewModel) {
         if (eq == null) return@Group
         SwitchRow(stringResource(R.string.eq_toggle), null, on, vm.prefs::setEqEnabled)
         if (!on) return@Group
-        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+        app.melo.ui.components.HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
         // Préréglages en pastilles, sur plusieurs lignes
         val names = app.melo.player.EqPreset.entries.map { it.name } + app.melo.player.AudioFx.CUSTOM
         androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth().padding(12.dp),
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+            
         ) {
             names.forEach { name ->
                 val selected = name == preset
@@ -225,16 +221,11 @@ internal fun EqualizerGroup(vm: AppViewModel) {
                     app.melo.player.AudioFx.CUSTOM -> R.string.eq_preset_CUSTOM
                     else -> R.string.eq_preset_FLAT
                 })
-                androidx.compose.foundation.layout.Box(
-                    Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                        .background(if (selected) c.accent else c.background)
-                        .clickable {
-                            // Passer en personnalisé part du préréglage affiché, pour l'ajuster
-                            if (name == app.melo.player.AudioFx.CUSTOM && preset != name) vm.prefs.setEqCustom(fx.levelsFor(preset, custom))
-                            vm.prefs.setEqPreset(name)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) { Text(label, color = if (selected) c.onAccent else c.text, fontSize = 14.sp) }
+                FilterChip(selected, onClick = {
+                    // Passer en personnalisé part du préréglage affiché, pour l'ajuster
+                    if (name == app.melo.player.AudioFx.CUSTOM && preset != name) vm.prefs.setEqCustom(fx.levelsFor(preset, custom))
+                    vm.prefs.setEqPreset(name)
+                }, label = { Text(label) })
             }
         }
         // Courbe du préréglage (personnalisé : modifiable bande par bande)
@@ -261,7 +252,7 @@ internal fun EqualizerGroup(vm: AppViewModel) {
                     modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
         }
-        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp, top = 6.dp), thickness = 0.5.dp, color = c.separator)
+        app.melo.ui.components.HorizontalDivider(Modifier.padding(start = 16.dp, top = 6.dp), color = c.separator)
         var bassDraft by remember(bass) { mutableStateOf(bass.toFloat()) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.eq_bass), color = c.text, fontSize = 15.sp, modifier = Modifier.width(110.dp))

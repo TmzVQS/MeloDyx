@@ -1,23 +1,25 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.itemsIndexed
+import app.melo.ui.components.OutlinedButton
+import app.melo.ui.components.Page
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.melo.ui.components.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -33,7 +35,6 @@ import app.melo.download.Engine
 import app.melo.data.label
 import app.melo.ui.AppViewModel
 import app.melo.ui.components.EmptyState
-import app.melo.ui.components.LargeTitle
 import app.melo.ui.components.RemoteArtwork
 import app.melo.ui.components.TrackRow
 import app.melo.ui.theme.Melo
@@ -70,46 +71,40 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
     // Erreur affichée en entier (la ligne du titre est trop courte pour la lire)
     var errorDetail by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<String, String>?>(null) }
     errorDetail?.let { (title, text) ->
-        androidx.compose.material3.AlertDialog(
+        app.melo.ui.components.AlertDialog(
             onDismissRequest = { errorDetail = null },
             title = { Text(title) },
             text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } },
-            confirmButton = { TextButton(onClick = { errorDetail = null }) { Text(stringResource(R.string.ok), color = c.accent) } },
+            confirmButton = { TextButton(onClick = { errorDetail = null }) { Text(stringResource(R.string.ok)) } },
         )
     }
     // Terminés ou annulés : ce que « Effacer » retire sans risque
     val finished = list.count { it.status == Status.DONE || it.status == Status.CANCELED }
     var askClear by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (askClear) {
-        androidx.compose.material3.AlertDialog(
+        app.melo.ui.components.AlertDialog(
             onDismissRequest = { askClear = false },
             title = { Text(stringResource(R.string.clear_title)) },
             text = { Text(context.resources.getQuantityString(R.plurals.clear_failed_question, failed, failed)) },
             confirmButton = {
-                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
                     // Rien d'autre à effacer que les échecs : seul le choix utile est proposé
                     if (finished > 0) TextButton(onClick = { askClear = false; vm.downloads.clearFinished() }) {
-                        Text(stringResource(R.string.clear_keep_failed), color = c.accent)
+                        Text(stringResource(R.string.clear_keep_failed))
                     }
-                    TextButton(onClick = { askClear = false; vm.downloads.clearAllInactive() }) {
-                        Text(stringResource(R.string.clear_all_with_failed), color = c.accent)
+                    OutlinedButton(onClick = { askClear = false; vm.downloads.clearAllInactive() }) {
+                        Text(stringResource(R.string.clear_all_with_failed))
                     }
-                    TextButton(onClick = { askClear = false }) { Text(stringResource(R.string.cancel)) }
-                }
             },
         )
     }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
+    Page(stringResource(R.string.tab_downloads), bottomPadding, actions = {
+        // S'il y a des échecs, on demande : les garder (pour réessayer) ou tout effacer
+        if (finished > 0 || failed > 0) TextButton(onClick = { if (failed > 0) askClear = true else vm.downloads.clearFinished() }) {
+            Text(stringResource(R.string.clear_finished))
+        }
+    }) {
         item {
-            LargeTitle(stringResource(R.string.tab_downloads)) {
-                if (finished > 0 || failed > 0) {
-                    // S'il y a des échecs, on demande : les garder (pour réessayer) ou tout effacer
-                    TextButton(onClick = { if (failed > 0) askClear = true else vm.downloads.clearFinished() }) {
-                        Text(stringResource(R.string.clear_finished), color = c.accent)
-                    }
-                }
-            }
             if (engine is Engine.State.Initializing) {
                 Text(stringResource(R.string.engine_preparing), color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
             }
@@ -123,9 +118,9 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
         if (pending > 0 || blocked == app.melo.download.Downloads.Blocked.PAUSED) {
             item {
                 androidx.compose.foundation.layout.Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
-                        .then(Modifier.background(c.surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
-                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                        .then(Modifier.background(c.surface, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)))
+                        .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     Text(
@@ -139,8 +134,7 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                     )
                     val paused = blocked == app.melo.download.Downloads.Blocked.PAUSED
                     TextButton(onClick = { vm.downloads.setPaused(!paused) }) {
-                        Text(stringResource(if (paused) R.string.dl_resume_all else R.string.dl_pause_all), color = c.accent,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(stringResource(if (paused) R.string.dl_resume_all else R.string.dl_pause_all))
                     }
                 }
             }
@@ -148,7 +142,7 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
         if (oldFiles.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             item {
                 androidx.compose.foundation.layout.Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth(),
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     Text(
@@ -158,22 +152,22 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                     TextButton(onClick = {
                         val sender = android.provider.MediaStore.createDeleteRequest(context.contentResolver, oldFiles).intentSender
                         deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
-                    }) { Text(stringResource(R.string.delete), color = c.accent) }
+                    }) { Text(stringResource(R.string.delete)) }
                 }
             }
         }
         if (failed > 0) {
             item {
                 androidx.compose.foundation.layout.Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
-                        .then(Modifier.background(c.surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
-                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                        .then(Modifier.background(c.surface, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)))
+                        .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     Text(context.resources.getQuantityString(R.plurals.failed_count, failed, failed), color = c.text, fontSize = 15.sp,
                         modifier = Modifier.weight(1f))
                     TextButton(onClick = vm.downloads::retryAllFailed) {
-                        Text(stringResource(R.string.retry_all), color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(stringResource(R.string.retry_all))
                     }
                 }
             }
@@ -182,9 +176,9 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
         if (blocked == app.melo.download.Downloads.Blocked.YOUTUBE && ytUntil > 0) {
             item {
                 androidx.compose.foundation.layout.Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
-                        .then(Modifier.background(c.accent.copy(alpha = 0.10f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
-                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                        .then(Modifier.background(c.accent.copy(alpha = 0.10f), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)))
+                        .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ytUntil))
@@ -198,15 +192,15 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                         Text(stringResource(if (loggedIn) R.string.dl_youtube_hint_account else R.string.dl_youtube_hint_login),
                             color = c.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
-                    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                    Column(Modifier.padding(start = 8.dp), horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                         TextButton(onClick = {
                             context.startActivity(app.melo.account.LoginActivity.verifyIntent(context,
                                 ytUrl ?: app.melo.net.Endpoints.YOUTUBE_ORIGIN))
                         }) {
-                            Text(stringResource(R.string.dl_youtube_verify), color = c.accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Text(stringResource(R.string.dl_youtube_verify))
                         }
                         TextButton(onClick = vm.downloads::retryYoutubeNow) {
-                            Text(stringResource(R.string.dl_youtube_retry_now), color = c.accent)
+                            Text(stringResource(R.string.dl_youtube_retry_now))
                         }
                     }
                 }
@@ -239,7 +233,8 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                 }
             }
         }
-        items(sections.getValue(section), key = { it.track.id }) { item ->
+        val rows = sections.getValue(section)
+        itemsIndexed(rows, key = { _, it -> it.track.id }) { i, item ->
             val status = when (item.status) {
                 Status.QUEUED -> stringResource(R.string.status_queued)
                 Status.DOWNLOADING -> stringResource(R.string.status_downloading, (item.progress * 100).toInt())
@@ -248,13 +243,15 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                 Status.FAILED -> item.error ?: stringResource(R.string.err_unknown)
                 Status.CANCELED -> stringResource(R.string.status_canceled)
             }
-            Column {
+            val active = item.status == Status.DOWNLOADING || item.status == Status.CONVERTING
+            Box {
                 val kind = if (item.replaceUri != null) stringResource(R.string.status_replace, item.format.label) else item.format.label
                 TrackRow(
                     title = item.track.title,
                     subtitle = "$status · $kind",
                     artwork = { RemoteArtwork(item.track.thumbnailUrl, 48.dp) },
                     playing = false,
+                    first = i == 0, last = i == rows.lastIndex,
                     onClick = { if (item.status == Status.FAILED) errorDetail = item.track.title to (item.error ?: context.getString(R.string.err_unknown)) },
                     trailing = {
                         when {
@@ -268,13 +265,11 @@ fun DownloadsScreen(vm: AppViewModel, bottomPadding: Dp) {
                         }
                     },
                 )
-                if (item.status == Status.DOWNLOADING || item.status == Status.CONVERTING) {
-                    if (item.status == Status.CONVERTING) {
-                        LinearProgressIndicator(Modifier.padding(start = 80.dp, end = 20.dp).height(3.dp), color = c.accent, trackColor = c.surface)
-                    } else {
-                        LinearProgressIndicator({ item.progress }, Modifier.padding(start = 80.dp, end = 20.dp).height(3.dp), color = c.accent, trackColor = c.surface)
-                    }
-                    Spacer(Modifier.height(4.dp))
+                // Avancement : trait fin au bas de la ligne
+                if (active) {
+                    val m = Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = 88.dp, end = 32.dp, bottom = 3.dp).fillMaxWidth().height(3.dp)
+                    if (item.status == Status.CONVERTING) LinearProgressIndicator(m, color = c.accent, trackColor = c.fill)
+                    else LinearProgressIndicator({ item.progress }, m, color = c.accent, trackColor = c.fill)
                 }
             }
         }

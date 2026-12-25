@@ -1,11 +1,19 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.draw.shadow
+import app.melo.ui.components.Tints
+import app.melo.ui.components.IconBadge
+import app.melo.ui.components.MenuRow
+import app.melo.ui.components.MenuCard
+import app.melo.ui.components.CoverRow
+import app.melo.ui.components.Card
+import app.melo.ui.components.Page
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,29 +21,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Notes
-import androidx.compose.material3.AlertDialog
+import app.melo.ui.components.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.melo.ui.components.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,7 +63,6 @@ import app.melo.net.Endpoints
 import app.melo.ui.AppViewModel
 import app.melo.ui.ListState
 import app.melo.ui.components.EmptyState
-import app.melo.ui.components.LargeTitle
 import app.melo.ui.components.PillButton
 import app.melo.ui.components.RemoteArtwork
 import app.melo.ui.components.SearchField
@@ -86,27 +88,11 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
 
     LaunchedEffect(loggedIn) { if (loggedIn && playlists == null) vm.refreshPlaylists() }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item {
-            // Ouvert depuis les réglages : retour vers eux
-            if (onBack != null) {
-                androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent)
-                }
-            }
-            LargeTitle(stringResource(R.string.tab_playlists))
-        }
+    Page(stringResource(R.string.tab_playlists), bottomPadding, onBack) {
         item {
             // Où retrouver ce qui a été importé (pour ne pas chercher ses playlists ici)
-            Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(c.surface).clickable(onClick = onOpenLibraryPlaylists).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = c.accent)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.import_where_playlists), color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = onOpenLibraryPlaylists) { Text(stringResource(R.string.import_open_library), color = c.accent) }
+            MenuCard(Modifier.padding(vertical = 4.dp)) {
+                MenuRow(Icons.AutoMirrored.Rounded.QueueMusic, Tints.blue, stringResource(R.string.import_open_library), stringResource(R.string.import_where_playlists), onClick = onOpenLibraryPlaylists)
             }
         }
         item { ImportBanner(vm) }
@@ -117,7 +103,7 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
             SectionTitle(stringResource(R.string.section_import))
             // Le plus simple : se connecter et cocher ses playlists (même privées)
             Row(
-                Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.accent)
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.accent)
                     .clickable(onClick = onAppleImport).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -141,7 +127,7 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
                 placeholder = stringResource(R.string.import_apple_placeholder),
             )
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.padding(horizontal = 20.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp)) {
                 PillButton(stringResource(R.string.import_action), null, { vm.importFromAppleLink(appleLink) }, Modifier.weight(1f),
                     filled = true, enabled = app.melo.data.PlaylistImport.isExternalLink(appleLink.trim()))
                 Spacer(Modifier.width(12.dp))
@@ -152,12 +138,10 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
         item { SectionTitle(stringResource(R.string.section_youtube_account)) }
         if (!loggedIn) {
             item {
-                Column(
-                    Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(16.dp)
-                ) {
+                Card {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AccountCircle, null, tint = c.accent, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(10.dp))
+                        IconBadge(Icons.Rounded.AccountCircle, Tints.red)
+                        Spacer(Modifier.width(12.dp))
                         Text(stringResource(R.string.login_card_title), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(8.dp))
@@ -177,7 +161,7 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
                 list == null -> item {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
                 }
-                else -> items(list, key = { it.id }) { p -> PlaylistRow(p) { vm.openAccountPlaylist(p) } }
+                else -> itemsIndexed(list, key = { _, p -> p.id }) { i, p -> PlaylistRow(p, i == 0, i == list.lastIndex) { vm.openAccountPlaylist(p) } }
             }
         }
 
@@ -190,25 +174,12 @@ fun PlaylistsScreen(vm: AppViewModel, bottomPadding: Dp, onLogin: () -> Unit, on
 }
 
 @Composable
-private fun PlaylistRow(p: AccountPlaylist, onClick: () -> Unit) {
-    val c = Melo.colors
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp)) {
-        Row(Modifier.height(72.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (p.id == Endpoints.LIKED_PLAYLIST_ID) {
-                Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(c.accent), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Favorite, null, tint = c.onAccent)
-                }
-            } else {
-                RemoteArtwork(p.thumbnailUrl, 56.dp)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(p.title, color = c.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                p.count?.let { Text(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.n_titles, it, it), color = c.textSecondary, fontSize = 13.sp) }
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+private fun PlaylistRow(p: AccountPlaylist, first: Boolean, last: Boolean, onClick: () -> Unit) {
+    CoverRow(first, last, p.title, onClick, art = {
+        if (p.id == Endpoints.LIKED_PLAYLIST_ID) app.melo.ui.components.IconTile(Icons.Rounded.Favorite, 56.dp, 12.dp, Tints.red, androidx.compose.ui.graphics.Color.White)
+        else RemoteArtwork(p.thumbnailUrl, 56.dp, corner = 12.dp)
+    }) {
+        p.count?.let { Text(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.n_titles, it, it), color = Melo.colors.textSecondary, fontSize = 13.sp) }
     }
 }
 
@@ -221,14 +192,7 @@ private fun PlaylistDetail(vm: AppViewModel, state: ListState, bottomPadding: Dp
     val saved by vm.savedSources.collectAsStateWithLifecycle()
     val items = remember(dl) { dl.associateBy { it.track.id } }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item {
-            Row(Modifier.statusBarsPadding().padding(start = 4.dp, top = 4.dp)) {
-                IconButton(onClick = vm::closeDetail) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent)
-                }
-            }
-        }
+    Page((state as? ListState.Ready)?.title.orEmpty(), bottomPadding, onBack = vm::closeDetail, bigTitle = false) {
         when (state) {
             ListState.Idle -> Unit
             is ListState.Loading -> item {
@@ -236,7 +200,7 @@ private fun PlaylistDetail(vm: AppViewModel, state: ListState, bottomPadding: Dp
                     if (state.total > 0) {
                         Text(stringResource(R.string.import_matching, state.done, state.total), color = c.textSecondary)
                         Spacer(Modifier.height(12.dp))
-                        LinearProgressIndicator({ state.done.toFloat() / state.total }, Modifier.fillMaxWidth(), color = c.accent, trackColor = c.surface)
+                        LinearProgressIndicator({ state.done.toFloat() / state.total }, Modifier.fillMaxWidth(), color = c.accent, trackColor = c.fill)
                     } else {
                         CircularProgressIndicator(color = c.accent)
                     }
@@ -248,7 +212,7 @@ private fun PlaylistDetail(vm: AppViewModel, state: ListState, bottomPadding: Dp
             is ListState.Ready -> {
                 item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        RemoteArtwork(state.tracks.firstOrNull()?.thumbnailUrl, 200.dp, corner = 14.dp)
+                        RemoteArtwork(state.tracks.firstOrNull()?.thumbnailUrl, 220.dp, corner = 22.dp, modifier = Modifier.shadow(20.dp, RoundedCornerShape(22.dp)))
                         Spacer(Modifier.height(16.dp))
                         Text(state.title, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
                     }
@@ -301,7 +265,6 @@ private fun TextImportDialog(onDismiss: () -> Unit, onImport: (String, String) -
             }
         },
         confirmButton = { TextButton(onClick = { onImport(text, name) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.import_action)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -315,26 +278,26 @@ fun ImportBanner(vm: AppViewModel) {
     var showMissing by remember { mutableStateOf(false) }
     when (val s = state) {
         is app.melo.download.ImportQueue.State.Running -> Column(
-            Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(14.dp)
+            Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface).padding(16.dp)
         ) {
             Text(stringResource(R.string.import_banner_running, s.name, s.index, s.count), color = c.text, fontSize = 15.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
-            if (s.total > 0) LinearProgressIndicator({ s.done.toFloat() / s.total }, Modifier.fillMaxWidth(), color = c.accent, trackColor = c.background)
-            else LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.background)
+            if (s.total > 0) LinearProgressIndicator({ s.done.toFloat() / s.total }, Modifier.fillMaxWidth(), color = c.accent, trackColor = c.fill)
+            else LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.fill)
         }
         is app.melo.download.ImportQueue.State.Finished -> Column(
-            Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(14.dp)
+            Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface).padding(16.dp)
         ) {
             val summary = res.getQuantityString(R.plurals.apple_done_playlists, s.playlists, s.playlists) + " · " +
                 res.getQuantityString(R.plurals.n_titles, s.tracks, s.tracks)
             Text(stringResource(R.string.import_banner_done, summary), color = c.text, fontSize = 15.sp)
             Row {
                 if (s.notFound.isNotEmpty()) TextButton(onClick = { showMissing = true }) {
-                    Text(stringResource(R.string.import_banner_see_missing) + " (${s.notFound.size})", color = c.accent)
+                    Text(stringResource(R.string.import_banner_see_missing) + " (${s.notFound.size})")
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { app.melo.download.ImportQueue.dismiss() }) { Text(stringResource(R.string.ok), color = c.accent) }
+                TextButton(onClick = { app.melo.download.ImportQueue.dismiss() }) { Text(stringResource(R.string.ok)) }
             }
             if (showMissing) MissingTracksDialog(vm, null) { showMissing = false }
         }

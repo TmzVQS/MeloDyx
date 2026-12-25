@@ -1,5 +1,9 @@
 package app.melo.ui.components
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.foundation.combinedClickable
@@ -16,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,7 +43,6 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,8 +84,6 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.mutableIntStateOf
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -125,7 +125,7 @@ private fun decodeNow(data: ByteArray): androidx.compose.ui.graphics.ImageBitmap
 private fun NowArtwork(now: NowPlaying, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
     val data = now.artworkData
     val bitmap = remember(data) { data?.let(::decodeNow) }
-    Box(modifier.background(Melo.colors.surface), contentAlignment = Alignment.Center) {
+    Box(modifier.background(Melo.colors.fill), contentAlignment = Alignment.Center) {
         when {
             bitmap != null -> Image(bitmap, null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
             // Pendant une diffusion Cast, la pochette d'un fichier pointe vers le serveur local (http) : le téléphone la lit
@@ -143,24 +143,22 @@ private fun NowArtwork(now: NowPlaying, modifier: Modifier, contentScale: Conten
 }
 
 @Composable
-fun MiniPlayer(player: PlayerConnection, now: NowPlaying, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(player: PlayerConnection, now: NowPlaying, source: GlassSource, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val c = Melo.colors
     val playing by player.isPlaying.collectAsStateCompat()
     val buffering by player.isBuffering.collectAsStateCompat()
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 10.dp).height(62.dp)
-            .shadow(18.dp, RoundedCornerShape(16.dp), clip = false)
-            .clip(RoundedCornerShape(16.dp)).background(c.elevated)
-            .clickable(onClick = onOpen).padding(start = 9.dp, end = 4.dp),
+        modifier.fillMaxWidth().height(58.dp).glass(source, RoundedCornerShape(50))
+            .clickable(onClick = onOpen).padding(start = 9.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NowArtwork(now, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
-        Spacer(Modifier.width(12.dp))
+        NowArtwork(now, Modifier.size(40.dp).clip(RoundedCornerShape(50)))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(now.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(now.title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 if (now.onlineTrack != null) stringResource(R.string.player_online, now.artist) else now.artist,
-                fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 13.sp, lineHeight = 16.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         IconButton(onClick = player::previous) {
@@ -266,14 +264,17 @@ fun FullPlayer(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (expanded) 0.62f else 0.45f)))
 
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 30.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp).widthIn(max = 560.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.fillMaxWidth()) {
+                val close = stringResource(R.string.cd_close)
                 Box(
-                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(width = 40.dp, height = 5.dp).clip(RoundedCornerShape(3.dp))
-                        .background(white.copy(alpha = 0.4f)).clickable(onClick = onClose)
-                )
+                    Modifier.align(Alignment.TopCenter).size(width = 96.dp, height = 48.dp)
+                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = close, onClick = onClose)
+                        .semantics { contentDescription = close },
+                    contentAlignment = Alignment.TopCenter,
+                ) { Box(Modifier.padding(top = 10.dp).size(width = 40.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(white.copy(alpha = 0.45f))) }
                 // Diffusion vers un Chromecast ou une enceinte Google Cast
                 CastButton(Modifier.align(Alignment.TopEnd))
             }
@@ -285,24 +286,27 @@ fun FullPlayer(
                         modifier = Modifier.fillMaxSize().padding(vertical = 12.dp),
                         onShareLine = shareLine,
                     )
-                    IconButton(onClick = { lyricsFullscreen = true }, modifier = Modifier.align(Alignment.TopEnd)) {
+                    RoundGlass({ lyricsFullscreen = true }, Modifier.align(Alignment.TopEnd)) {
                         Icon(Icons.Rounded.OpenInFull, stringResource(R.string.cd_lyrics_fullscreen), tint = white.copy(alpha = 0.8f))
                     }
                 }
             } else if (panel == 2) {
                 QueuePane(player, recos, Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), onSaveQueue)
             } else {
-                Spacer(Modifier.weight(0.6f))
-                NowArtwork(
-                    now,
-                    Modifier.fillMaxWidth().aspectRatio(1f).shadow(30.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)),
-                )
-                Spacer(Modifier.weight(0.5f))
+                // La pochette prend la place libre, sans jamais pousser les boutons hors de l'écran ; elle se resserre en pause
+                val grow by androidx.compose.animation.core.animateFloatAsState(if (playing) 1f else .88f, androidx.compose.animation.core.tween(420, easing = SoftCurve), label = "pochette")
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                    NowArtwork(
+                        now,
+                        Modifier.size(minOf(maxWidth, maxHeight)).graphicsLayer { scaleX = grow; scaleY = grow }
+                            .shadow(30.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)),
+                    )
+                }
             }
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(now.title, color = white, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(now.title, color = white, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // Toucher l'artiste : aller à sa page, ou à l'album du morceau
                     var linkMenu by remember { mutableStateOf(false) }
                     Box {
@@ -321,7 +325,7 @@ fun FullPlayer(
                     }
                 }
                 if (onToggleFavorite != null) {
-                    IconButton(onClick = onToggleFavorite) {
+                    RoundGlass(onToggleFavorite) {
                         Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             stringResource(if (favorite) R.string.unfavorite else R.string.favorite), tint = white)
                     }
@@ -333,9 +337,9 @@ fun FullPlayer(
                         else -> stringResource(R.string.player_save)
                     }
                     Row(
-                        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(white.copy(alpha = 0.16f))
+                        Modifier.padding(start = 8.dp).height(44.dp).clip(RoundedCornerShape(50)).background(white.copy(alpha = 0.16f))
                             .clickable(enabled = downloadState == RowState.NEW || downloadState == RowState.FAILED, onClick = onDownload)
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(if (downloadState == RowState.DONE) Icons.Rounded.CheckCircle else Icons.Rounded.ArrowDownward, null,
@@ -388,10 +392,10 @@ fun FullPlayer(
                 Text("-" + formatDuration(((duration - shown).coerceAtLeast(0)) / 1000).ifEmpty { "0:00" }, color = dim, fontSize = 12.sp)
             }
 
-            Spacer(if (expanded) Modifier.height(8.dp) else Modifier.weight(0.4f))
+            Spacer(Modifier.height(if (expanded) 8.dp else 20.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = player::toggleShuffle) {
-                    Icon(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle), tint = if (shuffle) white else dim.copy(alpha = 0.5f))
+                    Icon(Icons.Rounded.Shuffle, stringResource(R.string.cd_shuffle), tint = if (shuffle) white else white.copy(alpha = 0.45f))
                 }
                 IconButton(onClick = player::previous, modifier = Modifier.size(60.dp)) {
                     Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.cd_previous), tint = white, modifier = Modifier.size(46.dp))
@@ -405,30 +409,46 @@ fun FullPlayer(
                 }
                 IconButton(onClick = player::cycleRepeat) {
                     Icon(if (repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        stringResource(R.string.cd_repeat), tint = if (repeat != Player.REPEAT_MODE_OFF) white else dim.copy(alpha = 0.5f))
+                        stringResource(R.string.cd_repeat), tint = if (repeat != Player.REPEAT_MODE_OFF) white else white.copy(alpha = 0.45f))
                 }
             }
-            Spacer(if (expanded) Modifier.height(4.dp) else Modifier.weight(0.3f))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { panel = if (panel == 1) 0 else 1 }) {
-                    Icon(Icons.Rounded.FormatQuote, stringResource(R.string.cd_lyrics),
-                        tint = if (panel == 1) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
-                }
-                SleepTimerButton(player, white, dim)
-                SpeedButton(player, white, dim)
-                IconButton(onClick = { panel = if (panel == 2) 0 else 2 }) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.cd_queue),
-                        tint = if (panel == 2) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
-                }
+            Spacer(Modifier.height(if (expanded) 8.dp else 20.dp))
+            Row(Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(50)).background(white.copy(alpha = 0.12f)).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val slot = Modifier.weight(1f).fillMaxHeight()
+                PanelButton(Icons.Rounded.FormatQuote, stringResource(R.string.cd_lyrics), panel == 1, slot) { panel = if (panel == 1) 0 else 1 }
+                SleepTimerButton(player, slot)
+                SpeedButton(player, slot)
+                PanelButton(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.cd_queue), panel == 2, slot) { panel = if (panel == 2) 0 else 2 }
             }
-            Spacer(if (expanded) Modifier.height(12.dp) else Modifier.weight(0.3f))
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
+/** Bouton rond translucide, sur le fond sombre du lecteur. */
+@Composable
+private fun RoundGlass(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(modifier.size(48.dp).press(src).clickable(src, null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(42.dp).background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(50)), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+/** Un bouton de la capsule du bas : clair et plein quand il est actif. */
+@Composable
+private fun PanelSlot(on: Boolean, modifier: Modifier, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.(Color) -> Unit) {
+    val back by androidx.compose.animation.animateColorAsState(if (on) Color.White.copy(alpha = .92f) else Color.Transparent, label = "bouton")
+    Row(modifier.clip(RoundedCornerShape(50)).background(back).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { content(if (on) Color(0xFF1C1C1E) else Color.White.copy(alpha = .85f)) }
+}
+
+@Composable
+private fun PanelButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) =
+    PanelSlot(on, modifier.semantics { selected = on }, onClick) { Icon(icon, label, tint = it, modifier = Modifier.size(27.dp)) }
+
 /** Minuterie de sommeil : menu des durées, temps restant affiché quand elle est active. */
 @Composable
-private fun SleepTimerButton(player: PlayerConnection, white: Color, dim: Color) {
+private fun SleepTimerButton(player: PlayerConnection, modifier: Modifier) {
     val timer by player.sleepTimer.collectAsStateCompat()
     var menu by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -438,20 +458,18 @@ private fun SleepTimerButton(player: PlayerConnection, white: Color, dim: Color)
             while (timer is SleepTimer.At) { nowMs = System.currentTimeMillis(); delay(1000) }
         }
     }
-    Box {
-        Row(Modifier.clip(RoundedCornerShape(18.dp)).clickable { menu = true }.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Bedtime, stringResource(R.string.cd_sleep_timer),
-                tint = if (timer != SleepTimer.Off) white else dim.copy(alpha = 0.6f), modifier = Modifier.size(26.dp))
+    Box(modifier) {
+        PanelSlot(timer != SleepTimer.Off, Modifier.fillMaxSize(), { menu = true }) { tint ->
+            Icon(Icons.Rounded.Bedtime, stringResource(R.string.cd_sleep_timer), tint = tint, modifier = Modifier.size(if (timer == SleepTimer.Off) 25.dp else 18.dp))
             when (val t = timer) {
                 is SleepTimer.At -> {
                     val left = ((t.endsAtMs - nowMs) / 1000).coerceAtLeast(0)
-                    Spacer(Modifier.width(6.dp))
-                    Text(formatDuration(left).ifEmpty { "0:00" }, color = white, fontSize = 13.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(formatDuration(left).ifEmpty { "0:00" }, color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 SleepTimer.EndOfTrack -> {
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.sleep_end_short), color = white, fontSize = 13.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.sleep_end_short), color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 SleepTimer.Off -> Unit
             }
@@ -470,14 +488,13 @@ private fun SleepTimerButton(player: PlayerConnection, white: Color, dim: Color)
 
 /** Vitesse de lecture (podcasts, conférences) : 0,5× à 2×, hauteur du son conservée. */
 @Composable
-private fun SpeedButton(player: PlayerConnection, white: Color, dim: Color) {
+private fun SpeedButton(player: PlayerConnection, modifier: Modifier) {
     val speed by player.speed.collectAsStateCompat()
     var menu by remember { mutableStateOf(false) }
     val label = stringResource(R.string.cd_speed)
-    Box {
-        Box(Modifier.clip(RoundedCornerShape(18.dp)).clickable { menu = true }.padding(horizontal = 10.dp, vertical = 8.dp)
-            .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-            Text(formatSpeed(speed), color = if (speed != 1f) white else dim.copy(alpha = 0.6f), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Box(modifier) {
+        PanelSlot(speed != 1f, Modifier.fillMaxSize().semantics { contentDescription = label }, { menu = true }) { tint ->
+            Text(formatSpeed(speed), color = tint, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
@@ -514,25 +531,25 @@ private fun FullscreenLyrics(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                NowArtwork(now, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+                NowArtwork(now, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(now.title, color = white, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(now.artist, color = white.copy(alpha = 0.7f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = player::togglePlay) {
+                RoundGlass(player::togglePlay) {
                     Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        stringResource(if (playing) R.string.cd_pause else R.string.cd_play), tint = white, modifier = Modifier.size(32.dp))
+                        stringResource(if (playing) R.string.cd_pause else R.string.cd_play), tint = white, modifier = Modifier.size(26.dp))
                 }
                 // Partage de la ligne en cours (appui long sur une autre ligne pour la choisir)
                 val currentLine = lyrics?.synced?.let { lines -> lines.getOrNull(lines.indexOfLast { it.timeMs <= position + 250 })?.text }
                     ?.takeIf { it.isNotBlank() }
                 if (onShareLine != null && currentLine != null) {
-                    IconButton(onClick = { onShareLine(currentLine) }) {
+                    RoundGlass({ onShareLine(currentLine) }) {
                         Icon(Icons.Rounded.Share, stringResource(R.string.share), tint = white)
                     }
                 }
-                IconButton(onClick = onClose) {
+                RoundGlass(onClose) {
                     Icon(Icons.Rounded.CloseFullscreen, stringResource(R.string.cd_close), tint = white)
                 }
             }
@@ -585,8 +602,8 @@ private fun QueuePane(player: PlayerConnection, recos: RecoUi?, modifier: Modifi
             Text(stringResource(R.string.queue_title), color = white, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
             if (onSaveQueue != null && order.isNotEmpty()) {
-                androidx.compose.material3.TextButton(onClick = { naming = true }) {
-                    Text(stringResource(R.string.queue_save), color = white, fontWeight = FontWeight.SemiBold)
+                Box(Modifier.clip(RoundedCornerShape(50)).background(white.copy(alpha = 0.16f)).clickable { naming = true }.heightIn(min = 44.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.queue_save), color = white, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -602,9 +619,9 @@ private fun QueuePane(player: PlayerConnection, recos: RecoUi?, modifier: Modifi
                 ReorderableItem(reorder, key = keys[i]) { dragging ->
                     val isCurrent = i == current
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(if (dragging) white.copy(alpha = 0.18f) else if (isCurrent) white.copy(alpha = 0.10f) else Color.Transparent)
-                            .clickable { player.jumpTo(i) }.padding(start = 8.dp).height(56.dp),
+                            .clickable { player.jumpTo(i) }.heightIn(min = 58.dp).padding(start = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -620,7 +637,7 @@ private fun QueuePane(player: PlayerConnection, recos: RecoUi?, modifier: Modifi
                             }
                         }
                         Icon(Icons.Rounded.DragHandle, stringResource(R.string.cd_reorder), tint = white.copy(alpha = 0.6f),
-                            modifier = Modifier.draggableHandle().padding(10.dp).size(22.dp))
+                            modifier = Modifier.draggableHandle().padding(13.dp).size(22.dp))
                     }
                 }
             }
@@ -640,9 +657,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendations(r: Re
             }
             // ∞ : enchaîner ces titres quand la file se termine
             Row(
-                Modifier.clip(RoundedCornerShape(16.dp))
+                Modifier.clip(RoundedCornerShape(50))
                     .background(if (r.autoplay) white.copy(alpha = 0.9f) else white.copy(alpha = 0.15f))
-                    .clickable(onClick = r.onToggleAutoplay).padding(horizontal = 12.dp, vertical = 6.dp),
+                    .clickable(onClick = r.onToggleAutoplay).heightIn(min = 44.dp).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.AllInclusive, stringResource(R.string.cd_autoplay),
@@ -668,12 +685,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.recommendations(r: Re
             items(list.size, key = { "reco-" + list[it].id }) { i ->
                 val t = list[i]
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { r.onPlay(t) }
-                        .padding(start = 4.dp).height(60.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { r.onPlay(t) }
+                        .heightIn(min = 60.dp).padding(start = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AsyncImage(t.thumbnailUrl, null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(white.copy(alpha = 0.1f)))
+                        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(white.copy(alpha = 0.1f)))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(t.title, color = white, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -758,6 +775,6 @@ private fun CastButton(modifier: Modifier) {
     }
     if (!available) return
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
-        androidx.media3.cast.MediaRouteButton(modifier.size(40.dp), androidx.media3.cast.rememberMediaRouteButtonState())
+        androidx.media3.cast.MediaRouteButton(modifier.size(48.dp), androidx.media3.cast.rememberMediaRouteButtonState())
     }
 }

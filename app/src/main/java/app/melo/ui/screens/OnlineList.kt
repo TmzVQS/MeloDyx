@@ -8,8 +8,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.melo.ui.components.DropdownMenu
+import app.melo.ui.components.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +47,7 @@ fun LazyListScope.onlineTracks(
     vm: AppViewModel? = null,
 ) {
     itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-        OnlineTrackRow(vm, t, index.contains(t), items[t.id], playingId == "yt:${t.id}", { onPlay(i) }, { onDownload(t) }, { onCancel(t) })
+        OnlineTrackRow(vm, t, i == 0, i == tracks.lastIndex, index.contains(t), items[t.id], playingId == "yt:${t.id}", { onPlay(i) }, { onDownload(t) }, { onCancel(t) })
     }
 }
 
@@ -55,6 +55,8 @@ fun LazyListScope.onlineTracks(
 private fun OnlineTrackRow(
     vm: AppViewModel?,
     t: Track,
+    first: Boolean,
+    last: Boolean,
     onPhone: Boolean,
     item: Downloads.Item?,
     playing: Boolean,
@@ -72,11 +74,12 @@ private fun OnlineTrackRow(
             subtitle = subtitle,
             artwork = { RemoteArtwork(t.thumbnailUrl, 48.dp) },
             playing = playing,
+            first = first, last = last,
             onClick = onPlay,
             onLongClick = if (vm != null) ({ menu = true }) else null,
             trailing = { DownloadButton(rowStateOf(item, onPhone), item?.progress ?: 0f, onDownload, onCancel) },
         )
-        if (vm != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, offset = DpOffset(72.dp, 0.dp)) {
+        if (vm != null) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, offset = DpOffset(88.dp, 0.dp)) {
             InPlaylistsHeader(vm.playlistsContaining(setOf(t.id)))
             DropdownMenuItem(text = { Text(stringResource(R.string.play_next)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },

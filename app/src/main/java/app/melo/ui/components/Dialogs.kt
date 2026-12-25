@@ -1,5 +1,13 @@
 package app.melo.ui.components
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.lazy.itemsIndexed
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,13 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,12 +68,11 @@ fun PlaylistNameDialog(title: String, initial: String, onDismiss: () -> Unit, on
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.playlist_name)) })
+            NameField(name, { name = it }, stringResource(R.string.playlist_name))
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(name.text.trim()) }, enabled = name.text.isNotBlank()) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -112,10 +114,10 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
                 SearchField(filter, { filter = it }, {}, { filter = "" }, stringResource(R.string.search_playlists), sidePadding = 0.dp)
                 Spacer(Modifier.height(8.dp))
             }
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+            LazyColumn(Modifier.heightIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
                 item {
-                    Row(Modifier.fillMaxWidth().clickable { creating = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+                    Row(Modifier.fillMaxWidth().clickable { creating = true }.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(c.fill), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Add, null, tint = c.accent)
                         }
                         Spacer(Modifier.width(12.dp))
@@ -125,22 +127,23 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
                 }
                 if (shown.isEmpty() && filter.isNotBlank()) item {
                     Text(stringResource(R.string.no_playlist_match, filter.trim()), color = c.textSecondary, fontSize = 14.sp,
-                        modifier = Modifier.padding(vertical = 12.dp))
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
                 }
                 items(shown, key = { it.playlist.id }) { p ->
                     Row(
                         Modifier.fillMaxWidth().clickable { added(p.playlist.name, vm.addToPlaylist(p.playlist.id, entries)) }
-                            .padding(vertical = 8.dp),
+                            .drawBehind { drawLine(c.separator, Offset(74.dp.toPx(), 0f), Offset(size.width, 0f), 1f) }
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (p.playlist.isFavorites) {
-                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(c.accent), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Favorite, null, tint = c.onAccent, modifier = Modifier.size(22.dp))
                             }
                         } else {
                             val first = p.localTracks.firstOrNull()
-                            if (first != null) LocalArtwork(first.uri, 44.dp)
-                            else RemoteArtwork(p.items.firstOrNull()?.entry?.thumbnailUrl, 44.dp)
+                            if (first != null) LocalArtwork(first.uri, 48.dp, corner = 10.dp)
+                            else RemoteArtwork(p.items.firstOrNull()?.entry?.thumbnailUrl, 48.dp, corner = 10.dp)
                         }
                         Spacer(Modifier.width(12.dp))
                         // Déjà dans cette playlist (tous les titres choisis) : on le montre d'une coche
@@ -157,7 +160,6 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
           }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -165,11 +167,12 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
 @Composable
 fun DeleteTracksDialog(count: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val res = LocalContext.current.resources
-    AlertDialog(
+    Alert(
+        danger = true,
         onDismissRequest = onDismiss,
         title = { Text(res.getQuantityString(R.plurals.delete_tracks_title, count, count)) },
         text = { Text(stringResource(R.string.delete_tracks_body)) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete), color = Melo.colors.accent) } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
@@ -191,28 +194,25 @@ fun TrackPickerDialog(
             all.filter { PlaylistImport.norm(it.title).contains(f) || PlaylistImport.norm(it.artist).contains(f) }
         }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = c.accent) }
-                Text(stringResource(R.string.add_tracks), color = c.text, fontSize = 17.sp,
-                    modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding()) {
+            DialogBar(stringResource(R.string.add_tracks), onDismiss) {
                 TextButton(onClick = { onConfirm(all.filter { it.id in picked }) }, enabled = picked.isNotEmpty()) {
-                    Text(if (picked.isEmpty()) stringResource(R.string.add) else stringResource(R.string.add_n, picked.size), color = c.accent)
+                    Text(if (picked.isEmpty()) stringResource(R.string.add) else stringResource(R.string.add_n, picked.size))
                 }
             }
             SearchField(filter, { filter = it }, {}, { filter = "" }, stringResource(R.string.library_filter))
             Spacer(Modifier.height(8.dp))
-            LazyColumn(Modifier.weight(1f)) {
-                items(shown, key = { it.id }) { t ->
+            LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+                itemsIndexed(shown, key = { _, it -> it.id }) { i, t ->
                     val inside = alreadyIn(t)
                     val on = t.id in picked
                     Column(
-                        Modifier.fillMaxWidth()
+                        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(rowShape(i == 0, i == shown.lastIndex)).background(c.surface)
                             .clickable(enabled = !inside) { picked = if (on) picked - t.id else picked + t.id }
-                            .padding(start = 20.dp)
                     ) {
-                        Row(Modifier.height(64.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp))
+                        Row(Modifier.heightIn(min = 64.dp).padding(start = 12.dp, end = 16.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             LocalArtwork(t.uri, 48.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -225,7 +225,6 @@ fun TrackPickerDialog(
                             }
                             SelectionMark(selected = on || inside, dimmed = inside)
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
                     }
                 }
             }
@@ -237,11 +236,9 @@ fun TrackPickerDialog(
 @Composable
 fun SelectionMark(selected: Boolean, dimmed: Boolean = false) {
     val c = Melo.colors
-    if (selected) {
-        Icon(Icons.Rounded.CheckCircle, null, tint = if (dimmed) c.iconMuted else c.accent, modifier = Modifier.size(26.dp))
-    } else {
-        Icon(Icons.Rounded.RadioButtonUnchecked, null, tint = c.iconMuted, modifier = Modifier.size(26.dp))
-    }
+    if (selected) Box(Modifier.size(26.dp).background(if (dimmed) c.iconMuted else c.accent, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Check, null, tint = if (dimmed) Color.White else c.onAccent, modifier = Modifier.size(18.dp))
+    } else Box(Modifier.size(26.dp).border(1.7.dp, c.iconMuted, CircleShape))
 }
 
 /**
@@ -283,7 +280,7 @@ fun AlbumCoverDialog(vm: AppViewModel, playlist: app.melo.ui.ResolvedPlaylist, o
                         items(shown.size, key = { shown[it].key }) { i ->
                             val a = shown[i]
                             Column(Modifier.clickable { vm.setCoverFromAlbum(playlist.playlist.id, a); onDone() }) {
-                                LocalArtwork(a.tracks.first().uri, 80.dp, corner = 8.dp, maxPx = 240,
+                                LocalArtwork(a.tracks.first().uri, 80.dp, corner = 14.dp, maxPx = 240,
                                     modifier = Modifier.fillMaxWidth().aspectRatio(1f))
                                 Spacer(Modifier.height(4.dp))
                                 Text(a.name, color = c.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -295,6 +292,5 @@ fun AlbumCoverDialog(vm: AppViewModel, playlist: app.melo.ui.ResolvedPlaylist, o
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
     )
 }

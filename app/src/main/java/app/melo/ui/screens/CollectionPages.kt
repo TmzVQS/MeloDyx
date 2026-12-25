@@ -1,5 +1,23 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.HideImage
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Edit
+import app.melo.ui.components.rowShape
+import app.melo.ui.components.Page
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -8,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,29 +33,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import app.melo.ui.components.DropdownMenu
+import app.melo.ui.components.DropdownMenuItem
+import app.melo.ui.components.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.melo.ui.components.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -161,66 +176,62 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
     val sel = selection
     if (sel != null) BackHandler { selection = null }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        if (sel != null) {
-            stickyHeader {
-                val pickedEntries = p.items.filter { it.entry.id in sel }
-                val pickedLocal = pickedEntries.mapNotNull { it.local }
-                SelectionBar(
-                    count = sel.size,
-                    allSelected = sel.size == p.items.size,
-                    onToggleAll = { selection = if (sel.size == p.items.size) emptySet() else p.items.mapTo(HashSet()) { it.entry.id } },
-                    onClose = { selection = null },
-                    actions = listOfNotNull(
-                        if (editable) stringResource(R.string.remove_short) to { vm.removeFromPlaylist(pid, sel); selection = null } else null,
-                        stringResource(R.string.add_to_playlist_short) to { addTo = pickedEntries.map { it.entry } },
-                        stringResource(R.string.delete) to { deleter.request(pickedLocal) },
-                    ),
-                )
-            }
-        } else item {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
-                Spacer(Modifier.weight(1f))
-                if (editable) TextButton(onClick = { editing = true }) { Text(stringResource(R.string.edit), color = c.accent, fontWeight = FontWeight.SemiBold) }
-                if (isSmart) TextButton(onClick = { editingRules = true }) { Text(stringResource(R.string.smart_edit), color = c.accent, fontWeight = FontWeight.SemiBold) }
+    Page(p.playlist.name, bottomPadding, onBack, bigTitle = false,
+        overlay = if (sel == null) null else ({
+            val pickedEntries = p.items.filter { it.entry.id in sel }
+            val pickedLocal = pickedEntries.mapNotNull { it.local }
+            SelectionBar(
+                count = sel.size,
+                allSelected = sel.size == p.items.size,
+                onToggleAll = { selection = if (sel.size == p.items.size) emptySet() else p.items.mapTo(HashSet()) { it.entry.id } },
+                onClose = { selection = null },
+                actions = listOfNotNull(
+                    if (editable) stringResource(R.string.remove_short) to { vm.removeFromPlaylist(pid, sel); selection = null } else null,
+                    stringResource(R.string.add_to_playlist_short) to { addTo = pickedEntries.map { it.entry } },
+                    stringResource(R.string.delete) to { deleter.request(pickedLocal) },
+                ),
+            )
+        }),
+        actions = {
+                if (editable) IconButton(onClick = { editing = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit)) }
+                if (isSmart) IconButton(onClick = { editingRules = true }) { Icon(Icons.Rounded.Tune, stringResource(R.string.smart_edit)) }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.accent) }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.cd_more), tint = c.text) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(if (pinned) R.string.unpin else R.string.pin)) },
+                        DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.PushPin, null) }, text = { Text(stringResource(if (pinned) R.string.unpin else R.string.pin)) },
                             onClick = { menu = false; vm.togglePin("pl:$pid") })
                         if (!isAuto) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.change_cover)) }, onClick = {
+                            DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.Image, null) }, text = { Text(stringResource(R.string.change_cover)) }, onClick = {
                                 menu = false
                                 pickCover.launch(androidx.activity.result.PickVisualMediaRequest(
                                     androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
                             })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.cover_from_album)) }, onClick = {
+                            DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.Album, null) }, text = { Text(stringResource(R.string.cover_from_album)) }, onClick = {
                                 menu = false; pickingAlbumCover = true
                             })
                         }
                         if (hasCover) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.remove_cover)) }, onClick = { menu = false; vm.removeCover(pid) })
+                            DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.HideImage, null) }, text = { Text(stringResource(R.string.remove_cover)) }, onClick = { menu = false; vm.removeCover(pid) })
                         }
                         if (p.localTracks.isNotEmpty()) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.m3u_export)) }, onClick = {
+                            DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.FileUpload, null) }, text = { Text(stringResource(R.string.m3u_export)) }, onClick = {
                                 menu = false; exportM3u.launch(app.melo.data.M3uExport.fileName(p.playlist.name))
                             })
                         }
                         // Titres retirés à la main : on peut les remettre (ou les reprendre de la source)
                         if (editable && (p.playlist.removedEntries.isNotEmpty() || p.playlist.removed.isNotEmpty())) {
                             val n = maxOf(p.playlist.removedEntries.size, p.playlist.removed.size)
-                            DropdownMenuItem(text = { Text(res.getQuantityString(R.plurals.restore_removed, n, n)) },
+                            DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.Restore, null) }, text = { Text(res.getQuantityString(R.plurals.restore_removed, n, n)) },
                                 onClick = { menu = false; vm.restoreRemovedTracks(pid) })
                         }
                         if (p.playlist.canSync) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.sync_now)) }, enabled = pid !in syncing,
+                            DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.Sync, null) }, text = { Text(stringResource(R.string.sync_now)) }, enabled = pid !in syncing,
                                 onClick = { menu = false; vm.syncPlaylist(pid) })
                         }
                         if (!p.playlist.isFavorites && !isAuto) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.move_to_folder)) }, onClick = { menu = false; pickingFolder = true })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.rename_playlist)) }, onClick = { menu = false; renaming = true })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_playlist)) }, onClick = {
+                            DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.Folder, null) }, text = { Text(stringResource(R.string.move_to_folder)) }, onClick = { menu = false; pickingFolder = true })
+                            DropdownMenuItem(leadingIcon = { Icon(Icons.Rounded.Edit, null) }, text = { Text(stringResource(R.string.rename_playlist)) }, onClick = { menu = false; renaming = true })
+                            DropdownMenuItem(danger = true, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, text = { Text(stringResource(R.string.delete_playlist)) }, onClick = {
                                 menu = false
                                 vm.deletePlaylist(pid); onBack()
                                 android.widget.Toast.makeText(context, context.getString(R.string.trash_moved), android.widget.Toast.LENGTH_LONG).show()
@@ -228,9 +239,10 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                         }
                     }
                 }
-            }
+        }) {
+        item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                PlaylistCover(p, 210.dp, corner = 14.dp)
+                Box(Modifier.shadow(20.dp, RoundedCornerShape(22.dp))) { PlaylistCover(p, 220.dp, corner = 22.dp) }
                 Spacer(Modifier.height(16.dp))
                 Text(p.playlist.name, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
                 Text(
@@ -246,7 +258,7 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
             Spacer(Modifier.height(14.dp))
             // Playlists automatiques : on lit aussi les titres écoutés en ligne
             val playable = if (isAuto) p.items.isNotEmpty() else local.isNotEmpty()
-            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(stringResource(R.string.play), Icons.Rounded.PlayArrow,
                     { if (isAuto) vm.playResolved(p.items, 0) else vm.playLocal(local, 0) }, Modifier.weight(1f), enabled = playable)
                 PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle, {
@@ -257,7 +269,7 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
             // Aléatoire intelligent : la playlist mélangée, avec des découvertes dans le même esprit
             if (p.items.size >= 3) {
                 Spacer(Modifier.height(10.dp))
-                Row(Modifier.padding(horizontal = 20.dp)) {
+                Row(Modifier.padding(horizontal = 16.dp)) {
                     PillButton(stringResource(R.string.smart_shuffle), Icons.Rounded.AutoAwesome, { vm.smartShuffle(p.items) }, Modifier.weight(1f))
                 }
             }
@@ -270,7 +282,7 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
             if (missing.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 PillButton(androidx.compose.ui.platform.LocalContext.current.resources.getQuantityString(R.plurals.download_missing_long, missing.size, missing.size), Icons.Rounded.Download,
-                    { vm.downloads.enqueueAll(missing) }, Modifier.padding(horizontal = 20.dp).fillMaxWidth(), filled = true)
+                    { vm.downloads.enqueueAll(missing) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), filled = true)
             }
             if (p.items.isEmpty()) {
                 Spacer(Modifier.height(20.dp))
@@ -280,7 +292,7 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                 if (editable) {
                     Spacer(Modifier.height(12.dp))
                     PillButton(stringResource(R.string.add_tracks), Icons.Rounded.Add, { picking = true },
-                        Modifier.padding(horizontal = 20.dp).fillMaxWidth())
+                        Modifier.padding(horizontal = 16.dp).fillMaxWidth())
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -292,7 +304,7 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
             }
         }
 
-        itemsIndexed(shown, key = { _, e -> e.entry.id }) { _, e ->
+        itemsIndexed(shown, key = { _, e -> e.entry.id }) { i, e ->
             val toggle = { selection = sel?.let { if (e.entry.id in it) it - e.entry.id else it + e.entry.id } }
             val startSelection = { selection = (sel ?: emptySet()) + e.entry.id }
             val file = e.local
@@ -308,9 +320,10 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
                     selected = sel?.let { e.entry.id in it },
                     onLongClick = startSelection,
                     extraAction = if (editable) stringResource(R.string.remove_from_playlist) to { vm.removeFromPlaylist(pid, setOf(e.entry.id)) } else null,
+                    first = i == 0, last = i == shown.lastIndex,
                 )
             } else {
-                MissingEntryRow(vm, e, downloadItems, now?.mediaId, sel?.let { e.entry.id in it },
+                MissingEntryRow(vm, e, i == 0, i == shown.lastIndex, downloadItems, now?.mediaId, sel?.let { e.entry.id in it },
                     onClick = {
                         if (sel != null) toggle()
                         else if (isAuto) vm.playResolved(p.items, p.items.indexOf(e))
@@ -326,32 +339,30 @@ fun PlaylistPage(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding: Dp, onBac
 @Composable
 private fun SyncCard(vm: AppViewModel, p: app.melo.data.LocalPlaylist, running: Boolean) {
     val c = Melo.colors
-    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(c.surface)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.sync_auto), color = c.text, fontSize = 16.sp)
                 val last = if (p.lastSync > 0) android.text.format.DateUtils.getRelativeTimeSpanString(p.lastSync).toString() else "—"
                 Text(if (running) stringResource(R.string.sync_running) else stringResource(R.string.sync_last, last),
                     color = c.textSecondary, fontSize = 12.sp)
             }
-            androidx.compose.material3.Switch(p.autoSync, { vm.setSyncOptions(p.id, it, p.autoDownload) },
-                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+            app.melo.ui.components.Switch(p.autoSync, { vm.setSyncOptions(p.id, it, p.autoDownload) })
         }
-        HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.sync_auto_download), color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            androidx.compose.material3.Switch(p.autoDownload, { vm.setSyncOptions(p.id, p.autoSync, it) },
-                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+            app.melo.ui.components.Switch(p.autoDownload, { vm.setSyncOptions(p.id, p.autoSync, it) })
         }
-        HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-        Row(Modifier.fillMaxWidth().clickable(enabled = !running) { vm.syncPlaylist(p.id) }.padding(horizontal = 16.dp).height(48.dp),
+        HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
+        Row(Modifier.fillMaxWidth().clickable(enabled = !running) { vm.syncPlaylist(p.id) }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.sync_now), color = if (running) c.iconMuted else c.accent, fontSize = 16.sp, modifier = Modifier.weight(1f))
             if (running) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp)
         }
     }
-    Text(stringResource(R.string.sync_footer), color = c.textSecondary, fontSize = 12.sp,
-        modifier = Modifier.padding(horizontal = 36.dp, vertical = 6.dp))
+    Text(stringResource(R.string.sync_footer), color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp,
+        modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
 }
 
 /** Titre absent du téléphone : téléchargeable s'il a un lien YouTube, sinon signalé comme supprimé. */
@@ -359,6 +370,8 @@ private fun SyncCard(vm: AppViewModel, p: app.melo.data.LocalPlaylist, running: 
 private fun MissingEntryRow(
     vm: AppViewModel,
     e: ResolvedEntry,
+    first: Boolean,
+    last: Boolean,
     downloadItems: Map<String, app.melo.download.Downloads.Item>,
     playingId: String?,
     selected: Boolean?,
@@ -376,6 +389,7 @@ private fun MissingEntryRow(
         onLongClick = onLongClick,
         selected = selected,
         dimmed = true,
+        first = first, last = last,
         trailing = {
             if (track != null) {
                 DownloadButton(rowStateOf(item, false), item?.progress ?: 0f, { vm.download(track) }, { vm.downloads.cancel(track.id) })
@@ -408,31 +422,25 @@ private fun PlaylistEditor(vm: AppViewModel, p: ResolvedPlaylist, bottomPadding:
         }
     }
 
-    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomPadding)) {
+    Page(p.playlist.name, bottomPadding, onBack = onDone, state = listState, actions = {
+        if (!p.playlist.isFavorites) IconButton(onClick = onRename) { Icon(Icons.Rounded.DriveFileRenameOutline, stringResource(R.string.rename_playlist)) }
+        TextButton(onClick = onDone) { Text(stringResource(R.string.done)) }
+    }) {
         item(key = "header") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(p.playlist.name, color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
-                if (!p.playlist.isFavorites) TextButton(onClick = onRename) { Text(stringResource(R.string.rename_playlist), color = c.accent) }
-                TextButton(onClick = onDone) { Text(stringResource(R.string.done), color = c.accent, fontWeight = FontWeight.Bold) }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 6.dp).background(c.background),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PillButton(stringResource(R.string.add_tracks), Icons.Rounded.Add, onAdd, Modifier.fillMaxWidth())
-            }
-            Text(stringResource(R.string.edit_hint), color = c.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+            PillButton(stringResource(R.string.add_tracks), Icons.Rounded.Add, onAdd, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
+            Text(stringResource(R.string.edit_hint), color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
         }
-        itemsIndexed(order, key = { _, e -> e.entry.id }) { _, e ->
+        itemsIndexed(order, key = { _, e -> e.entry.id }) { i, e ->
             ReorderableItem(reorderState, key = e.entry.id) { dragging ->
                 Row(
-                    Modifier.fillMaxWidth().background(if (dragging) c.elevated else c.background).padding(start = 8.dp, end = 4.dp).height(64.dp),
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().then(if (dragging) Modifier.shadow(10.dp, RoundedCornerShape(16.dp)) else Modifier)
+                        .clip(if (dragging) RoundedCornerShape(16.dp) else rowShape(i == 0, i == order.lastIndex)).background(c.surface)
+                        .drawBehind { if (i > 0 && !dragging) drawLine(c.separator, Offset(60.dp.toPx(), 0f), Offset(size.width, 0f), 1f) }
+                        .heightIn(min = 64.dp).padding(start = 4.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = { vm.removeFromPlaylist(pid, setOf(e.entry.id)) }) {
-                        Icon(Icons.Rounded.RemoveCircle, stringResource(R.string.remove_from_playlist), tint = c.accent)
+                        Icon(Icons.Rounded.RemoveCircle, stringResource(R.string.remove_from_playlist), tint = androidx.compose.material3.MaterialTheme.colorScheme.error)
                     }
                     val file = e.local
                     if (file != null) LocalArtwork(file.uri, 44.dp) else RemoteArtwork(e.entry.thumbnailUrl, 44.dp)
@@ -462,17 +470,10 @@ fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit)
     val deleter = rememberTrackDeleter(vm)
     val minutes = (a.tracks.sumOf { it.durationMs } / 60_000).toInt()
     val multiDisc = a.discs > 1
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
+    Page(a.name, bottomPadding, onBack, bigTitle = false, actions = { PinButton(pinned) { vm.togglePin("al:${a.key}") } }) {
         item {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { vm.togglePin("al:${a.key}") }) {
-                    Text(stringResource(if (pinned) R.string.unpin else R.string.pin), color = c.accent, fontWeight = FontWeight.SemiBold)
-                }
-            }
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                LocalArtwork(a.tracks.first().uri, 220.dp, corner = 14.dp, maxPx = 700)
+                LocalArtwork(a.tracks.first().uri, 230.dp, corner = 22.dp, maxPx = 700, modifier = Modifier.shadow(20.dp, RoundedCornerShape(22.dp)))
                 Spacer(Modifier.height(16.dp))
                 Text(a.name, style = MaterialTheme.typography.headlineSmall, color = c.text, textAlign = TextAlign.Center)
                 Text(a.artist, color = c.accent, fontSize = 17.sp, textAlign = TextAlign.Center,
@@ -488,7 +489,7 @@ fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit)
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(stringResource(R.string.play), Icons.Rounded.PlayArrow, { vm.playLocal(a.tracks, 0) }, Modifier.weight(1f))
                 PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,
                     { vm.playLocal(a.tracks, a.tracks.indices.random(), shuffle = true) }, Modifier.weight(1f))
@@ -496,7 +497,7 @@ fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit)
             Spacer(Modifier.height(12.dp))
             // L'album en entier sur YouTube Music : écouter ou télécharger les titres manquants
             PillButton(stringResource(R.string.full_album), Icons.Rounded.Album,
-                { vm.open(app.melo.ui.Route.Album(null, a.artist, a.name)) }, Modifier.padding(horizontal = 20.dp).fillMaxWidth())
+                { vm.open(app.melo.ui.Route.Album(null, a.artist, a.name)) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
             Spacer(Modifier.height(10.dp))
         }
         a.tracks.forEachIndexed { i, t ->
@@ -508,7 +509,10 @@ fun AlbumPage(vm: AppViewModel, a: Album, bottomPadding: Dp, onBack: () -> Unit)
                 }
             }
             item(key = t.id) {
-                LocalTrackRow(vm, t, playing = now?.mediaId == "local:${t.id}", onPlay = { vm.playLocal(a.tracks, i) }, deleter = deleter)
+                val split = multiDisc && t.discNumber > 0
+                LocalTrackRow(vm, t, playing = now?.mediaId == "local:${t.id}", onPlay = { vm.playLocal(a.tracks, i) }, deleter = deleter,
+                    first = i == 0 || (split && a.tracks[i - 1].discNumber != t.discNumber),
+                    last = i == a.tracks.lastIndex || (multiDisc && a.tracks[i + 1].discNumber.let { it > 0 && it != t.discNumber }))
             }
         }
     }

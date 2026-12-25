@@ -1,5 +1,8 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import app.melo.ui.components.TopAppBar
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
@@ -9,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,27 +25,25 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import app.melo.ui.components.DropdownMenu
+import app.melo.ui.components.DropdownMenuItem
+import app.melo.ui.components.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.melo.ui.components.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,6 +119,8 @@ fun LocalTrackRow(
     onLongClick: (() -> Unit)? = null,
     /** Action supplémentaire en tête du menu (ex. « Retirer de la playlist »). */
     extraAction: Pair<String, () -> Unit>? = null,
+    first: Boolean = true,
+    last: Boolean = true,
 ) {
     val c = Melo.colors
     val context = LocalContext.current
@@ -142,11 +144,12 @@ fun LocalTrackRow(
         onClick = onPlay,
         onLongClick = onLongClick,
         selected = selected,
+        first = first, last = last,
         trailing = {
             if (fav) Icon(Icons.Rounded.Favorite, stringResource(R.string.cd_favorite), tint = c.accent,
                 modifier = Modifier.padding(end = 2.dp).height(16.dp))
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.iconMuted) }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.cd_more), tint = c.iconMuted) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     InPlaylistsHeader(vm.playlistsContaining(vm.idsOf(t)))
                     extraAction?.let { (label, action) ->
@@ -167,7 +170,7 @@ fun LocalTrackRow(
                             onClick = { menu = false; vm.replaceWithCurrentFormat(t) })
                     }
                     HorizontalDivider()
-                    MenuItem(stringResource(R.string.delete_from_phone), Icons.Rounded.Delete) { menu = false; deleter.request(listOf(t)) }
+                    MenuItem(stringResource(R.string.delete_from_phone), Icons.Rounded.Delete, danger = true) { menu = false; deleter.request(listOf(t)) }
                 }
             }
         },
@@ -175,8 +178,8 @@ fun LocalTrackRow(
 }
 
 @Composable
-private fun MenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
+private fun MenuItem(label: String, icon: ImageVector, danger: Boolean = false, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) }, danger = danger, onClick = onClick)
 }
 
 /** Barre affichée en mode sélection : nombre, tout sélectionner, actions. */
@@ -191,23 +194,17 @@ fun SelectionBar(
     val c = Melo.colors
     val res = LocalContext.current.resources
     Column(Modifier.fillMaxWidth().background(c.background)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.cancel), tint = c.accent) }
-            Text(res.getQuantityString(R.plurals.n_selected, count, count), color = c.text, fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onToggleAll) {
-                Text(stringResource(if (allSelected) R.string.select_none else R.string.select_all), color = c.accent)
-            }
+        TopAppBar(
+            title = { Text(res.getQuantityString(R.plurals.n_selected, count, count), color = c.text, maxLines = 1) },
+            navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.cancel), tint = c.text) } },
+            actions = { TextButton(onClick = onToggleAll) { Text(stringResource(if (allSelected) R.string.select_none else R.string.select_all)) } },
+        )
+        FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.forEach { (label, action) -> TextButton(onClick = action, enabled = count > 0) { Text(label) } }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
-            actions.forEach { (label, action) ->
-                TextButton(onClick = action, enabled = count > 0) { Text(label, color = if (count > 0) c.accent else c.iconMuted) }
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+        HorizontalDivider()
     }
 }
-
 
 /** En tête du menu d'un morceau : les playlists qui le contiennent déjà. */
 @Composable
@@ -216,7 +213,7 @@ fun InPlaylistsHeader(names: List<String>) {
     Text(
         if (names.isEmpty()) stringResource(R.string.in_no_playlist) else stringResource(R.string.in_playlists, names.joinToString(", ")),
         color = c.textSecondary, fontSize = 13.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 260.dp),
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp).widthIn(max = 260.dp),
     )
     HorizontalDivider()
 }

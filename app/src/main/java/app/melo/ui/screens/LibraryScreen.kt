@@ -1,5 +1,18 @@
 package app.melo.ui.screens
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.CompositionLocalProvider
+import app.melo.ui.components.LocalInBar
+import app.melo.ui.components.BackButton
+import app.melo.ui.components.Tints
+import app.melo.ui.components.IconBadge
+import app.melo.ui.components.MenuRow
+import app.melo.ui.components.MenuCard
+import app.melo.ui.components.CoverRow
+import app.melo.ui.components.ScreenSlide
+import app.melo.ui.components.Page
 import app.melo.ui.components.covers
 
 import android.text.format.Formatter
@@ -13,19 +26,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
@@ -33,24 +43,22 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import app.melo.ui.components.DropdownMenu
+import app.melo.ui.components.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.melo.ui.components.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.melo.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +92,6 @@ import app.melo.ui.ResolvedPlaylist
 import app.melo.ui.components.AddToPlaylistDialog
 import app.melo.ui.components.AvatarButton
 import app.melo.ui.components.EmptyState
-import app.melo.ui.components.LargeTitle
 import app.melo.ui.components.LocalArtwork
 import app.melo.ui.components.PillButton
 import app.melo.ui.components.PlaylistNameDialog
@@ -186,19 +193,8 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
         }
     }
 
-    // ---- Pages de détail
-    (playlists + autoLists).firstOrNull { it.playlist.id == openPlaylist }?.let { p ->
-        BackHandler { openPlaylist = null }
-        PlaylistPage(vm, p, bottomPadding, onBack = { openPlaylist = null })
-        return
-    }
     val albumsAll by vm.albums.collectAsStateWithLifecycle()
     val albums = remember(albumsAll, albumSort) { sortAlbums(albumsAll, albumSort) }
-    albums.firstOrNull { it.key == openAlbum }?.let { a ->
-        BackHandler { openAlbum = null }
-        AlbumPage(vm, a, bottomPadding, onBack = { openAlbum = null })
-        return
-    }
 
     val filtered = remember(all, filter) {
         if (filter.isBlank()) all else {
@@ -223,52 +219,66 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
     // Position dans la liste de chaque onglet, retrouvée au retour
     val listState = remember(view) { vm.libraryScroll[view].let { LazyListState(it?.first ?: 0, it?.second ?: 0) } }
     DisposableEffect(view, listState) { onDispose { vm.libraryScroll[view] = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset } }
-    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = bottomPadding)) {
-        if (sel != null) {
-            stickyHeader {
-                val picked = shown.filter { it.id in sel }
-                SelectionBar(
-                    count = sel.size,
-                    allSelected = sel.size == shown.size && shown.isNotEmpty(),
-                    onToggleAll = { selection = if (sel.size == shown.size) emptySet() else shown.mapTo(HashSet()) { it.id } },
-                    onClose = { selection = null },
-                    actions = listOf(
-                        stringResource(R.string.add_to_playlist_short) to { addTo = picked.map(vm::entryOf) },
-                        stringResource(R.string.play_next) to { vm.playNext(picked); selection = null },
-                        stringResource(R.string.delete) to { deleter.request(picked) },
-                    ),
-                )
-            }
-        } else {
-            item {
-                LargeTitle(stringResource(R.string.tab_library)) { AvatarButton(onOpenSettings, stringResource(R.string.cd_settings)) }
-                if (all.isNotEmpty()) {
-                    Text(
-                        context.resources.getQuantityString(R.plurals.storage_summary_p, storage.tracks, storage.tracks, Formatter.formatShortFileSize(context, storage.bytes),
-                            Formatter.formatShortFileSize(context, storage.freeBytes)),
-                        color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                }
-            }
+    // Page ouverte par-dessus la liste : une playlist, un album, ou rien
+    val allLists = playlists + autoLists
+    val detail = when {
+        allLists.any { it.playlist.id == openPlaylist } -> "p:$openPlaylist"
+        albums.any { it.key == openAlbum } -> "a:$openAlbum"
+        else -> ""
+    }
+    ScreenSlide(detail, depth = { if (it.isEmpty()) 0 else 1 }) { d ->
+    if (d.startsWith("p:")) {
+        val p = allLists.firstOrNull { "p:" + it.playlist.id == d } ?: return@ScreenSlide
+        BackHandler(enabled = d == detail) { openPlaylist = null }
+        PlaylistPage(vm, p, bottomPadding, onBack = { openPlaylist = null })
+        return@ScreenSlide
+    }
+    if (d.startsWith("a:")) {
+        val a = albums.firstOrNull { "a:" + it.key == d } ?: return@ScreenSlide
+        BackHandler(enabled = d == detail) { openAlbum = null }
+        AlbumPage(vm, a, bottomPadding, onBack = { openAlbum = null })
+        return@ScreenSlide
+    }
+    Page(stringResource(R.string.tab_library), bottomPadding, state = listState, actions = { AvatarButton(onOpenSettings, stringResource(R.string.cd_settings)) },
+        overlay = if (sel == null) null else ({
+            val picked = shown.filter { it.id in sel }
+            SelectionBar(
+                count = sel.size,
+                allSelected = sel.size == shown.size && shown.isNotEmpty(),
+                onToggleAll = { selection = if (sel.size == shown.size) emptySet() else shown.mapTo(HashSet()) { it.id } },
+                onClose = { selection = null },
+                actions = listOf(
+                    stringResource(R.string.add_to_playlist_short) to { addTo = picked.map(vm::entryOf) },
+                    stringResource(R.string.play_next) to { vm.playNext(picked); selection = null },
+                    stringResource(R.string.delete) to { deleter.request(picked) },
+                ),
+            )
+        })) {
+        if (all.isNotEmpty()) item {
+            Text(
+                context.resources.getQuantityString(R.plurals.storage_summary_p, storage.tracks, storage.tracks, Formatter.formatShortFileSize(context, storage.bytes),
+                    Formatter.formatShortFileSize(context, storage.freeBytes)),
+                color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp),
+            )
         }
 
-        if (sel == null && pins.isNotEmpty()) item {
-            PinnedRow(vm, pins, playlists + autoLists, albums,
+        if (pins.isNotEmpty()) item {
+            PinnedRow(vm, pins, allLists, albums,
                 onPlaylist = { openPlaylist = it }, onAlbum = { openAlbum = it })
         }
 
-        (update as? Updater.State.Available)?.takeIf { sel == null }?.let { u ->
+        (update as? Updater.State.Available)?.let { u ->
             item {
                 Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp)).background(c.surface).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp)).background(c.surface).padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.SystemUpdate, null, tint = c.accent)
-                    Spacer(Modifier.width(10.dp))
+                    IconBadge(Icons.Rounded.SystemUpdate, Tints.blue)
+                    Spacer(Modifier.width(12.dp))
                     Text(stringResource(R.string.update_banner, u.release.version), color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { vm.installAppUpdate(u.release) }) {
-                        Text(stringResource(R.string.update_install_short), color = c.accent, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.update_install_short))
                     }
                 }
             }
@@ -280,12 +290,12 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                     PillButton(stringResource(R.string.library_empty_action), null, onGoSearch, filled = true)
                 }
             }
-            return@LazyColumn
+            return@Page
         }
 
-        if (sel == null) item {
+        item {
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(stringResource(R.string.play), Icons.Rounded.PlayArrow, { vm.playLocal(shown, 0) }, Modifier.weight(1f), enabled = shown.isNotEmpty())
                 PillButton(stringResource(R.string.shuffle), Icons.Rounded.Shuffle,
                     { if (shown.isNotEmpty()) vm.playLocal(shown, shown.indices.random(), shuffle = true) }, Modifier.weight(1f), enabled = shown.isNotEmpty())
@@ -298,15 +308,15 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                     LibView.ARTISTS to stringResource(R.string.lib_artists_short),
                     LibView.PLAYLISTS to stringResource(R.string.lib_playlists_short),
                 ),
-                selected = view, onSelect = { view = it },
+                selected = view, onSelect = { view = it; selection = null },
             )
             // Recherche dans les quatre onglets (titre, artiste, album, nom de playlist et ses morceaux)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { SearchField(filter, { filter = it }, {}, { filter = "" }, stringResource(R.string.library_filter)) }
                 if (view == LibView.SONGS || view == LibView.ALBUMS) {
-                    Box(Modifier.padding(end = 12.dp)) {
-                        IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.cd_sort), tint = c.accent) }
+                    Box(Modifier.padding(end = 16.dp)) {
+                        CompositionLocalProvider(LocalInBar provides true) { IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.cd_sort), tint = c.text) } }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                             if (view == LibView.SONGS) {
                                 listOf(LibrarySort.DATE_ADDED to R.string.sort_date, LibrarySort.TITLE to R.string.sort_title,
@@ -335,13 +345,13 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
 
         when (view) {
             LibView.SONGS -> {
-                if (sel == null && filter.isBlank() && sort == LibrarySort.DATE_ADDED && all.size >= 6) {
+                if (filter.isBlank() && sort == LibrarySort.DATE_ADDED && all.size >= 6) {
                     item {
                         SectionTitle(stringResource(R.string.recently_added))
-                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             itemsIndexed(all.take(12), key = { _, t -> t.id }) { i, t ->
-                                Column(Modifier.width(150.dp).clickable { vm.playLocal(all, i) }) {
-                                    LocalArtwork(t.uri, 150.dp, corner = 10.dp, maxPx = 450)
+                                Column(Modifier.width(150.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).clickable { vm.playLocal(all, i) }) {
+                                    LocalArtwork(t.uri, 150.dp, corner = 16.dp, maxPx = 450)
                                     Spacer(Modifier.height(6.dp))
                                     Text(t.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(t.artist, fontSize = 13.sp, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -351,9 +361,9 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                         SectionTitle(stringResource(R.string.all_songs))
                     }
                 }
-                if (sel == null && shown.isNotEmpty()) item {
-                    Text(stringResource(R.string.long_press_hint), color = c.textSecondary, fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                if (shown.isNotEmpty()) item {
+                    Text(stringResource(R.string.long_press_hint), color = c.textSecondary, fontSize = 13.sp,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (filter.isBlank() && sort == LibrarySort.DATE_ADDED && all.size >= 6) 0.dp else 12.dp, bottom = 8.dp))
                 }
                 itemsIndexed(shown, key = { _, t -> t.id }) { i, t ->
                     LocalTrackRow(
@@ -365,6 +375,7 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                         deleter = deleter,
                         selected = sel?.let { t.id in it },
                         onLongClick = { selection = (sel ?: emptySet()) + t.id },
+                        first = i == 0, last = i == shown.lastIndex,
                     )
                 }
             }
@@ -376,7 +387,7 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                 if (shownAlbums.isNotEmpty()) item { app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList) }
                 run {
                     covers(shownAlbums, coversAsList, key = { it.key },
-                        art = { a, size, m -> LocalArtwork(a.tracks.first().uri, size, corner = if (size < 100.dp) 6.dp else 10.dp, maxPx = 500, modifier = m) },
+                        art = { a, size, m -> LocalArtwork(a.tracks.first().uri, size, corner = if (size < 100.dp) 10.dp else 16.dp, maxPx = 500, modifier = m) },
                         title = { it.name },
                         subtitle = { a ->
                             Text(listOf(a.artist, if (a.year > 0) "${a.year}" else "").filter { it.isNotBlank() }.joinToString(" · "),
@@ -385,16 +396,11 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                         onClick = { openAlbum = it.key })
                 }
             }
-            LibView.ARTISTS -> items(artists, key = { it.first }) { (name, list) ->
-                Column(Modifier.fillMaxWidth().clickable { vm.open(app.melo.ui.Route.Artist(name)) }.padding(start = 20.dp)) {
-                    Row(Modifier.height(56.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        LocalArtwork(list.first().uri, 40.dp, corner = 20.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Text(name, color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${list.size}", color = c.textSecondary, fontSize = 15.sp)
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted, modifier = Modifier.size(22.dp))
-                    }
-                    HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+            LibView.ARTISTS -> {
+                item { Spacer(Modifier.height(12.dp)) }
+                itemsIndexed(artists, key = { _, a -> a.first }) { i, (name, list) ->
+                    CoverRow(i == 0, i == artists.lastIndex, name, { vm.open(app.melo.ui.Route.Artist(name)) }, inset = 74.dp, value = "${list.size}",
+                        art = { LocalArtwork(list.first().uri, 46.dp, corner = 23.dp) })
                 }
             }
             LibView.PLAYLISTS -> {
@@ -409,8 +415,10 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                     if (folder != null) {
                         FolderHeader(vm, folder, onBack = { openFolder = null })
                     }
-                    ActionRow(Icons.Rounded.Add, stringResource(R.string.new_playlist)) { creating = true }
-                    ActionRow(Icons.Rounded.AutoAwesome, stringResource(R.string.new_smart_playlist)) { creatingSmart = true }
+                    MenuCard(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                        MenuRow(Icons.Rounded.Add, Tints.red, stringResource(R.string.new_playlist)) { creating = true }
+                        MenuRow(Icons.Rounded.AutoAwesome, Tints.violet, stringResource(R.string.new_smart_playlist)) { creatingSmart = true }
+                    }
                     app.melo.ui.components.CoversToggle(coversAsList, vm.prefs::setCoversAsList)
                 }
                 if (folder == null) {
@@ -418,18 +426,17 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
                     item { SectionTitle(stringResource(R.string.auto_section)) }
                     playlistItems(autoLists.filter { ok(it) }, coversAsList) { openPlaylist = it }
                     if (folders.isNotEmpty() || playlists.any { !it.playlist.isFavorites }) item { SectionTitle(stringResource(R.string.lib_playlists_short)) }
-                    items(folders, key = { "folder:$it" }) { f ->
-                        FolderListRow(f, playlists.count { it.playlist.folder == f }) { openFolder = f }
-                    }
-                    playlistItems(playlists.filter { !it.playlist.isFavorites && it.playlist.folder == null && ok(it) }, coversAsList) { openPlaylist = it }
-                    if (trash.isNotEmpty()) item(key = "trash") {
-                        Row(Modifier.fillMaxWidth().clickable { showTrash = true }.padding(horizontal = 20.dp).height(56.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Delete, null, tint = c.iconMuted)
-                            Spacer(Modifier.width(14.dp))
-                            Text(stringResource(R.string.trash_row, trash.size), color = c.textSecondary, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
+                    val mine = playlists.filter { !it.playlist.isFavorites && it.playlist.folder == null && ok(it) }
+                    itemsIndexed(folders, key = { _, f -> "folder:$f" }) { i, f ->
+                        val n = playlists.count { it.playlist.folder == f }
+                        CoverRow(i == 0, i == folders.lastIndex && (!coversAsList || mine.isEmpty()), f, { openFolder = f },
+                            art = { app.melo.ui.components.IconTile(Icons.Rounded.Folder, 58.dp, 12.dp, background = c.fill, tint = c.accent) }) {
+                            Text(context.resources.getQuantityString(R.plurals.n_playlists, n, n), color = c.textSecondary, fontSize = 13.sp)
                         }
+                    }
+                    playlistItems(mine, coversAsList, joined = folders.isNotEmpty()) { openPlaylist = it }
+                    if (trash.isNotEmpty()) item(key = "trash") {
+                        MenuCard(Modifier.padding(top = 20.dp)) { MenuRow(Icons.Rounded.Delete, Tints.gray, stringResource(R.string.trash_row, trash.size)) { showTrash = true } }
                     }
                 } else {
                     playlistItems(playlists.filter { it.playlist.folder == folder && ok(it) }, coversAsList) { openPlaylist = it }
@@ -437,52 +444,20 @@ fun LibraryScreen(vm: AppViewModel, bottomPadding: Dp, onOpenSettings: () -> Uni
             }
         }
     }
+    }
 }
 
 /** Playlists : en liste (une par ligne) ou en grille de pochettes, selon le choix « Grille | Liste ». */
-private fun androidx.compose.foundation.lazy.LazyListScope.playlistItems(list: List<ResolvedPlaylist>, asList: Boolean, onOpen: (String) -> Unit) {
-    if (asList) items(list, key = { it.playlist.id }) { p -> PlaylistListRow(p) { onOpen(p.playlist.id) } }
+private fun androidx.compose.foundation.lazy.LazyListScope.playlistItems(list: List<ResolvedPlaylist>, asList: Boolean, joined: Boolean = false, onOpen: (String) -> Unit) {
+    if (asList) itemsIndexed(list, key = { _, p -> p.playlist.id }) { i, p -> PlaylistListRow(p, i == 0 && !joined, i == list.lastIndex) { onOpen(p.playlist.id) } }
     else covers(list, asList = false, key = { it.playlist.id },
-        art = { p, _, m -> androidx.compose.foundation.layout.BoxWithConstraints(m) { PlaylistCover(p, maxWidth, corner = 10.dp) } },
+        art = { p, _, m -> androidx.compose.foundation.layout.BoxWithConstraints(m) { PlaylistCover(p, maxWidth, corner = 16.dp) } },
         title = { it.playlist.name },
         subtitle = { p ->
             Text(LocalContext.current.resources.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size),
                 color = Melo.colors.textSecondary, fontSize = 13.sp, maxLines = 1)
         },
         onClick = { onOpen(it.playlist.id) })
-}
-
-@Composable
-private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    val c = Melo.colors
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp)) {
-        Row(Modifier.height(76.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)).background(c.surface), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = c.accent, modifier = Modifier.size(30.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Text(label, color = c.accent, fontSize = 17.sp)
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
-    }
-}
-
-@Composable
-private fun FolderListRow(name: String, count: Int, onClick: () -> Unit) {
-    val c = Melo.colors
-    val res = LocalContext.current.resources
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp)) {
-        Row(Modifier.height(76.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            app.melo.ui.components.IconTile(Icons.Rounded.Folder, 60.dp, background = c.surface, tint = c.accent)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(name, color = c.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(res.getQuantityString(R.plurals.n_playlists, count, count), color = c.textSecondary, fontSize = 13.sp)
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
-    }
 }
 
 /** En-tête d'un dossier ouvert : retour, nom, renommer ou supprimer le dossier. */
@@ -497,11 +472,12 @@ private fun FolderHeader(vm: AppViewModel, name: String, onBack: () -> Unit) {
             renaming = false; vm.renameFolder(name, it)
         }
     }
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        CompositionLocalProvider(LocalInBar provides true) { BackButton(onBack) }
+        Spacer(Modifier.width(12.dp))
         Text(name, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_more), tint = c.accent) }
+            CompositionLocalProvider(LocalInBar provides true) { IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.cd_more), tint = c.text) } }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.rename_folder)) }, onClick = { menu = false; renaming = true })
                 DropdownMenuItem(text = { Text(stringResource(R.string.remove_folder)) }, onClick = { menu = false; vm.removeFolder(name); onBack() })
@@ -532,9 +508,9 @@ fun PinnedRow(
     }
     if (shown.isEmpty()) return
     SectionTitle(stringResource(R.string.home_pinned))
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(shown, key = { it.first }) { (key, value) ->
-            Column(Modifier.width(130.dp).clickable {
+            Column(Modifier.width(130.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).clickable {
                 when (value) {
                     is ResolvedPlaylist -> onPlaylist(value.playlist.id)
                     is Album -> onAlbum(value.key)
@@ -542,12 +518,12 @@ fun PinnedRow(
                 }
             }) {
                 when (value) {
-                    is ResolvedPlaylist -> PlaylistCover(value, 130.dp, corner = 10.dp)
-                    is Album -> LocalArtwork(value.tracks.first().uri, 130.dp, corner = 10.dp, maxPx = 400)
+                    is ResolvedPlaylist -> PlaylistCover(value, 130.dp, corner = 16.dp)
+                    is Album -> LocalArtwork(value.tracks.first().uri, 130.dp, corner = 16.dp, maxPx = 400)
                     is String -> {
                         val first = vm.artworkOf(value, artwork)
                         if (first != null) LocalArtwork(first, 130.dp, corner = 65.dp, maxPx = 400)
-                        else app.melo.ui.components.IconTile(Icons.Rounded.Person, 130.dp, corner = 65.dp, background = c.surface, tint = c.iconMuted)
+                        else app.melo.ui.components.IconTile(Icons.Rounded.Person, 130.dp, corner = 65.dp, background = c.fill, tint = c.iconMuted)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -567,29 +543,19 @@ fun PinnedRow(
 }
 
 @Composable
-private fun PlaylistListRow(p: ResolvedPlaylist, onClick: () -> Unit) {
-    val c = Melo.colors
+private fun PlaylistListRow(p: ResolvedPlaylist, first: Boolean, last: Boolean, onClick: () -> Unit) {
     val res = LocalContext.current.resources
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp)) {
-        Row(Modifier.height(76.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            PlaylistCover(p, 60.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(p.playlist.name, color = c.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val kind = when {
-                    p.playlist.id in SmartPlaylists.AUTO_IDS -> stringResource(R.string.auto_badge) + " · "
-                    p.playlist.isSmart -> stringResource(R.string.smart_badge) + " · "
-                    else -> ""
-                }
-                Text(
-                    kind + res.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size) +
-                        (if (p.playlist.isSmart) "" else " · " + stringResource(R.string.n_on_phone, p.localTracks.size)),
-                    color = c.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
+    CoverRow(first, last, p.playlist.name, onClick, art = { PlaylistCover(p, 58.dp, corner = 12.dp) }) {
+        val kind = when {
+            p.playlist.id in SmartPlaylists.AUTO_IDS -> stringResource(R.string.auto_badge) + " · "
+            p.playlist.isSmart -> stringResource(R.string.smart_badge) + " · "
+            else -> ""
         }
-        HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+        Text(
+            kind + res.getQuantityString(R.plurals.n_titles, p.items.size, p.items.size) +
+                (if (p.playlist.isSmart) "" else " · " + stringResource(R.string.n_on_phone, p.localTracks.size)),
+            color = Melo.colors.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -613,29 +579,29 @@ fun PlaylistCover(p: ResolvedPlaylist, size: Dp, corner: Dp = 8.dp) {
                 .build(),
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.size(size).clip(RoundedCornerShape(corner)).background(c.surface),
+            modifier = Modifier.size(size).clip(RoundedCornerShape(corner)).background(c.fill),
         )
         return
     }
     if (p.playlist.isFavorites) {
-        Box(Modifier.size(size).clip(RoundedCornerShape(corner)).background(c.accent), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Favorite, null, tint = c.onAccent, modifier = Modifier.size(size * 0.42f))
+        Box(Modifier.size(size).clip(RoundedCornerShape(corner)).background(Brush.verticalGradient(listOf(lerp(Tints.red, Color.White, .14f), Tints.red))), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Favorite, null, tint = Color.White, modifier = Modifier.size(size * 0.42f))
         }
         return
     }
     when (p.playlist.id) {
-        SmartPlaylists.AUTO_RECENT -> { app.melo.ui.components.IconTile(Icons.Rounded.History, size, corner); return }
-        SmartPlaylists.AUTO_TOP -> { app.melo.ui.components.IconTile(Icons.AutoMirrored.Rounded.TrendingUp, size, corner); return }
-        SmartPlaylists.AUTO_ADDED -> { app.melo.ui.components.IconTile(Icons.Rounded.LibraryAdd, size, corner); return }
+        SmartPlaylists.AUTO_RECENT -> { app.melo.ui.components.IconTile(Icons.Rounded.History, size, corner, Tints.orange, Color.White); return }
+        SmartPlaylists.AUTO_TOP -> { app.melo.ui.components.IconTile(Icons.AutoMirrored.Rounded.TrendingUp, size, corner, Tints.green, Color.White); return }
+        SmartPlaylists.AUTO_ADDED -> { app.melo.ui.components.IconTile(Icons.Rounded.LibraryAdd, size, corner, Tints.blue, Color.White); return }
     }
     if (p.playlist.isSmart && p.localTracks.isEmpty()) {
-        app.melo.ui.components.IconTile(Icons.Rounded.AutoAwesome, size, corner, background = c.surface, tint = c.accent); return
+        app.melo.ui.components.IconTile(Icons.Rounded.AutoAwesome, size, corner, background = c.fill, tint = c.accent); return
     }
     val first = p.localTracks.firstOrNull()
     when {
         first != null -> LocalArtwork(first.uri, size, corner = corner, maxPx = if (size > 100.dp) 600 else 240)
         p.items.firstOrNull()?.entry?.thumbnailUrl != null -> RemoteArtwork(p.items.first().entry.thumbnailUrl, size, corner)
-        else -> Box(Modifier.size(size).clip(RoundedCornerShape(corner)).background(c.surface), contentAlignment = Alignment.Center) {
+        else -> Box(Modifier.size(size).clip(RoundedCornerShape(corner)).background(c.fill), contentAlignment = Alignment.Center) {
             Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = c.iconMuted, modifier = Modifier.size(size * 0.42f))
         }
     }

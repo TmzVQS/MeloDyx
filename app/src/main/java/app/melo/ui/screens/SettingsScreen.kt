@@ -1,5 +1,24 @@
 package app.melo.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.CompositionLocalProvider
+import app.melo.ui.components.LocalInCard
+import app.melo.ui.components.Choices
+import app.melo.ui.components.OutlinedButton
+import app.melo.ui.components.TextButton
+import app.melo.ui.components.AlertDialog
+import app.melo.ui.components.Alert
+import app.melo.ui.components.Segmented
+import app.melo.ui.components.Tints
+import app.melo.ui.components.MenuRow
+import app.melo.ui.components.MenuCard
+import app.melo.ui.components.ScreenSlide
+import app.melo.ui.components.Page
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -7,22 +26,16 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Sync
@@ -33,11 +46,9 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import app.melo.ui.components.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import app.melo.ui.components.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -112,35 +123,22 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     ) { uri -> if (uri != null) pendingRestore = uri }
 
     // Une liste par sous-menu : chacun repart du haut
-    androidx.compose.runtime.key(page) {
-    LazyColumn(contentPadding = PaddingValues(bottom = bottomPadding)) {
-        item {
-            Row(Modifier.statusBarsPadding().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, stringResource(R.string.cd_back), tint = c.accent) }
-            }
-            Text(page?.let { stringResource(it.title) } ?: stringResource(R.string.settings),
-                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
-                color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
-        }
-
+    ScreenSlide(page, depth = { if (it == null) 0 else 1 }) { page ->
+    Page(page?.let { stringResource(it.title) } ?: stringResource(R.string.settings), bottomPadding, onBack = leave) {
         // Statistiques et import : des pages, rangées ici plutôt que dans la barre du bas
         if (page == null) item {
-            Column(Modifier.padding(top = 24.dp).padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface)) {
-                CategoryRow(Icons.Rounded.Insights, stringResource(R.string.stats_title), stringResource(R.string.set_stats_sub),
-                    highlight = false, last = false) { vm.open(app.melo.ui.Route.Recap) }
-                CategoryRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.tab_playlists), stringResource(R.string.set_import_sub),
-                    highlight = false, last = true) { vm.open(app.melo.ui.Route.Import) }
+            MenuCard {
+                MenuRow(Icons.Rounded.Insights, Tints.violet, stringResource(R.string.stats_title), stringResource(R.string.set_stats_sub)) { vm.open(app.melo.ui.Route.Recap) }
+                MenuRow(Icons.AutoMirrored.Rounded.PlaylistAdd, Tints.red, stringResource(R.string.tab_playlists), stringResource(R.string.set_import_sub)) { vm.open(app.melo.ui.Route.Import) }
             }
         }
 
         if (page == null) item {
             val available = update as? Updater.State.Available
-            Column(Modifier.padding(top = 24.dp).padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface)) {
-                SettingsPage.entries.forEachIndexed { i, p ->
-                    val sub = if (p == SettingsPage.ABOUT && available != null)
-                        stringResource(R.string.update_available_row, available.release.version) else stringResource(p.subtitle)
-                    CategoryRow(p.icon, stringResource(p.title), sub, highlight = p == SettingsPage.ABOUT && available != null,
-                        last = i == SettingsPage.entries.lastIndex) { go(p) }
+            MenuCard(Modifier.padding(top = 20.dp)) {
+                SettingsPage.entries.forEach { p ->
+                    val new = p == SettingsPage.ABOUT && available != null
+                    MenuRow(p.icon, p.tint, stringResource(p.title), if (new) stringResource(R.string.update_available_row, available!!.release.version) else stringResource(p.subtitle), highlight = new) { go(p) }
                 }
             }
         }
@@ -153,7 +151,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                 else -> null
             } ?: stringResource(R.string.update_footer)
             Group(stringResource(R.string.set_app_update), footer) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.update_current, BuildConfig.VERSION_NAME), color = c.text, fontSize = 17.sp)
                     }
@@ -161,10 +159,8 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                         Updater.State.Checking, Updater.State.Installing ->
                             CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
                         is Updater.State.Downloading -> Text("${(u.progress * 100).toInt()} %", color = c.accent, fontSize = 15.sp)
-                        is Updater.State.Available -> Text(stringResource(R.string.update_install, u.release.version), color = c.accent,
-                            fontSize = 15.sp, modifier = Modifier.clickable { vm.installAppUpdate(u.release) }.padding(6.dp))
-                        else -> Text(stringResource(R.string.update_check), color = c.accent, fontSize = 15.sp,
-                            modifier = Modifier.clickable(onClick = vm::checkAppUpdate).padding(6.dp))
+                        is Updater.State.Available -> TextButton(onClick = { vm.installAppUpdate(u.release) }) { Text(stringResource(R.string.update_install, u.release.version)) }
+                        else -> TextButton(onClick = vm::checkAppUpdate) { Text(stringResource(R.string.update_check)) }
                     }
                 }
                 // Où en est l'installation : barre et pourcentage, puis confirmation d'Android
@@ -179,11 +175,10 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                     }
                     else -> {}
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
+                Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.update_auto), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    Switch(autoApp, vm.prefs::setAutoCheckAppUpdates,
-                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    Switch(autoApp, vm.prefs::setAutoCheckAppUpdates)
                 }
             }
         }
@@ -200,27 +195,14 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                 }
             }
             Group(stringResource(R.string.set_parallel), stringResource(R.string.parallel_footer)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                    listOf(1, 2, 3, 4, 6).forEach { n ->
-                        val on = n == parallel
-                        Box(
-                            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp))
-                                .background(if (on) c.accent else c.background)
-                                .clickable { vm.prefs.setParallelDownloads(n) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("$n", color = if (on) c.onAccent else c.text, fontSize = 14.sp)
-                        }
-                    }
-                }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Segmented(listOf(1, 2, 3, 4, 6).map { it to "$it" }, parallel, vm.prefs::setParallelDownloads, Modifier.padding(vertical = 12.dp), side = 12.dp)
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.wifi_only), color = c.text, fontSize = 17.sp)
                         Text(stringResource(R.string.wifi_only_sub), color = c.textSecondary, fontSize = 13.sp)
                     }
-                    Switch(wifiOnly, vm.prefs::setWifiOnly,
-                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    Switch(wifiOnly, vm.prefs::setWifiOnly)
                 }
             }
             // Des morceaux existent dans un autre format : on propose de les remplacer
@@ -254,19 +236,19 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
 
         if (page == SettingsPage.LIBRARY) item {
             Group(stringResource(R.string.set_storage), stringResource(R.string.storage_footer)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.storage_used), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
                     Text(res.getQuantityString(R.plurals.storage_used_value_p, storage.tracks, size(storage.bytes), storage.tracks), color = c.textSecondary, fontSize = 15.sp)
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
                 storage.byFormat.forEach { st ->
                     Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(st.format?.label ?: stringResource(R.string.format_other), color = c.textSecondary, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         Text(res.getQuantityString(R.plurals.storage_used_value_p, st.count, size(st.bytes), st.count), color = c.textSecondary, fontSize = 14.sp)
                     }
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
+                Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.storage_free), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
                     Text(size(storage.freeBytes), color = c.textSecondary, fontSize = 15.sp)
                 }
@@ -277,31 +259,17 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
             Group(stringResource(R.string.set_playback), stringResource(R.string.playback_footer)) {
                 Text(stringResource(R.string.crossfade), color = c.text, fontSize = 17.sp,
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                    listOf(0, 3, 6, 9, 12).forEach { sec ->
-                        val on = sec == crossfade
-                        Box(
-                            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp))
-                                .background(if (on) c.accent else c.background)
-                                .clickable { vm.prefs.setCrossfadeSec(sec) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(if (sec == 0) stringResource(R.string.crossfade_off) else "$sec s",
-                                color = if (on) c.onAccent else c.text, fontSize = 14.sp)
-                        }
-                    }
-                }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Segmented(listOf(0, 3, 6, 9, 12).map { it to if (it == 0) stringResource(R.string.crossfade_off) else "$it s" }, crossfade, vm.prefs::setCrossfadeSec, Modifier.padding(top = 10.dp, bottom = 12.dp), side = 12.dp)
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.autoplay), color = c.text, fontSize = 17.sp)
                         Text(stringResource(R.string.autoplay_sub), color = c.textSecondary, fontSize = 13.sp)
                     }
-                    Switch(autoplay, vm.prefs::setAutoplay,
-                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    Switch(autoplay, vm.prefs::setAutoplay)
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.normalize), color = c.text, fontSize = 17.sp)
                         Text(
@@ -310,10 +278,9 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                             color = c.textSecondary, fontSize = 13.sp,
                         )
                     }
-                    Switch(normalize, vm.prefs::setNormalizeVolume,
-                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    Switch(normalize, vm.prefs::setNormalizeVolume)
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
                 Action(stringResource(R.string.equalizer_system), c.accent, last = true) {
                     // Égaliseur du téléphone, attaché à la session audio de Mélo
                     val intent = android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
@@ -331,11 +298,11 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
 
         if (page == SettingsPage.LIBRARY) item {
             Group(stringResource(R.string.set_history), stringResource(R.string.history_footer)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(res.getQuantityString(R.plurals.history_summary, history.size, history.size), color = c.text, fontSize = 17.sp,
                         modifier = Modifier.weight(1f))
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
                 Action(stringResource(R.string.recap_open), c.accent, last = false) { vm.open(app.melo.ui.Route.Recap) }
                 Action(stringResource(R.string.history_clear), if (history.isEmpty()) c.iconMuted else c.accent, last = true) {
                     if (history.isNotEmpty()) confirmClearHistory = true
@@ -384,15 +351,14 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                     Action(stringResource(R.string.autobackup_disable), c.accent, last = false) { vm.disableAutoBackup() }
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     var evening by remember { mutableStateOf(app.melo.data.Freshness.eveningEnabled(ctx)) }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.autobackup_evening), color = c.text, fontSize = 17.sp)
                             Text(stringResource(R.string.autobackup_evening_sub), color = c.textSecondary, fontSize = 13.sp)
                         }
-                        Switch(evening, { evening = it; app.melo.data.Freshness.setEvening(ctx, it, app.melo.data.EveningReceiver::class.java) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                        Switch(evening, { evening = it; app.melo.data.Freshness.setEvening(ctx, it, app.melo.data.EveningReceiver::class.java) })
                     }
-                    HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                    HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
                 }
                 Action(stringResource(R.string.m3u_export_all), c.accent, last = false) { m3uAllLauncher.launch(null) }
                 Action(stringResource(R.string.backup_restore), c.accent, last = true) {
@@ -407,10 +373,9 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
 
         if (page == SettingsPage.PLAYBACK) item {
             Group(stringResource(R.string.set_lyrics), stringResource(R.string.lyrics_footer)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.lyrics_toggle), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    Switch(lyricsOn, vm.prefs::setLyricsEnabled,
-                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    Switch(lyricsOn, vm.prefs::setLyricsEnabled)
                 }
             }
         }
@@ -447,7 +412,7 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
         if (page == SettingsPage.DOWNLOADS) item {
             val version = (engine as? Engine.State.Ready)?.version ?: "—"
             Group(stringResource(R.string.set_engine), engineMsg ?: stringResource(R.string.set_engine_footer)) {
-                Row(Modifier.fillMaxWidth().clickable(enabled = !updating, onClick = vm::updateEngine).padding(horizontal = 16.dp).height(50.dp),
+                Row(Modifier.fillMaxWidth().clickable(enabled = !updating, onClick = vm::updateEngine).heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.engine_update), color = c.accent, fontSize = 17.sp)
@@ -455,13 +420,12 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
                     }
                     if (updating) CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
+                Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.engine_auto), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    Switch(autoUpdate, vm.prefs::setAutoUpdateEngine,
-                        colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                    Switch(autoUpdate, vm.prefs::setAutoUpdateEngine)
                 }
-                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+                HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
                 Action(stringResource(R.string.clear_cache), c.text, last = true, onClick = vm::clearCache)
             }
         }
@@ -481,32 +445,27 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
     }
 
     if (confirmRematch) {
-        androidx.compose.material3.AlertDialog(
+        Alert(
             onDismissRequest = { confirmRematch = false },
             title = { Text(res.getQuantityString(R.plurals.rematch_all, mismatch.notReplaceable, mismatch.notReplaceable, format.label) + " ?") },
             text = { Text(stringResource(R.string.rematch_body, format.label)) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmRematch = false; vm.rematchAndReplaceOrphans() }) {
+            confirmButton = { TextButton(onClick = { confirmRematch = false; vm.rematchAndReplaceOrphans() }) {
                 Text(stringResource(R.string.replace_confirm_ok)) } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRematch = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { confirmRematch = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
     if (confirmClearHistory) ClearHistoryDialog(vm, c.accent) { confirmClearHistory = false }
 
     pendingRestore?.let { uri ->
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { pendingRestore = null },
             title = { Text(stringResource(R.string.restore_confirm_title)) },
             text = { Text(stringResource(R.string.restore_confirm_body)) },
             confirmButton = {
-                Row {
-                    androidx.compose.material3.TextButton(onClick = { pendingRestore = null; vm.restoreBackup(uri, merge = true) }) {
-                        Text(stringResource(R.string.restore_merge)) }
-                    androidx.compose.material3.TextButton(onClick = { pendingRestore = null; vm.restoreBackup(uri) }) {
-                        Text(stringResource(R.string.restore_ok)) }
-                }
+                TextButton(onClick = { pendingRestore = null; vm.restoreBackup(uri, merge = true) }) { Text(stringResource(R.string.restore_merge)) }
+                OutlinedButton(onClick = { pendingRestore = null; vm.restoreBackup(uri) }) { Text(stringResource(R.string.restore_ok)) }
             },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingRestore = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
@@ -519,24 +478,27 @@ fun SettingsScreen(vm: AppViewModel, bottomPadding: Dp, onBack: () -> Unit, onLo
 
 @Composable
 private fun ReplaceDialog(count: Int, format: AudioFormat, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    Alert(
         onDismissRequest = onDismiss,
         title = { Text(androidx.compose.ui.platform.LocalContext.current.resources
             .getQuantityString(R.plurals.replace_confirm_title, count, count, format.label)) },
         text = { Text(stringResource(R.string.replace_confirm_body, format.label)) },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onConfirm) { Text(stringResource(R.string.replace_confirm_ok)) } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.replace_confirm_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
 @Composable
 internal fun Group(title: String, footer: String?, content: @Composable () -> Unit) {
     val c = Melo.colors
-    Column(Modifier.padding(top = 24.dp)) {
-        Text(title.uppercase(), color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 36.dp, bottom = 6.dp))
-        Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface)) { content() }
+    Column(Modifier.padding(bottom = 22.dp)) {
+        Text(title.uppercase(), color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 8.dp).semantics { heading() })
+        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface)) {
+            CompositionLocalProvider(LocalInCard provides true) { content() }
+        }
         if (footer != null) {
-            Text(footer, color = c.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 6.dp))
+            Text(footer, color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
         }
     }
 }
@@ -544,7 +506,7 @@ internal fun Group(title: String, footer: String?, content: @Composable () -> Un
 @Composable
 internal fun Choice(title: String, subtitle: String?, selected: Boolean, last: Boolean, onClick: () -> Unit) {
     val c = Melo.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
+    Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, color = c.text, fontSize = 17.sp)
@@ -552,52 +514,32 @@ internal fun Choice(title: String, subtitle: String?, selected: Boolean, last: B
         }
         if (selected) Icon(Icons.Rounded.Check, null, tint = c.accent) else Spacer(Modifier.width(24.dp))
     }
-    if (!last) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+    if (!last) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
 }
 
 @Composable
 internal fun Action(title: String, color: androidx.compose.ui.graphics.Color?, last: Boolean, onClick: () -> Unit) {
     val c = Melo.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().then(if (color != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = color ?: c.textSecondary, fontSize = 17.sp)
     }
-    if (!last) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = c.separator)
+    if (!last) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.separator)
 }
 
 /** Sous-menus des réglages. */
-internal enum class SettingsPage(val title: Int, val subtitle: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    DOWNLOADS(R.string.set_cat_downloads, R.string.set_cat_downloads_sub, Icons.Rounded.Download),
-    PLAYBACK(R.string.set_cat_playback, R.string.set_cat_playback_sub, Icons.Rounded.PlayCircle),
-    LIBRARY(R.string.set_cat_library, R.string.set_cat_library_sub, Icons.Rounded.LibraryMusic),
-    ACCOUNT(R.string.set_cat_account, R.string.set_cat_account_sub, Icons.Rounded.AccountCircle),
-    DEVICES(R.string.set_cat_devices, R.string.set_cat_devices_sub, Icons.Rounded.Sync),
-    BACKUP(R.string.set_cat_backup, R.string.set_cat_backup_sub, Icons.Rounded.Backup),
-    APPEARANCE(R.string.set_cat_appearance, R.string.set_cat_appearance_sub, Icons.Rounded.Palette),
-    ABOUT(R.string.set_cat_about, R.string.set_cat_about_sub, Icons.Rounded.Info),
+internal enum class SettingsPage(val title: Int, val subtitle: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector, val tint: androidx.compose.ui.graphics.Color) {
+    DOWNLOADS(R.string.set_cat_downloads, R.string.set_cat_downloads_sub, Icons.Rounded.Download, Tints.blue),
+    PLAYBACK(R.string.set_cat_playback, R.string.set_cat_playback_sub, Icons.Rounded.PlayCircle, Tints.red),
+    LIBRARY(R.string.set_cat_library, R.string.set_cat_library_sub, Icons.Rounded.LibraryMusic, Tints.orange),
+    ACCOUNT(R.string.set_cat_account, R.string.set_cat_account_sub, Icons.Rounded.AccountCircle, Tints.violet),
+    DEVICES(R.string.set_cat_devices, R.string.set_cat_devices_sub, Icons.Rounded.Sync, Tints.green),
+    BACKUP(R.string.set_cat_backup, R.string.set_cat_backup_sub, Icons.Rounded.Backup, Tints.teal),
+    APPEARANCE(R.string.set_cat_appearance, R.string.set_cat_appearance_sub, Icons.Rounded.Palette, Tints.pink),
+    ABOUT(R.string.set_cat_about, R.string.set_cat_about_sub, Icons.Rounded.Info, Tints.gray),
 }
 
 /** Dernier sous-menu ouvert (le temps que l'appli tourne). */
 private var lastSettingsPage: SettingsPage? = null
-
-@Composable
-private fun CategoryRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
-    highlight: Boolean, last: Boolean, onClick: () -> Unit,
-) {
-    val c = Melo.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = c.accent, modifier = Modifier.size(26.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = c.text, fontSize = 17.sp)
-            Text(subtitle, color = if (highlight) c.accent else c.textSecondary, fontSize = 13.sp, maxLines = 3,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.iconMuted)
-    }
-    if (!last) HorizontalDivider(Modifier.padding(start = 56.dp), thickness = 0.5.dp, color = c.separator)
-}
 
 /**
  * Effacer l'historique (et les statistiques qui en viennent) : on choisit la période, la plus
@@ -619,31 +561,25 @@ private fun ClearHistoryDialog(vm: AppViewModel, accent: androidx.compose.ui.gra
     )
     var chosen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val count by androidx.compose.runtime.produceState<Int?>(null, chosen) { value = vm.listensSince(choices[chosen].second) }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.history_clear_title)) },
         text = {
             Column {
-                choices.forEachIndexed { i, (label, _) ->
-                    Row(Modifier.fillMaxWidth().clickable { chosen = i }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.RadioButton(chosen == i, { chosen = i })
-                        Text(label)
-                    }
-                }
+                Choices(choices.mapIndexed { i, (label, _) -> i to label }, chosen) { chosen = it }
                 Text(
                     count?.let { context.resources.getQuantityString(R.plurals.history_clear_count, it, it) } ?: "…",
-                    fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+                    fontSize = 13.sp, color = Melo.colors.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 8.dp),
                 )
             }
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(enabled = (count ?: 0) > 0 || choices[chosen].second == 0L, onClick = {
+            TextButton(enabled = (count ?: 0) > 0 || choices[chosen].second == 0L, onClick = {
                 onClose()
                 vm.clearHistorySince(choices[chosen].second) { n ->
                     android.widget.Toast.makeText(context, context.resources.getQuantityString(R.plurals.history_cleared, n, n), android.widget.Toast.LENGTH_SHORT).show()
                 }
-            }) { Text(stringResource(R.string.history_clear_ok), color = accent) }
+            }) { Text(stringResource(R.string.history_clear_ok)) }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
     )
 }

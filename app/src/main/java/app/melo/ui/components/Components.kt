@@ -1,5 +1,24 @@
 package app.melo.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +65,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,23 +101,23 @@ import kotlinx.coroutines.withContext
 
 // ---------------------------------------------------------------- Titres
 
+/** Grand titre, avec ses boutons ronds à droite. */
 @Composable
 fun LargeTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(
-        modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Text(text, style = MaterialTheme.typography.displaySmall, color = Melo.colors.text, modifier = Modifier.weight(1f))
-        trailing()
+    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.displaySmall, color = Melo.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
+        CompositionLocalProvider(LocalInBar provides true) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { trailing() } }
     }
 }
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
-        Text(text, style = MaterialTheme.typography.headlineSmall, color = Melo.colors.text, modifier = Modifier.weight(1f))
-        if (action != null) {
-            Text(action, color = Melo.colors.accent, fontSize = 15.sp, modifier = Modifier.clickable(onClick = onAction).padding(4.dp))
+    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.headlineSmall, color = Melo.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
+        if (action != null) Row(Modifier.clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onAction).heightIn(min = 40.dp).padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(action, color = Melo.colors.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Melo.colors.accent, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -110,7 +127,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, action: String? = 
 @Composable
 fun RemoteArtwork(url: String?, size: Dp, corner: Dp = 8.dp, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.surface),
+        modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.fill),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Rounded.MusicNote, null, tint = Melo.colors.iconMuted, modifier = Modifier.size(size * 0.4f))
@@ -151,7 +168,7 @@ fun LocalArtwork(uri: Uri, size: Dp, corner: Dp = 8.dp, modifier: Modifier = Mod
             model = coil3.request.ImageRequest.Builder(context).data(custom)
                 .memoryCacheKey("trackcover-$coverKey-$version").diskCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
             contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.surface),
+            modifier = modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.fill),
         )
         return
     }
@@ -178,7 +195,7 @@ fun LocalArtwork(uri: Uri, size: Dp, corner: Dp = 8.dp, modifier: Modifier = Mod
             }.getOrNull()
         }?.also { artCache.put(key, it) } ?: run { noArt += key; null }
     }
-    Box(modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.surface), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(RoundedCornerShape(corner)).background(Melo.colors.fill), contentAlignment = Alignment.Center) {
         val b = bitmap
         if (b != null) {
             androidx.compose.foundation.Image(b, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -204,8 +221,8 @@ fun rowStateOf(item: Downloads.Item?, alreadyOnPhone: Boolean): RowState = when 
 }
 
 /**
- * Ligne d'un morceau. [selected] non nul = mode sélection (rond à gauche,
- * pas d'actions à droite) ; [onLongClick] lance d'habitude ce mode.
+ * Ligne d'un morceau, part d'une carte blanche : [first] et [last] arrondissent le haut et le bas.
+ * [selected] non nul = mode sélection (rond à gauche, pas d'actions à droite) ; [onLongClick] lance d'habitude ce mode.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -219,19 +236,16 @@ fun TrackRow(
     onLongClick: (() -> Unit)? = null,
     selected: Boolean? = null,
     dimmed: Boolean = false,
+    first: Boolean = true,
+    last: Boolean = true,
 ) {
     val c = Melo.colors
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(rowShape(first, last)).background(c.surface)
+            .then(if (selected == true) Modifier.background(c.accent.copy(alpha = 0.10f)) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .background(
-                when {
-                    selected == true -> c.accent.copy(alpha = 0.10f)
-                    playing -> c.surface.copy(alpha = 0.6f)
-                    else -> androidx.compose.ui.graphics.Color.Transparent
-                }
-            )
-            .padding(start = if (selected != null) 12.dp else 20.dp, end = 8.dp),
+            .drawBehind { if (!first) drawLine(c.separator, Offset((if (selected != null) 108 else 72).dp.toPx(), 0f), Offset(size.width, 0f), 1f) }
+            .heightIn(min = 64.dp).padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selected != null) {
@@ -248,18 +262,13 @@ fun TrackRow(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Row(Modifier.height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-                        color = when { playing -> c.accent; dimmed -> c.textSecondary; else -> c.text })
-                    if (subtitle.isNotBlank()) {
-                        Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                    }
-                }
-                if (selected == null) trailing() else Spacer(Modifier.width(8.dp))
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                color = when { playing -> c.accent; dimmed -> c.textSecondary; else -> c.text })
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             }
-            HorizontalDivider(thickness = 0.5.dp, color = c.separator)
         }
+        if (selected == null) trailing() else Spacer(Modifier.width(8.dp))
     }
 }
 
@@ -274,9 +283,9 @@ fun DownloadButton(state: RowState, progress: Float, onDownload: () -> Unit, onC
         RowState.QUEUED, RowState.LOADING -> IconButton(onClick = onCancel) {
             Box(contentAlignment = Alignment.Center) {
                 if (state == RowState.QUEUED || progress <= 0f) {
-                    CircularProgressIndicator(Modifier.size(24.dp), color = c.accent, strokeWidth = 2.5.dp, trackColor = c.surface)
+                    CircularProgressIndicator(Modifier.size(24.dp), color = c.accent, strokeWidth = 2.5.dp, trackColor = c.fill)
                 } else {
-                    CircularProgressIndicator({ progress }, Modifier.size(24.dp), color = c.accent, strokeWidth = 2.5.dp, trackColor = c.surface)
+                    CircularProgressIndicator({ progress }, Modifier.size(24.dp), color = c.accent, strokeWidth = 2.5.dp, trackColor = c.fill)
                 }
                 Icon(Icons.Rounded.Stop, stringResource(R.string.cd_cancel), tint = c.accent, modifier = Modifier.size(12.dp))
             }
@@ -309,7 +318,7 @@ fun SearchField(
     onClear: () -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
-    sidePadding: androidx.compose.ui.unit.Dp = 20.dp,
+    sidePadding: androidx.compose.ui.unit.Dp = 16.dp,
 ) {
     val c = Melo.colors
     // Le champ ne prend la main qu'après un vrai toucher : au retour dans l'appli, Android redonne la main
@@ -334,8 +343,8 @@ fun SearchField(
         if (allowFocus && !focused) { kotlinx.coroutines.delay(1_500); if (!focused) allowFocus = false }
     }
     Row(
-        modifier.fillMaxWidth().padding(horizontal = sidePadding).height(42.dp).clip(RoundedCornerShape(12.dp))
-            .background(c.surface).padding(horizontal = 12.dp)
+        modifier.fillMaxWidth().padding(horizontal = sidePadding).heightIn(min = 48.dp).clip(RoundedCornerShape(50))
+            .background(c.fill).padding(start = 14.dp, end = 4.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -366,39 +375,42 @@ fun SearchField(
             )
         }
         if (value.isNotEmpty()) {
-            IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onClear, modifier = Modifier.size(44.dp)) {
                 Icon(Icons.Rounded.Cancel, stringResource(R.string.cd_clear), tint = c.iconMuted, modifier = Modifier.size(20.dp))
             }
         }
     }
 }
 
+/**
+ * Sélecteur à plusieurs choix : capsule grise, pastille blanche qui glisse, et un texte qui rapetisse plutôt que de
+ * passer à la ligne (gros texte, écran étroit).
+ */
 @Composable
-fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier, side: Dp = 16.dp) {
     val c = Melo.colors
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 36.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(RoundedCornerShape(10.dp))
-            .background(c.surface).padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
+    val at by animateFloatAsState(options.indexOfFirst { it.first == selected }.coerceAtLeast(0).toFloat(), tween(280, easing = SoftCurve), label = "choix")
+    Row(modifier.fillMaxWidth().padding(horizontal = side).height(IntrinsicSize.Min).clip(RoundedCornerShape(50)).background(c.fill).padding(3.dp).drawBehind {
+        // Rien de choisi encore : aucune case ne doit paraître cochée
+        if (options.none { it.first == selected }) return@drawBehind
+        val w = size.width / options.size
+        val r = CornerRadius(size.height / 2)
+        if (!c.isDark) drawRoundRect(Color.Black.copy(alpha = .07f), Offset(w * at, 1.5.dp.toPx()), Size(w, size.height), r)
+        drawRoundRect(if (c.isDark) Color(0xFF636366) else Color.White, Offset(w * at, 0f), Size(w, size.height), r)
+    }) {
         options.forEach { (value, label) ->
             val on = value == selected
-            Box(
-                Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(8.dp))
-                    .background(if (on) (if (c.isDark) androidx.compose.ui.graphics.Color(0xFF3A3A44) else androidx.compose.ui.graphics.Color.White) else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { onSelect(value) },
-                contentAlignment = Alignment.Center,
-            ) {
-                // Une seule ligne, qui rapetisse avec un gros texte au lieu d'être coupée
-                androidx.compose.foundation.text.BasicText(label, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
-                    style = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (on) c.text else c.textSecondary),
-                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp, stepSize = 0.5.sp))
+            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 40.dp).clip(RoundedCornerShape(50)).selectable(on, role = Role.Tab) { onSelect(value) }.padding(horizontal = 6.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center) {
+                BasicText(label, maxLines = 1, softWrap = false,
+                    style = TextStyle(color = c.text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, fontSize = 15.sp, lineHeight = 21.sp),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 15.sp, stepSize = 0.5.sp))
             }
         }
     }
 }
 
+/** Bouton en capsule : plein (action principale) ou clair, teinté quand il est dans une carte. */
 @Composable
 fun PillButton(
     text: String,
@@ -409,35 +421,28 @@ fun PillButton(
     enabled: Boolean = true,
 ) {
     val c = Melo.colors
+    val src = remember { MutableInteractionSource() }
+    val fg = if (filled) c.onAccent else c.accent
     Row(
-        modifier.height(46.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (filled) c.accent.copy(alpha = if (enabled) 1f else 0.4f) else c.surface)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
+        modifier.press(src).alpha(if (enabled) 1f else 0.45f).clip(RoundedCornerShape(50))
+            .background(if (filled) c.accent else if (LocalInCard.current) c.accent.copy(alpha = .12f) else c.surface)
+            .clickable(src, LocalIndication.current, enabled, role = Role.Button, onClick = onClick).height(50.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = if (filled) c.onAccent else c.accent, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
         // Bouton étroit (deux par ligne) : un libellé long rapetisse au lieu d'être coupé
-        androidx.compose.foundation.text.BasicText(
-            text, maxLines = 1, softWrap = false,
-            style = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, fontWeight = if (filled) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (filled) c.onAccent else c.accent),
-            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 15.sp, stepSize = 0.5.sp),
-        )
+        BasicText(text, maxLines = 1, softWrap = false, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = fg),
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 0.5.sp))
     }
 }
 
 @Composable
-fun AvatarButton(onClick: () -> Unit, description: String) {
-    IconButton(onClick = onClick) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(Melo.colors.surface), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Settings, description, tint = Melo.colors.text, modifier = Modifier.size(20.dp))
-        }
-    }
-}
+fun AvatarButton(onClick: () -> Unit, description: String) =
+    IconButton(onClick = onClick) { Icon(Icons.Rounded.Settings, description, tint = Melo.colors.text) }
 
 /** Message d'état vide ou d'erreur, centré. */
 @Composable

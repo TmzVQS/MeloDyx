@@ -15,18 +15,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import app.melo.data.ThemeMode
 
-/** Couleurs propres à Mélo, en plus du schéma Material. */
+/** Couleurs propres à Mélo, en plus du schéma Material : fond gris clair (noir en sombre), cartes blanches sans contour. */
 @Immutable
 data class MeloColors(
     val accent: Color,
     val onAccent: Color,
     val background: Color,
-    val surface: Color,        // champs, boutons secondaires
-    val elevated: Color,       // mini-lecteur
+    val surface: Color,        // cartes et boutons clairs
+    val fill: Color,           // gris : champs, sélecteurs, pochettes vides, pistes des barres
     val separator: Color,
     val text: Color,
     val textSecondary: Color,
@@ -37,26 +38,26 @@ data class MeloColors(
 private val Dark = MeloColors(
     accent = Color(0xFFFF6B81),
     onAccent = Color(0xFF1A0A0E),
-    background = Color(0xFF0B0B0F),
-    surface = Color(0xFF1E1E25),
-    elevated = Color(0xFF26262E),
-    separator = Color(0xFF26262D),
-    text = Color(0xFFF5F5F7),
-    textSecondary = Color(0xFFA1A1AA),
-    iconMuted = Color(0xFF8E8E98),
+    background = Color.Black,
+    surface = Color(0xFF1C1C1E),
+    fill = Color(0xFF2C2C2E),
+    separator = Color(0x5C787880),
+    text = Color.White,
+    textSecondary = Color(0xFFAEAEB6),
+    iconMuted = Color(0xFF8E8E96),
     isDark = true,
 )
 
 private val Light = MeloColors(
-    accent = Color(0xFFD6304F),   // contraste ≥ 4,5:1 sur fond blanc
-    onAccent = Color(0xFFFFFFFF),
-    background = Color(0xFFFFFFFF),
-    surface = Color(0xFFF0F0F3),
-    elevated = Color(0xFFF7F7F9),
-    separator = Color(0xFFE3E3E8),
-    text = Color(0xFF111114),
-    textSecondary = Color(0xFF6B6B74),
-    iconMuted = Color(0xFF8A8A93),
+    accent = Color(0xFFC4263F),   // contraste ≥ 4,5:1, même sur le fond gris et les boutons teintés
+    onAccent = Color.White,
+    background = Color(0xFFF2F2F7),
+    surface = Color.White,
+    fill = Color(0xFFE5E5EA),
+    separator = Color(0x2B3C3C43),
+    text = Color.Black,
+    textSecondary = Color(0xFF64646B),
+    iconMuted = Color(0xFF85858B),
     isDark = false,
 )
 
@@ -65,22 +66,27 @@ val LocalMelo = staticCompositionLocalOf { Dark }
 private fun MeloColors.toMaterial(): ColorScheme =
     if (isDark) darkColorScheme(
         primary = accent, onPrimary = onAccent, background = background, onBackground = text,
-        surface = background, onSurface = text, surfaceVariant = surface, onSurfaceVariant = textSecondary,
-        outline = separator, surfaceContainer = elevated, surfaceContainerHigh = elevated,
+        surface = background, onSurface = text, surfaceVariant = Color(0xFF3A3A3C), onSurfaceVariant = textSecondary,
+        surfaceContainerLowest = surface, surfaceContainerLow = Color(0xFF232326), surfaceContainer = Color(0xFF2A2A2D),
+        surfaceContainerHigh = fill, surfaceContainerHighest = Color(0xFF3F3F43), surfaceTint = Color.Transparent,
+        outline = Color(0xFF7C7C82), outlineVariant = separator, error = Color(0xFFFF7A73), onError = Color(0xFF3A0604),
     ) else lightColorScheme(
         primary = accent, onPrimary = onAccent, background = background, onBackground = text,
-        surface = background, onSurface = text, surfaceVariant = surface, onSurfaceVariant = textSecondary,
-        outline = separator, surfaceContainer = elevated, surfaceContainerHigh = elevated,
+        surface = background, onSurface = text, surfaceVariant = fill, onSurfaceVariant = textSecondary,
+        surfaceContainerLowest = surface, surfaceContainerLow = Color(0xFFF7F7FA), surfaceContainer = Color(0xFFECECF1),
+        surfaceContainerHigh = Color(0xFFEAEAEF), surfaceContainerHighest = Color(0xFFDDDDE3), surfaceTint = Color.Transparent,
+        outline = Color(0xFF8A8A90), outlineVariant = separator, error = Color(0xFFC6001A), onError = Color.White,
     )
 
 private val MeloType = Typography(
-    displaySmall = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
-    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 17.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp),
-    bodySmall = TextStyle(fontSize = 13.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.025).em),
+    headlineSmall = TextStyle(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 1.32.em, fontWeight = FontWeight.Medium, letterSpacing = (-0.01).em),
+    bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 1.32.em, letterSpacing = (-0.012).em),
+    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 1.32.em, letterSpacing = (-0.01).em),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontSize = 17.sp, lineHeight = 1.32.em, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.012).em),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
 )
 
 @Composable
@@ -107,7 +113,7 @@ fun MeloTheme(mode: ThemeMode, dynamic: Boolean = false, content: @Composable ()
             }
         }
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalMelo provides colors) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalMelo provides colors, androidx.compose.material3.LocalContentColor provides colors.text) {
         MaterialTheme(colorScheme = colors.toMaterial(), typography = MeloType, content = content)
     }
 }

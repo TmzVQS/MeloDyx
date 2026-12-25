@@ -1,5 +1,8 @@
 package app.melo.ui.components
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,14 +33,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,32 +83,30 @@ fun SmartPlaylistDialog(
     var sort by remember { mutableStateOf(initial.sort) }
     var limit by remember { mutableStateOf(numberText(initial.limit)) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = c.accent) }
-                Text(stringResource(R.string.smart_title), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
+            DialogBar(stringResource(R.string.smart_title), onDismiss) {
                 TextButton(enabled = name.isNotBlank(), onClick = {
                     onConfirm(name.trim(), SmartRules(
                         artist = artist.trim(), album = album.trim(), title = title.trim(), favoritesOnly = fav,
                         minPlays = num(minPlays), addedWithinDays = num(added), notPlayedForDays = num(notPlayed),
                         yearFrom = num(yearFrom), yearTo = num(yearTo), format = format, sort = sort, limit = num(limit),
                     ))
-                }) { Text(stringResource(R.string.save), color = c.accent, fontWeight = FontWeight.Bold) }
+                }) { Text(stringResource(R.string.save)) }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.playlist_name)) },
                     modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.smart_hint), color = c.textSecondary, fontSize = 13.sp)
+                Text(stringResource(R.string.smart_hint), color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 Spacer(Modifier.height(8.dp))
                 Field(artist, { artist = it }, R.string.smart_artist)
                 Field(album, { album = it }, R.string.smart_album)
                 Field(title, { title = it }, R.string.smart_title_contains)
-                Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.smart_favorites), color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    Switch(fav, { fav = it }, colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.onAccent))
+                Row(Modifier.padding(vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface).toggleable(fav, role = Role.Switch, onValueChange = { fav = it })
+                    .heightIn(min = 54.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.smart_favorites), color = c.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Switch(fav, null)
                 }
                 Field(minPlays, { minPlays = digits(it) }, R.string.smart_min_plays, number = true)
                 Field(added, { added = digits(it) }, R.string.smart_added_days, number = true)
@@ -122,22 +116,17 @@ fun SmartPlaylistDialog(
                     Box(Modifier.weight(1f)) { Field(yearTo, { yearTo = digits(it).take(4) }, R.string.smart_year_to, number = true) }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(stringResource(R.string.smart_format), color = c.textSecondary, fontSize = 13.sp)
+                Text(stringResource(R.string.smart_format), color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 16.dp))
                 Spacer(Modifier.height(6.dp))
                 Segmented(
                     options = listOf<Pair<AudioFormat?, String>>(null to stringResource(R.string.smart_format_any)) +
                         AudioFormat.entries.map { it to it.label },
-                    selected = format, onSelect = { format = it },
+                    selected = format, onSelect = { format = it }, side = 0.dp,
                 )
                 Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.smart_sort), color = c.textSecondary, fontSize = 13.sp)
-                SmartSort.entries.forEach { s ->
-                    Row(Modifier.fillMaxWidth().clickable { sort = s }.height(46.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(sortLabel(s)), color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                        if (s == sort) Icon(Icons.Rounded.Check, null, tint = c.accent)
-                    }
-                    HorizontalDivider(thickness = 0.5.dp, color = c.separator)
-                }
+                Text(stringResource(R.string.smart_sort), color = c.textSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                Spacer(Modifier.height(6.dp))
+                Choices(SmartSort.entries.map { it to stringResource(sortLabel(it)) }, sort) { sort = it }
                 Field(limit, { limit = digits(it).take(5) }, R.string.smart_limit, number = true)
                 Spacer(Modifier.height(30.dp))
             }
@@ -180,21 +169,20 @@ fun FolderPickerDialog(folders: List<String>, current: String?, onDismiss: () ->
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.move_to_folder).removeSuffix("…")) },
         text = {
-            LazyColumn(Modifier.heightIn(max = 400.dp)) {
+            LazyColumn(Modifier.heightIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
                 item { FolderRow(Icons.Rounded.CreateNewFolder, stringResource(R.string.new_folder), c.accent, false) { creating = true } }
                 item { FolderRow(Icons.Rounded.FolderOff, stringResource(R.string.no_folder), c.text, current == null) { onPick(null) } }
                 items(folders) { f -> FolderRow(Icons.Rounded.Folder, f, c.text, f == current) { onPick(f) } }
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
 @Composable
 private fun FolderRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, color: androidx.compose.ui.graphics.Color, selected: Boolean, onClick: () -> Unit) {
     val c = Melo.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = c.accent)
         Spacer(Modifier.width(12.dp))
         Text(label, color = color, fontSize = 16.sp, modifier = Modifier.weight(1f))
@@ -211,11 +199,10 @@ fun NameDialog(title: String, initial: String, label: Int, onDismiss: () -> Unit
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(label)) }) },
+        text = { NameField(name, { name = it }, stringResource(label)) },
         confirmButton = {
             TextButton(onClick = { onConfirm(name.text.trim()) }, enabled = name.text.isNotBlank()) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -241,17 +228,13 @@ fun EditTrackDialog(vm: AppViewModel, track: LocalTrack, onDismiss: () -> Unit) 
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit_info)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    LocalArtwork(track.uri, 64.dp)
+                    LocalArtwork(track.uri, 72.dp, corner = 14.dp)
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text(stringResource(R.string.edit_cover), color = c.accent, fontSize = 15.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
-                                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            }.padding(4.dp))
-                        if (hasCover) Text(stringResource(R.string.edit_cover_remove), color = c.textSecondary, fontSize = 14.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { vm.removeTrackCover(track) }.padding(4.dp))
+                        TextButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(stringResource(R.string.edit_cover)) }
+                        if (hasCover) TextButton(onClick = { vm.removeTrackCover(track) }, modifier = Modifier.padding(top = 6.dp)) { Text(stringResource(R.string.edit_cover_remove)) }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -262,10 +245,7 @@ fun EditTrackDialog(vm: AppViewModel, track: LocalTrack, onDismiss: () -> Unit) 
                 Spacer(Modifier.height(6.dp))
                 Text(stringResource(R.string.edit_footer), color = c.textSecondary, fontSize = 12.sp)
                 if (track.edited || hasCover) {
-                    Text(stringResource(R.string.edit_reset), color = c.accent, fontSize = 15.sp,
-                        modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(6.dp)).clickable {
-                            vm.resetTrackEdit(track); onDismiss()
-                        }.padding(4.dp))
+                    TextButton(onClick = { vm.resetTrackEdit(track); onDismiss() }, modifier = Modifier.padding(top = 10.dp)) { Text(stringResource(R.string.edit_reset)) }
                 }
             }
         },
@@ -282,7 +262,6 @@ fun EditTrackDialog(vm: AppViewModel, track: LocalTrack, onDismiss: () -> Unit) 
                 onDismiss()
             }) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
