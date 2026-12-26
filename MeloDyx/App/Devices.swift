@@ -96,7 +96,6 @@ final class SyncCoordinator {
         do {
             let paired = try await service.pair(with: p)
             add(paired)
-            app.say("Jumelé avec \(paired.name)")
             Task { await syncNow(paired) }
             return nil
         } catch {
@@ -239,10 +238,15 @@ final class SyncCoordinator {
         }
     }
 
+    /// « adresse:port » de mes appareils jumelés, telles que connues maintenant.
+    private var currentAddresses: Set<String> {
+        Set(peers.flatMap { service.addresses($0) }.compactMap { URL(string: $0) }.compactMap { u in u.host.map { "\($0):\(u.port ?? 80)" } })
+    }
+
     func syncNow(_ p: Peer) async {
         if case .syncing = states[p.id] { return }
         states[p.id] = .syncing("Connexion…")
-        await BackgroundTransfers.shared.cancelStale()
+        await BackgroundTransfers.shared.cancelStale(current: currentAddresses)
         // D'abord la liste « À télécharger » : l'ordinateur s'y met pendant l'échange
         if downloaders.contains(where: { $0.id == p.id }) { await ask(p, force: false) }
         do {
@@ -293,15 +297,18 @@ final class SyncCoordinator {
             for p in peers where p.receive { await syncNow(p) }
             forceAll = false
             let n = await BackgroundTransfers.shared.pending().count
-            if n > 0 { parts.append("\(n) depuis tes appareils (Wi-Fi)") }
+            if n > 0 { parts.append("\(n) arrivent de tes appareils par le Wi-Fi") }
         }
-        if source != .wifi {
-            await BackgroundTransfers.shared.cancelStale()
-            let busy = await BackgroundTransfers.shared.pending()
-            let n = app.downloads.enqueue(missingEverywhere().filter { !busy.contains($0.id) })
-            if n > 0 { parts.append("\(n) sur internet") }
-        }
-        return parts.isEmpty ? "Rien ne manque" + (source == .wifi ? " sur tes appareils" : "") : "En cours : " + parts.joined(separator: ", ")
+        await BackgroundTransfers.shared.cancelStale(current: currentAddresses)
+        let busy = await BackgroundTransfers.shared.pending()
+        // Ce qu'aucun appareil n'a : dans la liste « À télécharger » aussi en « Wi-Fi seulement » (l'ordinateur s'en
+        // charge). Avant, ces titres n'y étaient jamais mis et rien ne se passait.
+        let missing = missingEverywhere().filter { !busy.contains($0.id) }
+        app.downloads.enqueue(missing)
+        let ids = Set(missing.map(\.id))
+        let n = app.downloads.jobs.count { ids.contains($0.id) }
+        if n > 0 { parts.append("\(n) à télécharger" + (source == .wifi ? " par ton ordinateur" : "")) }
+        return parts.isEmpty ? "Rien ne manque" : parts.joined(separator: ", ") + "."
     }
 
     /// Titres des playlists (non intelligentes) absents de l'appareil, pour les playlists à télécharger.
@@ -351,7 +358,7 @@ final class SyncCoordinator {
         func syncMe() async -> DeviceInfo { await MainActor.run { coordinator?.app.settings.device ?? DeviceInfo(id: "", name: "", platform: "iOS") } }
         func syncPeers() async -> [Peer] { await MainActor.run { coordinator?.peers ?? [] } }
         func syncPairingKey() async -> Data? { await MainActor.run { coordinator?.pairingKey } }
-        func syncDidPair(_ peer: Peer) async { await MainActor.run { coordinator?.add(peer); coordinator?.app.say("Jumelé avec \(peer.name)") } }
+        func syncDidPair(_ peer: Peer) async { await MainActor.run { coordinator?.add(peer) } }
         func syncTouch(_ peerID: String, ip: String?, port: Int?) async { await MainActor.run { coordinator?.touch(peerID, ip: ip, port: port) } }
         func syncExport() async -> BackupData { await MainActor.run { coordinator?.app.exportBackup(withCovers: false) ?? BackupData() } }
         func syncApply(_ merged: BackupData) async { await MainActor.run { coordinator?.app.applyMerged(merged) } }
@@ -456,7 +463,6 @@ final class DomoTechCoordinator {
         computers.removeAll { $0.fingerprint == c.fingerprint }
         computers.append(c)
         persist()
-        app.say("Jumelé avec \(c.name)")
         app.runAutoBackupIfDue(force: true)
         return nil
     }

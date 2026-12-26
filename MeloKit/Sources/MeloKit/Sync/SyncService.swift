@@ -230,7 +230,7 @@ public final class SyncService: @unchecked Sendable {
         return r
     }
 
-    func addresses(_ p: Peer) -> [String] {
+    public func addresses(_ p: Peer) -> [String] {
         guard let port = p.port else { return [] }
         var out: [String] = []
         if let ip = p.ip, !ip.isEmpty { out.append(ip.contains(":") ? "http://[\(ip)]:\(port)" : "http://\(ip):\(port)") }

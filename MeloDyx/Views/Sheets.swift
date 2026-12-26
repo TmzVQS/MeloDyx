@@ -370,11 +370,14 @@ struct PairingCodeSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var link: String?
+    @State private var paired: String?
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                if let link, let img = qr(link) {
+                if let paired {
+                    PairedView(name: paired) { dismiss() }
+                } else if let link, let img = qr(link) {
                     Image(uiImage: img).interpolation(.none).resizable().scaledToFit().frame(width: 260, height: 260)
                         .padding().background(.white, in: RoundedRectangle(cornerRadius: 16))
                     Text("Dans MeloDyx sur ton autre appareil : Réglages › Mes appareils › Scanner un QR code.")
@@ -388,15 +391,18 @@ struct PairingCodeSheet: View {
             .padding()
             .navigationTitle("Jumeler un appareil")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Fermer") { dismiss() } }
+            .toolbar { if paired == nil { Button("Fermer") { dismiss() } } }
             .task {
                 for _ in 0..<30 where link == nil {
                     link = app.sync.beginPairing()
                     if link == nil { try? await Task.sleep(nanoseconds: 500_000_000) }
                 }
+                #if DEBUG
+                print("MELOTEST lien \(link ?? "-")")
+                #endif
             }
             .onDisappear { app.sync.endPairing() }
-            .onChange(of: app.sync.pairingKey == nil) { _, done in if done && link != nil { dismiss() } }
+            .onChange(of: app.sync.pairingKey == nil) { _, done in if done && link != nil { withAnimation { paired = app.sync.peers.last?.name ?? "l'autre appareil" } } }
         }
     }
 
@@ -410,6 +416,27 @@ struct PairingCodeSheet: View {
     }
 }
 
+/// Confirmation du jumelage, dans la fenêtre même : un message bref restait caché derrière les Réglages.
+struct PairedView: View {
+    let name: String
+    var domotech = false
+    let done: () -> Void
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 84)).foregroundStyle(.green)
+            Text("Jumelé avec \(name)").font(.title2.bold()).multilineTextAlignment(.center)
+            Text(domotech ? "Tes statistiques d'écoute lui sont envoyées par le Wi-Fi."
+                          : "La synchronisation démarre toute seule, tant que les deux appareils sont sur le même Wi-Fi.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button(action: done) { Text("Terminé").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).controlSize(.large).frame(maxWidth: 320).padding(.top, 8)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    }
+}
+
 /// Scanne le QR code d'un autre MeloDyx ou de DomoTech sur l'ordinateur.
 struct ScannerSheet: View {
     @Environment(AppModel.self) private var app
@@ -418,9 +445,25 @@ struct ScannerSheet: View {
     @State private var error: String?
     @State private var busy = false
     @State private var pasted = ""
+    @State private var paired: String?
 
     var body: some View {
         NavigationStack {
+            if let paired {
+                PairedView(name: paired, domotech: purpose == .domotech) { dismiss() }
+            } else {
+                scanner
+            }
+        }
+        #if DEBUG
+        .task {
+            let a = CommandLine.arguments
+            if let i = a.firstIndex(of: "-meloLien"), i + 1 < a.count { handle(a[i + 1]) }
+        }
+        #endif
+    }
+
+    private var scanner: some View {
             VStack(spacing: 16) {
                 QRScanner { code in handle(code) }
                     .frame(height: 320).clipShape(RoundedRectangle(cornerRadius: 16))
@@ -440,19 +483,21 @@ struct ScannerSheet: View {
             .navigationTitle(purpose == .domotech ? "DomoTech" : "Jumeler")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Fermer") { dismiss() } }
-        }
     }
 
     private func handle(_ code: String) {
-        guard !busy else { return }
+        guard !busy, paired == nil else { return }
         busy = true
         error = nil
         Task {
             let e: String?
-            if code.hasPrefix("entrepot://") || code.hasPrefix("domotech://") { e = await app.domotech.pair(link: code) }
+            let computer = code.hasPrefix("entrepot://") || code.hasPrefix("domotech://")
+            if computer { e = await app.domotech.pair(link: code) }
             else { e = await app.sync.pair(link: code) }
             busy = false
-            if let e { error = e } else { dismiss() }
+            if let e { error = e } else {
+                withAnimation { paired = (computer ? app.domotech.computers.last?.name : app.sync.peers.last?.name) ?? "l'autre appareil" }
+            }
         }
     }
 }
@@ -469,6 +514,9 @@ struct QRScanner: UIViewControllerRepresentable {
         var found: ((String) -> Void)?
         private let session = AVCaptureSession()
         private var last: String?
+        /// Sens de l'image : elle suit la rotation de l'écran (sur iPad, elle restait couchée en portrait)
+        private var rotation: AVCaptureDevice.RotationCoordinator?
+        private var rotationWatch: NSKeyValueObservation?
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -489,6 +537,16 @@ struct QRScanner: UIViewControllerRepresentable {
             layer.videoGravity = .resizeAspectFill
             layer.frame = view.bounds
             view.layer.addSublayer(layer)
+            // iPad : la caméra marche aussi quand MéloDyx est dans une fenêtre
+            if session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
+            let r = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: layer)
+            rotation = r
+            rotationWatch = r.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak layer] r, _ in
+                let angle = r.videoRotationAngleForHorizonLevelPreview
+                DispatchQueue.main.async {
+                    if let c = layer?.connection, c.isVideoRotationAngleSupported(angle) { c.videoRotationAngle = angle }
+                }
+            }
             DispatchQueue.global(qos: .userInitiated).async { [session] in session.startRunning() }
         }
 

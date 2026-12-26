@@ -50,7 +50,7 @@ struct SettingsView: View {
             Section("Téléchargements") {
                 Toggle("Seulement en Wi-Fi", isOn: $s.wifiOnly).onChange(of: s.wifiOnly) { _, _ in app.downloads.pump() }
                 Stepper("\(s.parallelDownloads) à la fois", value: $s.parallelDownloads, in: 1...6)
-                NavigationLink { DownloadsView() } label: { LabeledContent("File", value: "\(app.downloads.jobs.count)") }
+                NavigationLink { DownloadsView() } label: { LabeledContent("À télécharger", value: "\(app.downloads.jobs.count + TransferMonitor.shared.remaining.count)") }
                 Text("Format : M4A (son d'origine de YouTube, lu partout sur iPhone et Mac). Les fichiers sont dans l'app Fichiers › Sur mon \(DeviceWord.name) › MéloDyx.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -93,6 +93,7 @@ struct SettingsView: View {
 
 struct DevicesView: View {
     @Environment(AppModel.self) private var app
+    @State private var forgetting: Peer?
 
     var body: some View {
         @Bindable var s = app.settings
@@ -100,7 +101,33 @@ struct DevicesView: View {
             Section {
                 TextField("Nom de cet appareil", text: $s.deviceName)
                 Toggle("Synchroniser automatiquement", isOn: $s.sync.enabled)
-            } footer: { Text("Playlists, favoris, historique et corrections sont fusionnés entre tes appareils : rien n'est remplacé, ce qui manque d'un côté est repris de l'autre.") }
+            } footer: { Text("Playlists, favoris, historique et corrections sont fusionnés entre tes appareils : rien n'est remplacé, ce qui manque d'un côté est repris de l'autre. Les réglages de chaque appareil ne concernent que l'échange des morceaux.") }
+
+            // Un bloc par appareil, un réglage par ligne : les deux interrupteurs ne sont plus collés
+            ForEach(app.sync.peers) { p in
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: icon(p.platform)).font(.title2).foregroundStyle(Color.accentColor).frame(width: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.name).font(.headline)
+                            Text(state(p)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if case .syncing = app.sync.states[p.id] { ProgressView() } else {
+                            Button { Task { await app.sync.syncNow(p) } } label: { Image(systemName: "arrow.triangle.2.circlepath").frame(minWidth: 28, minHeight: 28) }
+                                .buttonStyle(.bordered).accessibilityLabel("Synchroniser avec \(p.name)")
+                        }
+                    }
+                    Toggle("Envoyer mes morceaux", isOn: Binding(get: { p.send }, set: { app.sync.setExchange(p.id, send: $0, receive: p.receive) }))
+                    Toggle("Recevoir ses morceaux", isOn: Binding(get: { p.receive }, set: { app.sync.setExchange(p.id, send: p.send, receive: $0) }))
+                    Button("Oublier cet appareil", role: .destructive) { forgetting = p }
+                }
+            }
+
+            Section {
+                Button { app.sheet = .pairingCode } label: { Label("Afficher mon QR code", systemImage: "qrcode") }
+                Button { app.sheet = .scan(.device) } label: { Label("Scanner un QR code", systemImage: "qrcode.viewfinder") }
+            } header: { Text("Jumeler un appareil") }
 
             Section {
                 Picker("Titres manquants", selection: $s.sync.source) {
@@ -112,30 +139,6 @@ struct DevicesView: View {
             } header: { Text("Morceaux") } footer: {
                 Text("« Par le Wi-Fi seulement » : rien n'est téléchargé sur internet par l'\(DeviceWord.name), les morceaux arrivent de ton ordinateur ou de ton téléphone Android quand vous êtes sur le même Wi-Fi.")
             }
-
-            Section {
-                if app.sync.peers.isEmpty { Text("Aucun pour l'instant").foregroundStyle(.secondary) }
-                ForEach(app.sync.peers) { p in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Image(systemName: icon(p.platform))
-                            Text(p.name).font(.headline)
-                            Spacer()
-                            Button("Synchroniser") { Task { await app.sync.syncNow(p) } }.buttonStyle(.bordered).controlSize(.small)
-                        }
-                        Text(state(p)).font(.caption).foregroundStyle(.secondary)
-                        Toggle("Envoyer mes morceaux à \(p.name)", isOn: Binding(get: { p.send }, set: { app.sync.setExchange(p.id, send: $0, receive: p.receive) }))
-                            .font(.subheadline)
-                        Toggle("Recevoir ses morceaux", isOn: Binding(get: { p.receive }, set: { app.sync.setExchange(p.id, send: p.send, receive: $0) }))
-                            .font(.subheadline)
-                    }
-                    .swipeActions { Button("Oublier", role: .destructive) { app.sync.forget(p) } }
-                }
-                Button { app.sheet = .pairingCode } label: { Label("Afficher mon QR code", systemImage: "qrcode") }
-                Button { app.sheet = .scan(.device) } label: { Label("Scanner un QR code", systemImage: "qrcode.viewfinder") }
-            } header: { Text("Appareils jumelés") } footer: {
-                Text("Playlists, favoris et historique sont toujours réunis ; les deux réglages de chaque appareil ne concernent que l'échange des morceaux.")
-            }
             if !app.sync.log.isEmpty {
                 Section("Journal") {
                     ForEach(app.sync.log, id: \.self) { Text($0).font(.caption.monospaced()) }
@@ -143,11 +146,15 @@ struct DevicesView: View {
             }
         }
         .navigationTitle("Mes appareils")
+        .confirmationDialog("Oublier \(forgetting?.name ?? "cet appareil") ?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Oublier", role: .destructive) { if let p = forgetting { app.sync.forget(p) }; forgetting = nil }
+        } message: { Text("Il ne se synchronisera plus avec cet \(DeviceWord.name). Les morceaux déjà reçus restent.") }
     }
 
     private func icon(_ platform: String) -> String {
         switch platform.lowercased() {
-        case "android": "candybarphone"; case "ios", "ipados": "iphone"; case "macos": "desktopcomputer"
+        case "android": "candybarphone"; case "ios": "iphone"; case "ipados": "ipad"; case "macos": "desktopcomputer"
         case "windows", "linux": "pc"; default: "display"
         }
     }
@@ -234,6 +241,52 @@ struct EqualizerView: View {
 
 // MARK: - Téléchargements
 
+/// Ce qui arrive des autres appareils par le Wi-Fi : avancement, morceaux en cours, et ce qui se passe en arrière-plan.
+private struct TransfersSection: View {
+    var body: some View {
+        let t = TransferMonitor.shared
+        Section {
+            if !t.remaining.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(t.received) reçus sur \(t.total)").font(.headline).monospacedDigit()
+                    ProgressView(value: Double(t.received + t.failed), total: Double(max(1, t.total)))
+                }
+                .padding(.vertical, 4)
+                ForEach(t.active) { a in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(a.title).lineLimit(1)
+                            Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        ProgressView(value: min(1, a.progress)).frame(width: 60)
+                    }
+                }
+                NavigationLink { IncomingTracksView() } label: { LabeledContent("Morceaux à venir", value: "\(t.remaining.count)") }
+            }
+            if t.sending > 0 { LabeledContent("À envoyer à tes appareils", value: "\(t.sending)") }
+            if t.failed > 0 {
+                Text("\(t.failed) pas reçu(s) : redemandés à la prochaine synchronisation.").font(.caption).foregroundStyle(.orange)
+            }
+        } header: { Text("Depuis tes appareils") } footer: {
+            Text("Ça continue tout seul, même écran verrouillé ou dans une autre appli, tant que l'autre appareil est allumé sur le même Wi-Fi. Ne ferme pas MéloDyx en le balayant vers le haut : iOS arrêterait tout.")
+        }
+    }
+}
+
+private struct IncomingTracksView: View {
+    var body: some View {
+        List(TransferMonitor.shared.remaining, id: \.id) { i in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(i.title).lineLimit(1)
+                Text(i.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .navigationTitle("Morceaux à venir")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 /// La liste « À télécharger » (onglet) : ce que l'ordinateur télécharge pour l'iPhone, modifiable ;
 /// en attendant, chaque titre s'écoute en ligne.
 struct DownloadsView: View {
@@ -241,7 +294,9 @@ struct DownloadsView: View {
     var body: some View {
         let d = app.downloads!
         let byComputer = app.settings.sync.source != .internet
+        let t = TransferMonitor.shared
         List {
+            if !t.remaining.isEmpty || t.sending > 0 { TransfersSection() }
             Section {
                 if byComputer {
                     if app.sync.downloaders.isEmpty {
@@ -272,9 +327,12 @@ struct DownloadsView: View {
                 }
             } footer: {
                 if byComputer { Text("Dès que l'\(DeviceWord.name) et l'ordinateur sont sur le même Wi-Fi, l'ordinateur télécharge la liste et envoie les morceaux. Ils s'écoutent en ligne en attendant.") }
+                if app.settings.sync.source != .wifi && !d.jobs.isEmpty {
+                    Text("Téléchargés par l'\(DeviceWord.name) lui-même : garde MéloDyx ouvert. Si tu le quittes, ça s'arrête au bout d'environ 30 secondes et ça reprend à ton retour.")
+                }
             }
             Section {
-                if d.jobs.isEmpty {
+                if d.jobs.isEmpty && t.remaining.isEmpty {
                     Placeholder(icon: "checkmark.circle", title: "Rien à télécharger", text: "Choisis « Télécharger » sur un titre, un album ou une playlist.")
                 }
                 ForEach(d.jobs) { j in
@@ -294,7 +352,7 @@ struct DownloadsView: View {
                     .swipeActions { Button("Retirer", role: .destructive) { d.cancel(j.id) } }
                 }
             } header: {
-                if !d.jobs.isEmpty { Text("\(d.jobs.count) titre(s)") }
+                if !d.jobs.isEmpty { Text("À télécharger · \(d.jobs.count) titre(s)") }
             }
         }
         .navigationTitle("À télécharger")
@@ -605,7 +663,7 @@ struct BackupView: View {
                 .pickerStyle(.inline)
                 Button { importing = true } label: { Label("Choisir une sauvegarde…", systemImage: "square.and.arrow.down") }
             } header: { Text("Restaurer") } footer: {
-                Text("Fonctionne avec les sauvegardes de MeloDyx Android (MeloDyx-auto-…json) et d'un autre iPhone. « Fusionner » réunit playlists, favoris et écoutes des deux.")
+                Text("Fonctionne avec les sauvegardes de MeloDyx Android (MeloDyx-auto-…json) et d'un autre iPhone ou iPad. « Fusionner » réunit playlists, favoris et écoutes des deux.")
             }
         }
         .navigationTitle("Sauvegarde")
@@ -654,7 +712,14 @@ struct DownloadAllMissingRow: View {
         }
         .disabled(working)
         .task { missing = app.sync.missingEverywhere().count }
-        if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
+        if let result {
+            NavigationLink { DownloadsView() } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(result).font(.subheadline)
+                    Text("Voir l'avancement").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
 

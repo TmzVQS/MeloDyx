@@ -16,15 +16,18 @@ struct RootView: View {
         .modifier(DockedMiniPlayer(show: app.player.current != nil))
         .environment(\.playerNamespace, playerNS)
         .overlay(alignment: .top) { banners }
+        .modifier(ToastOverlay(host: .root))
         .sheet(isPresented: $app.showSettings) {
             NavigationStack {
                 SettingsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { app.showSettings = false } } }
             }
             .appSheets(.settings)
+            .modifier(ToastOverlay(host: .settings))
             .environment(app)
+            .bigSheetOnPad()
         }
         // Plein écran comme Musique : s'ouvre en zoomant depuis le mini-lecteur, se ferme en glissant vers le bas
-        .fullScreenCover(isPresented: $app.showPlayer) { PlayerView().appSheets(.player).environment(app).playerZoomDestination(playerNS) }
+        .fullScreenCover(isPresented: $app.showPlayer) { PlayerView().appSheets(.player).modifier(ToastOverlay(host: .player)).environment(app).playerZoomDestination(playerNS) }
         .appSheets(.root)
         .onChange(of: app.route) { _, r in
             guard let r else { return }
@@ -58,6 +61,10 @@ struct RootView: View {
                 app.showSettings = true
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 app.sheet = .scan(.domotech)
+            case "jumeler-scan", "jumeler-code":
+                app.showSettings = true
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                app.sheet = e == "jumeler-code" ? .pairingCode : .scan(.device)
             case "lecteur-ajouter":
                 app.showPlayer = true
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -80,7 +87,7 @@ struct RootView: View {
                 Tab("Accueil", systemImage: "house.fill", value: MainTab.home) { stack(.home, profile: true) { HomeView() } }
                 Tab("Bibliothèque", systemImage: "square.stack.fill", value: MainTab.library) { stack(.library, profile: true) { LibraryView() } }
                 Tab("À télécharger", systemImage: "arrow.down.circle.fill", value: MainTab.downloads) { stack(.downloads) { DownloadsView() } }
-                    .badge(app.downloads.jobs.count)
+                    .badge(app.downloads.jobs.count + TransferMonitor.shared.remaining.count)
                 Tab("Rechercher", systemImage: "magnifyingglass", value: MainTab.search, role: .search) { stack(.search) { SearchView() } }
             }
         } else {
@@ -91,7 +98,7 @@ struct RootView: View {
                     .tabItem { Label("Bibliothèque", systemImage: "square.stack.fill") }.tag(MainTab.library)
                 stack(.downloads) { DownloadsView() }
                     .tabItem { Label("À télécharger", systemImage: "arrow.down.circle.fill") }.tag(MainTab.downloads)
-                    .badge(app.downloads.jobs.count)
+                    .badge(app.downloads.jobs.count + TransferMonitor.shared.remaining.count)
                 stack(.search) { SearchView() }
                     .tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(MainTab.search)
             }
@@ -131,16 +138,31 @@ struct RootView: View {
                 }
                 .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
-            if let t = app.toast {
-                Text(t).font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
         }
         .padding(.horizontal)
-        .animation(.spring, value: app.toast)
     }
 
+}
+
+/// Message bref (« Ajouté aux favoris »…) : affiché par la fenêtre du dessus, sinon les Réglages ou le grand
+/// lecteur le cachaient.
+private struct ToastOverlay: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let host: SheetHost
+    func body(content: Content) -> some View {
+        let top: SheetHost = app.showPlayer ? .player : app.showSettings ? .settings : .root
+        content.overlay(alignment: .top) {
+            VStack {
+                if top == host, let t = app.toast {
+                    Text(t).font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(.regularMaterial, in: Capsule())
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal)
+            .animation(.spring, value: app.toast)
+        }
+    }
 }
 
 /// Qui affiche les fenêtres de l'appli (`app.sheet`) : toujours celui du dessus. Une fenêtre demandée depuis les
@@ -162,6 +184,10 @@ private struct AppSheetHost: ViewModifier {
 }
 
 extension View {
+    /// iPad : grande fenêtre (la petite obligeait à faire défiler sans arrêt). Rien ne change sur iPhone.
+    @ViewBuilder func bigSheetOnPad() -> some View {
+        if #available(iOS 18, *) { presentationSizing(.page) } else { self }
+    }
     func appSheets(_ host: SheetHost) -> some View { modifier(AppSheetHost(host: host)) }
 }
 
@@ -171,9 +197,9 @@ struct AppSheetView: View {
         switch sheet {
         case .addToPlaylist(let songs): AddToPlaylistSheet(songs: songs)
         case .editTrack(let t): EditTrackSheet(track: t)
-        case .importLink: ImportSheet()
+        case .importLink: ImportSheet().bigSheetOnPad()
         case .newPlaylist(let songs): NewPlaylistSheet(songs: songs)
-        case .smartEditor(let p): SmartPlaylistEditor(existing: p)
+        case .smartEditor(let p): SmartPlaylistEditor(existing: p).bigSheetOnPad()
         case .scan(let purpose): ScannerSheet(purpose: purpose)
         case .pairingCode: PairingCodeSheet()
         }

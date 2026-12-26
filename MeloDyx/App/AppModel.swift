@@ -510,6 +510,8 @@ final class AppModel {
         runDebugCommandOnce()
         Notifier.askPermission()
         refreshSiriNames()
+        BackgroundTransfers.shared.refresh()
+        downloads.pump()
         Task {
             await scanLibrary()
             // Fichiers que l'iPhone ne sait pas lire (Opus reçus tels quels d'un autre appareil avant la 1.3.5) :

@@ -24,9 +24,20 @@ struct DownloadJob: Identifiable, Hashable, Codable {
 @Observable
 final class DownloadManager {
     /// La liste « À télécharger », gardée d'un lancement à l'autre jusqu'à l'arrivée de chaque morceau.
-    private(set) var jobs: [DownloadJob] = [] {
-        didSet { if oldValue.map(\.id) != jobs.map(\.id) || oldValue.map(\.requestedBy) != jobs.map(\.requestedBy) { save() } }
+    private(set) var jobs: [DownloadJob] = []
+
+    /// Change la liste en une seule fois : un seul enregistrement et un seul affichage, même pour 2 000 titres
+    /// (avant, elle était comparée et réécrite à chaque titre ajouté).
+    private func change(_ f: (inout [DownloadJob]) -> Void) {
+        var list = jobs
+        f(&list)
+        guard list != jobs else { return }
+        let keep = list.count == jobs.count && zip(list, jobs).allSatisfy { $0.id == $1.id && $0.requestedBy == $1.requestedBy }
+        jobs = list
+        if !keep { save() }
     }
+    /// Dernier passage en arrière-plan : un téléchargement coupé par iOS à ce moment reprend, il n'a pas échoué.
+    var backgroundedAt: Date?
     private let file: URL
     private(set) var onWiFi = true
     private(set) var online = true
@@ -85,16 +96,17 @@ final class DownloadManager {
     /// Demandés à un ordinateur : la liste montre lequel.
     func markRequested(_ ids: [String], by name: String) {
         let set = Set(ids)
-        for i in jobs.indices where set.contains(jobs[i].id) && !running.contains(jobs[i].id) { jobs[i].state = .requested(name) }
+        change { l in for i in l.indices where set.contains(l[i].id) && !running.contains(l[i].id) { l[i].state = .requested(name) } }
     }
 
     /// Retire ce qui est arrivé sur l'iPhone (reçu d'un appareil, même sous un autre identifiant).
     func prune() {
         let have = app.library.ids
         let songs = app.library.songIndex
-        jobs.removeAll { j in
+        guard !jobs.isEmpty else { return }
+        change { $0.removeAll { j in
             !running.contains(j.id) && (have.contains(j.id) || songs.has(title: j.song.title, artist: j.song.artist, dur: j.song.durationSec))
-        }
+        } }
     }
 
     /// Titres de la liste, reconnus par leur contenu (pour les recevoir même sous un autre identifiant).
@@ -110,14 +122,18 @@ final class DownloadManager {
     func enqueue(_ songs: [Song], playlistID: String? = nil) -> Int {
         let have = app.library.ids
         var added = 0
-        for s in songs where s.youtubeID != nil && !have.contains(s.id) && app.library.track(for: s) == nil {
-            if let i = jobs.firstIndex(where: { $0.id == s.id }) {
-                // Déjà en file mais en échec (souvent coupé par iOS quand l'appli est passée en arrière-plan) : on le relance
-                if case .failed = jobs[i].state { jobs[i].state = .waiting; added += 1 }
-                continue
+        change { l in
+            var at = Dictionary(l.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for s in songs where s.youtubeID != nil && !have.contains(s.id) && app.library.track(for: s) == nil {
+                if let i = at[s.id] {
+                    // Déjà en file mais en échec : on le relance
+                    if case .failed = l[i].state { l[i].state = .waiting; added += 1 }
+                    continue
+                }
+                at[s.id] = l.count
+                l.append(DownloadJob(song: s, playlistID: playlistID))
+                added += 1
             }
-            jobs.append(DownloadJob(song: s, playlistID: playlistID))
-            added += 1
         }
         pump()
         // Un ordinateur sur le Wi-Fi s'en occupe tout de suite
@@ -128,16 +144,16 @@ final class DownloadManager {
     /// Morceaux supprimés (ici ou ailleurs) après leur mise en file : plus à télécharger. Sans ça ils restaient
     /// « demandés à l'ordinateur » pour toujours (l'ordinateur ne retélécharge pas un titre supprimé tout seul).
     func forget(deletedAt dead: [String: Millis]) {
-        jobs.removeAll { j in
+        change { $0.removeAll { j in
             guard let gone = dead[j.id], !running.contains(j.id) else { return false }
             return (j.queuedAt ?? 0) <= gone
-        }
+        } }
     }
 
-    func cancel(_ id: String) { jobs.removeAll { $0.id == id && !running.contains(id) } }
-    func cancelAll() { jobs.removeAll { !running.contains($0.id) } }
+    func cancel(_ id: String) { change { $0.removeAll { $0.id == id && !running.contains(id) } } }
+    func cancelAll() { change { $0.removeAll { !running.contains($0.id) } } }
     func retryFailed() {
-        for i in jobs.indices { if case .failed = jobs[i].state { jobs[i].state = .waiting } }
+        change { l in for i in l.indices { if case .failed = l[i].state { l[i].state = .waiting } } }
         pump()
     }
 
@@ -146,14 +162,15 @@ final class DownloadManager {
     /// Lance ce qui peut l'être.
     func pump() {
         let s = app.settings
-        for i in jobs.indices where !running.contains(jobs[i].id) {
-            if case .failed = jobs[i].state { continue }
-            if s.sync.source == .wifi {
-                if case .requested = jobs[i].state {} else { jobs[i].state = .waitingForDevice }
-                continue
+        change { l in
+            for i in l.indices where !running.contains(l[i].id) {
+                if case .failed = l[i].state { continue }
+                if s.sync.source == .wifi {
+                    if case .requested = l[i].state {} else { l[i].state = .waitingForDevice }
+                    continue
+                }
+                l[i].state = s.wifiOnly && !onWiFi ? .waitingForWiFi : .waiting
             }
-            if s.wifiOnly && !onWiFi { jobs[i].state = .waitingForWiFi; continue }
-            if jobs[i].state != .waiting { jobs[i].state = .waiting }
         }
         guard !s.downloadsPaused, online, !(s.wifiOnly && !onWiFi), s.sync.source != .wifi else { return }
         while running.count < max(1, min(6, s.parallelDownloads)),
@@ -164,7 +181,7 @@ final class DownloadManager {
 
     private func start(_ job: DownloadJob) {
         // Déjà là (reçu d'un autre appareil depuis la mise en file) : rien à télécharger
-        if app.library.track(for: job.song) != nil { jobs.removeAll { $0.id == job.id }; return }
+        if app.library.track(for: job.song) != nil { change { $0.removeAll { $0.id == job.id } }; return }
         running.insert(job.id)
         set(job.id, .downloading(0))
         // iOS n'accorde qu'environ 30 s une fois l'appli quittée : tant que la file tourne, l'écran ne se verrouille
@@ -175,6 +192,7 @@ final class DownloadManager {
                 Task { @MainActor in self?.endBackground() }
             }
         }
+        let started = Date()
         Task {
             do {
                 let track = try await download(job.song) { [weak self] p in
@@ -188,7 +206,10 @@ final class DownloadManager {
                     app.library.add(track)
                     app.relinkLocalCopies(of: track)
                 }
-                jobs.removeAll { $0.id == job.id }
+                change { $0.removeAll { $0.id == job.id } }
+            } catch where error is URLError && started < (backgroundedAt ?? .distantPast) {
+                // Coupé par iOS quand l'appli a été quittée : il attend son tour et reprend au retour
+                set(job.id, .waiting)
             } catch {
                 // YouTube refuse ce titre à l'iPhone : un autre appareil (ordinateur, Android) le télécharge pour lui
                 if await app.sync.askPeers([job.song]) {
@@ -218,7 +239,12 @@ final class DownloadManager {
     }
 
     private func set(_ id: String, _ state: DownloadJob.State) {
-        if let i = jobs.firstIndex(where: { $0.id == id }) { jobs[i].state = state }
+        guard let i = jobs.firstIndex(where: { $0.id == id }) else { return }
+        // Avancement : affiché tous les 2 %, pas à chaque paquet reçu
+        if case .downloading(let new) = state, case .downloading(let old) = jobs[i].state, new > old, new - old < 0.02 { return }
+        let before = jobs[i].requestedBy
+        jobs[i].state = state
+        if jobs[i].requestedBy != before { save() }
     }
 
     // MARK: - Un téléchargement

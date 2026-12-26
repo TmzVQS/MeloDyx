@@ -16,14 +16,14 @@ struct MeloDyxApp: App {
                 .onOpenURL { url in
                     let s = url.absoluteString
                     Task {
-                        if s.hasPrefix("melodyx://jumeler") { if let e = await app.sync.pair(link: s) { app.say(e) } }
+                        if s.hasPrefix("melodyx://jumeler") { app.say(await app.sync.pair(link: s) ?? "Jumelé avec \(app.sync.peers.last?.name ?? "l'autre appareil")") }
                         else { await app.open(link: s) }
                     }
                 }
         }
         .onChange(of: phase) { _, p in
             if p == .active { app.onActive() }
-            if p == .background { Background.schedule(); BGNight.schedule(); app.sync.enterBackground(); Storage.flush() }
+            if p == .background { app.downloads.backgroundedAt = Date(); Background.schedule(); BGNight.schedule(); app.sync.enterBackground(); Storage.flush() }
         }
         .backgroundTask(.appRefresh(Background.refreshID)) {
             await MainActor.run { app.runAutoBackupIfDue() }?.value
