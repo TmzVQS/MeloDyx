@@ -21,4 +21,15 @@ Le fichier `.ipa` n'est **pas signé** : il ne contient aucun compte Apple. Pour
 
 L'appareil doit avoir le **mode développeur** activé (Réglages › Confidentialité et sécurité).
 
-Fichier : [`MeloDyx-iOS.ipa`](MeloDyx-iOS.ipa) — version 1.4.20 (la même appli marche sur iPad : captures sur la branche [`ipadOS`](../../tree/ipadOS)). L'appli Android est sur la branche [`main`](../../tree/main), l'appli pour ordinateur dans [MeloDyx-Desktop](https://github.com/TmzVQS/MeloDyx-Desktop).
+Fichier : [`MeloDyx-iOS.ipa`](https://github.com/TmzVQS/MeloDyx/releases/latest/download/MeloDyx-iOS.ipa), dans la [dernière version](https://github.com/TmzVQS/MeloDyx/releases/latest) — version 1.4.20 (la même appli marche sur iPad : captures sur la branche [`ipadOS`](../../tree/ipadOS)). L'appli Android est sur la branche [`main`](../../tree/main), l'appli pour ordinateur dans [MeloDyx-Desktop](https://github.com/TmzVQS/MeloDyx-Desktop).
+
+## Construire
+
+Projet généré par [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` après un ajout de fichier). Votre équipe Apple va dans `local.xcconfig`, jamais versionné : `DEVELOPMENT_TEAM = …`.
+
+- `MeloDyx/` : l'appli (SwiftUI).
+- `MeloKit/` : données, synchronisation, YouTube.
+
+## Licence
+
+[GPL-3.0](LICENSE), comme le reste du dépôt.
