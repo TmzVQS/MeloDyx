@@ -25,6 +25,11 @@ git rev-parse "v$VERSION" >/dev/null 2>&1 && { echo "Le tag v$VERSION existe dé
 EMAIL="$(git config user.email)"
 [[ "$EMAIL" == *@users.noreply.github.com ]] || { echo "user.email n'est pas une adresse noreply : $EMAIL" >&2; exit 1; }
 
+# Le .ipa (iPhone/iPad) suit de version en version : celui de la dernière release est repris tel quel.
+# Pour en publier un nouveau : gh release upload <dernier tag> <fichier>.ipa --clobber
+IPA_DIR="$(mktemp -d)"
+gh release download -R TmzVQS/MeloDyx -p '*.ipa' -D "$IPA_DIR" || { echo "Pas de .ipa dans la dernière release : publication annulée." >&2; exit 1; }
+
 # JDK 21 (Homebrew) si JAVA_HOME n'est pas défini
 if [[ -z "${JAVA_HOME:-}" && -d /opt/homebrew/opt/openjdk@21 ]]; then
   export JAVA_HOME=/opt/homebrew/opt/openjdk@21
@@ -56,7 +61,7 @@ if git log --format='%ae%n%ce' | grep -vq '@users.noreply.github.com'; then
 fi
 
 git push --quiet origin HEAD "v$VERSION"
-gh release create "v$VERSION" release/MeloDyx-"$VERSION"-*.apk \
+gh release create "v$VERSION" release/MeloDyx-"$VERSION"-*.apk "$IPA_DIR"/*.ipa \
   --title "MéloDyx $VERSION" \
   --notes "${NOTES:-MéloDyx $VERSION}"
 
