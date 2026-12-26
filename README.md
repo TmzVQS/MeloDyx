@@ -16,7 +16,7 @@
 
 </div>
 
-> 📱 **iPhone** : MéloDyx existe aussi pour iPhone (iOS 17+), synchronisé par le Wi-Fi avec cette appli. Le fichier `.ipa` (non signé, à signer avec votre propre compte Apple, par exemple avec [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner)) et les captures sont sur la branche [`iOS`](https://github.com/TmzVQS/MeloDyx/tree/iOS).
+> 📱 **iPhone et iPad** : MéloDyx existe aussi pour iPhone et iPad (iOS / iPadOS 17+), synchronisé par le Wi-Fi avec cette appli. Le fichier `.ipa` (non signé, à signer avec votre propre compte Apple, par exemple avec [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner)) et les captures sont sur les branches [`iOS`](https://github.com/TmzVQS/MeloDyx/tree/iOS) et [`ipadOS`](https://github.com/TmzVQS/MeloDyx/tree/ipadOS).
 
 ---
 
