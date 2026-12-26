@@ -25,4 +25,4 @@ Le fichier `.ipa` n'est **pas signé** : il ne contient aucun compte Apple. Pour
 
 L'appareil doit avoir le **mode développeur** activé (Réglages › Confidentialité et sécurité).
 
-Fichier : [`MeloDyx-iPad.ipa`](MeloDyx-iPad.ipa) — version 1.4.16 (la même appli que sur [iPhone](../../tree/iOS)). L'appli Android est sur la branche [`main`](../../tree/main), l'appli pour ordinateur dans [MeloDyx-Desktop](https://github.com/TmzVQS/MeloDyx-Desktop).
+Fichier : [`MeloDyx-iPad.ipa`](MeloDyx-iPad.ipa) — version 1.4.17 (la même appli que sur [iPhone](../../tree/iOS)). L'appli Android est sur la branche [`main`](../../tree/main), l'appli pour ordinateur dans [MeloDyx-Desktop](https://github.com/TmzVQS/MeloDyx-Desktop).
