@@ -21,10 +21,14 @@ struct MeloDyxApp: App {
                     }
                 }
         }
-        .onChange(of: phase) { _, p in
+        // « initial » : l'appli peut démarrer déjà active, sans changement d'état ; rien n'était alors lu ni synchronisé
+        .onChange(of: phase, initial: true) { old, p in
+            #if DEBUG
+            print("PHASE \(old) -> \(p)")
+            #endif
             if p == .active { app.onActive() }
             if p == .active { BackgroundTransfers.shared.enterForeground() }
-            if p == .background { BackgroundTransfers.shared.enterBackground(); app.downloads.backgroundedAt = Date(); Background.schedule(); BGNight.schedule(); app.sync.enterBackground(); Storage.flush() }
+            if p == .background, old != p { BackgroundTransfers.shared.enterBackground(); app.downloads.backgroundedAt = Date(); Background.schedule(); BGNight.schedule(); app.sync.enterBackground(); Storage.flush() }
         }
         .backgroundTask(.appRefresh(Background.refreshID)) {
             await MainActor.run { app.runAutoBackupIfDue() }?.value

@@ -111,16 +111,30 @@ public final class LocalLibrary {
     public let musicFolder: URL
     private let indexFile: URL
     private let editsFile: URL
+    /// Morceaux ajoutés depuis la dernière écriture complète, un par ligne. Avant, toute la liste (750 Ko) était réécrite
+    /// à chaque morceau reçu : plus de 1 Go écrit pour 2 300 morceaux, signalé par iOS.
+    private let journalFile: URL
+    @ObservationIgnored private var journaled = 0
+    static let journalLimit = 200
     public var onChange: (() -> Void)?
 
     public init(dataFolder: URL, musicFolder: URL) {
         self.musicFolder = musicFolder
         indexFile = dataFolder.appendingPathComponent("library.json")
         editsFile = dataFolder.appendingPathComponent("track_edits.json")
+        journalFile = dataFolder.appendingPathComponent("library-ajouts.jsonl")
         try? FileManager.default.createDirectory(at: musicFolder, withIntermediateDirectories: true)
         Storage.flush()
         if let data = try? Data(contentsOf: indexFile), let list = try? JSONDecoder().decode([LocalTrack].self, from: data) {
             tracks = list
+        }
+        // Ajouts pas encore dans la liste complète (appli fermée entre-temps) ; une ligne coupée est ignorée
+        if let data = try? Data(contentsOf: journalFile) {
+            let added = data.split(separator: 10).compactMap { try? JSONDecoder().decode(LocalTrack.self, from: Data($0)) }
+            var list = tracks
+            for t in added { list.removeAll { $0.id == t.id || $0.fileName == t.fileName }; list.append(t) }
+            tracks = list
+            persist()
         }
         if let o = Storage.readJSON(editsFile) as? [String: Any] { edits = EditsCodec.decode(o) }
     }
@@ -159,7 +173,10 @@ public final class LocalLibrary {
     public func add(_ t: LocalTrack) {
         tracks.removeAll { $0.id == t.id || $0.fileName == t.fileName }
         tracks.append(t)
-        persist()
+        journaled += 1
+        guard journaled < Self.journalLimit, let line = try? JSONEncoder().encode(t) else { persist(); return }
+        Storage.appendLater(journalFile, line)
+        onChange?()
     }
 
     public func update(_ id: String, _ f: (inout LocalTrack) -> Void) {
@@ -225,7 +242,8 @@ public final class LocalLibrary {
     private func persist() {
         // Encodage et écriture (750 Ko pour 2 500 morceaux) hors du fil principal
         let snapshot = tracks
-        Storage.writeLater(indexFile) {
+        journaled = 0
+        Storage.writeLater(indexFile, clearing: journalFile) {
             let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
             return try? e.encode(snapshot)
         }

@@ -525,12 +525,28 @@ public enum Storage {
 
     /// Écrit hors du fil principal, dans l'ordre des demandes ; si le même fichier est redemandé entre-temps,
     /// seule la dernière version est écrite. `flush()` attend la fin des écritures.
-    public static func writeLater(_ url: URL, _ make: @escaping @Sendable () -> Data?) {
+    /// `clearing` : journal (voir [appendLater]) effacé une fois le fichier complet bien écrit.
+    public static func writeLater(_ url: URL, clearing journal: URL? = nil, _ make: @escaping @Sendable () -> Data?) {
         let gen = generations.bump(url)
         queue.async {
             guard generations.isLatest(url, gen), let data = make() else { return }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+            if let journal { try? FileManager.default.removeItem(at: journal) }
+        }
+    }
+
+    /// Ajoute une ligne à un journal, dans l'ordre des autres écritures.
+    public static func appendLater(_ url: URL, _ line: Data) {
+        queue.async {
+            if let h = try? FileHandle(forWritingTo: url) {
+                defer { try? h.close() }
+                _ = try? h.seekToEnd()
+                try? h.write(contentsOf: line + Data([10]))
+            } else {
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? (line + Data([10])).write(to: url)
+            }
         }
     }
 

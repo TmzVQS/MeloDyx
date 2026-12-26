@@ -54,6 +54,31 @@ final class FakeHost: SyncHost, @unchecked Sendable {
 
 final class SyncTests: XCTestCase {
 
+    /// Réception de 1 000 morceaux : rien de perdu si l'appli est fermée n'importe quand, et très peu d'écritures.
+    @MainActor func testReceivingManyTracksWritesLittleAndLosesNothing() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("melo-journal-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let index = dir.appendingPathComponent("library.json"), journal = dir.appendingPathComponent("library-ajouts.jsonl")
+        func open() -> LocalLibrary { LocalLibrary(dataFolder: dir, musicFolder: dir.appendingPathComponent("m")) }
+        func t(_ i: Int) -> LocalTrack { LocalTrack(id: "id\(i)", fileName: "\(i).m4a", title: "Titre \(i)", artist: "Artiste") }
+        let lib = open()
+        var full = 0, last: Date?
+        for i in 0..<1000 {
+            lib.add(t(i)); Storage.flush()
+            let d = (try? FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate]) as? Date
+            if d != last { full += 1; last = d }
+            if i == 450 { XCTAssertEqual(open().tracks.map(\.id), lib.tracks.map(\.id)) }
+        }
+        XCTAssertLessThanOrEqual(full, 7)
+        // Fermée juste après un ajout, avec une ligne coupée en plein milieu
+        lib.add(t(1000)); Storage.appendLater(journal, Data("{\"id\":\"cou".utf8)); Storage.flush()
+        XCTAssertEqual(open().tracks.count, 1001)
+        Storage.flush(); XCTAssertFalse(FileManager.default.fileExists(atPath: journal.path))
+        // Un morceau supprimé après son ajout ne revient pas ; un ajout qui en remplace un autre non plus
+        let b = open(); b.add(t(2000)); b.forget("id2000"); b.add(t(5)); Storage.flush()
+        let c = open(); XCTAssertFalse(c.contains("id2000")); XCTAssertEqual(c.tracks.count, 1001)
+    }
+
     /// Un fichier sans origine retrouve son identifiant ; ni une autre version, ni un titre déjà là.
     func testLostTracksFindTheirIdentity() {
         func t(_ id: String, _ file: String, _ title: String, _ artist: String, _ dur: Int) -> LocalTrack { LocalTrack(id: id, fileName: file, title: title, artist: artist, durationSec: dur) }
