@@ -317,7 +317,7 @@ final class AppModel {
                 await scanLibrary()
                 let found = (try? await InnerTube.shared.search(q, filter: .songs).items.compactMap(\.song)) ?? []
                 let online = found.filter { library.track(for: $0) == nil }
-                out("en ligne : \(online.count) titres absents de l'iPhone")
+                out("en ligne : \(online.count) titres absents de l'\(DeviceWord.name)")
                 player.debugMute()
                 player.play(online, startAt: 0)
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -328,7 +328,7 @@ final class AppModel {
                     let c = cpu()
                     let local = player.current.map { library.track(for: $0.song) != nil } ?? false
                     let mo = Double(await player.source.size) / 1_048_576
-                    out(String(format: "en ligne %d min : %.1f %% sur les 2 dernières min, « %@ » (%@, %d s), cache %.0f Mo, thermique %@", k * 2, (c - prev) / 1.2, player.current?.song.title ?? "?", local ? "sur l'iPhone" : "en ligne", player.current?.song.durationSec ?? 0, mo, th()))
+                    out(String(format: "en ligne %d min : %.1f %% sur les 2 dernières min, « %@ » (%@, %d s), cache %.0f Mo, thermique %@", k * 2, (c - prev) / 1.2, player.current?.song.title ?? "?", local ? "sur l'\(DeviceWord.name)" : "en ligne", player.current?.song.durationSec ?? 0, mo, th()))
                     prev = c
                 }
                 out(String(format: "en ligne 10 min : %.2f s de processeur en tout (%.1f %%), thermique %@", prev - c0, (prev - c0) / 6, th()))
@@ -913,7 +913,7 @@ final class AppModel {
     @discardableResult
     func runAutoBackupIfDue(force: Bool = false) -> Task<Void, Never>? {
         guard settings.autoBackup || force, !backupRunning else { return nil }
-        let name = DomoTechClient.fileName(device: "iPhone")
+        let name = DomoTechClient.fileName(device: DeviceWord.name)
         let folder = backupFolder
         let target = folder.appendingPathComponent(name)
         let doneToday = FileManager.default.fileExists(atPath: target.path)

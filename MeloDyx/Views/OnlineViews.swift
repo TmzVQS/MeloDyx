@@ -43,7 +43,7 @@ struct OnlineAlbumView: View {
                 let missing = page.songs.filter { !app.isDownloaded($0) }
                 if !page.songs.isEmpty {
                     if missing.isEmpty {
-                        Label("Album complet sur l'iPhone", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Label("Album complet sur l'\(DeviceWord.name)", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else {
                         Button {
                             let n = app.downloads.enqueue(missing)
@@ -131,7 +131,7 @@ struct ArtistView: View {
                     if !mine.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("Sur ton iPhone").font(.title3.bold())
+                                Text("Sur ton \(DeviceWord.name)").font(.title3.bold())
                                 Spacer()
                                 Button("Tout lire") { app.play(mine) }
                             }

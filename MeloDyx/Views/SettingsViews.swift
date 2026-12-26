@@ -45,13 +45,13 @@ struct SettingsView: View {
             Section {
                 DownloadAllMissingRow()
             } footer: {
-                Text("Tous les titres de tes playlists et favoris absents de l'iPhone, et tous les morceaux de tes appareils jumelés : d'abord par le Wi-Fi depuis tes appareils, puis sur internet pour le reste (selon « Titres manquants » dans Mes appareils). Un titre déjà présent n'est jamais retéléchargé.")
+                Text("Tous les titres de tes playlists et favoris absents de l'\(DeviceWord.name), et tous les morceaux de tes appareils jumelés : d'abord par le Wi-Fi depuis tes appareils, puis sur internet pour le reste (selon « Titres manquants » dans Mes appareils). Un titre déjà présent n'est jamais retéléchargé.")
             }
             Section("Téléchargements") {
                 Toggle("Seulement en Wi-Fi", isOn: $s.wifiOnly).onChange(of: s.wifiOnly) { _, _ in app.downloads.pump() }
                 Stepper("\(s.parallelDownloads) à la fois", value: $s.parallelDownloads, in: 1...6)
                 NavigationLink { DownloadsView() } label: { LabeledContent("File", value: "\(app.downloads.jobs.count)") }
-                Text("Format : M4A (son d'origine de YouTube, lu partout sur iPhone et Mac). Les fichiers sont dans l'app Fichiers › Sur mon iPhone › MéloDyx.")
+                Text("Format : M4A (son d'origine de YouTube, lu partout sur iPhone et Mac). Les fichiers sont dans l'app Fichiers › Sur mon \(DeviceWord.name) › MéloDyx.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Bibliothèque") {
@@ -110,7 +110,7 @@ struct DevicesView: View {
                     ForEach(TrackScope.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             } header: { Text("Morceaux") } footer: {
-                Text("« Par le Wi-Fi seulement » : rien n'est téléchargé sur internet par l'iPhone, les morceaux arrivent de ton ordinateur ou de ton téléphone Android quand vous êtes sur le même Wi-Fi.")
+                Text("« Par le Wi-Fi seulement » : rien n'est téléchargé sur internet par l'\(DeviceWord.name), les morceaux arrivent de ton ordinateur ou de ton téléphone Android quand vous êtes sur le même Wi-Fi.")
             }
 
             Section {
@@ -170,7 +170,7 @@ struct DomoTechView: View {
         @Bindable var s = app.settings
         List {
             Section {
-                Text("MeloDyx envoie lui-même tes statistiques d'écoute à DomoTech sur ton ordinateur (Mac, Linux, Windows), par le Wi-Fi de la maison : pas besoin de DomoTech sur l'iPhone. Si tu as aussi MeloDyx sur Android, l'ordinateur réunit les écoutes des deux.")
+                Text("MeloDyx envoie lui-même tes statistiques d'écoute à DomoTech sur ton ordinateur (Mac, Linux, Windows), par le Wi-Fi de la maison : pas besoin de DomoTech sur l'\(DeviceWord.name). Si tu as aussi MeloDyx sur Android, l'ordinateur réunit les écoutes des deux.")
                     .font(.callout)
             }
             Section("Ordinateurs") {
@@ -245,7 +245,7 @@ struct DownloadsView: View {
             Section {
                 if byComputer {
                     if app.sync.downloaders.isEmpty {
-                        Label("Jumelle MeloDyx sur ton ordinateur (Réglages › Mes appareils) : c'est lui qui télécharge, puis envoie les morceaux à l'iPhone par le Wi-Fi.", systemImage: "desktopcomputer")
+                        Label("Jumelle MeloDyx sur ton ordinateur (Réglages › Mes appareils) : c'est lui qui télécharge, puis envoie les morceaux à l'\(DeviceWord.name) par le Wi-Fi.", systemImage: "desktopcomputer")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     ForEach(app.sync.downloaders) { p in
@@ -271,7 +271,7 @@ struct DownloadsView: View {
                     if app.settings.wifiOnly && !d.onWiFi { Label("En attente du Wi-Fi", systemImage: "wifi.slash").foregroundStyle(.orange) }
                 }
             } footer: {
-                if byComputer { Text("Dès que l'iPhone et l'ordinateur sont sur le même Wi-Fi, l'ordinateur télécharge la liste et envoie les morceaux. Ils s'écoutent en ligne en attendant.") }
+                if byComputer { Text("Dès que l'\(DeviceWord.name) et l'ordinateur sont sur le même Wi-Fi, l'ordinateur télécharge la liste et envoie les morceaux. Ils s'écoutent en ligne en attendant.") }
             }
             Section {
                 if d.jobs.isEmpty {
@@ -358,7 +358,7 @@ struct StorageView: View {
                 LabeledContent("Morceaux (\(tracks.count))", value: app.library.totalBytes.fileSize)
                 ForEach(byFormat.sorted { $0.value > $1.value }, id: \.key) { LabeledContent("  \($0.key)", value: $0.value.fileSize) }
                 LabeledContent("Cache d'écoute et pochettes", value: cache.fileSize)
-                LabeledContent("Libre sur l'iPhone", value: free.fileSize)
+                LabeledContent("Libre sur l'\(DeviceWord.name)", value: free.fileSize)
                 Button("Vider le cache") { Task { await app.player.source.clear(); app.covers.clearCache(); await measure() } }
             }
             Section {
@@ -591,7 +591,7 @@ struct BackupView: View {
             Section {
                 Toggle("Sauvegarde automatique chaque jour", isOn: $s.autoBackup)
                 if let d = s.lastAutoBackup { LabeledContent("Dernière", value: d.formatted(date: .abbreviated, time: .shortened)) }
-                Text("Dans l'app Fichiers › Sur mon iPhone › MéloDyx › Sauvegardes (les 7 dernières).").font(.caption).foregroundStyle(.secondary)
+                Text("Dans l'app Fichiers › Sur mon \(DeviceWord.name) › MéloDyx › Sauvegardes (les 7 dernières).").font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Button { exportURL = makeExport() } label: { Label("Exporter une sauvegarde", systemImage: "square.and.arrow.up") }
@@ -623,7 +623,7 @@ struct BackupView: View {
 
     private func makeExport() -> URL? {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("MeloDyx-iPhone-\(f.string(from: Date())).json")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("MeloDyx-\(DeviceWord.name)-\(f.string(from: Date())).json")
         guard let d = try? app.exportBackup().data(), (try? d.write(to: url)) != nil else { return nil }
         return url
     }
@@ -790,7 +790,7 @@ struct RemovedTracksView: View {
                 Section {
                     Button("Vider la liste", role: .destructive) { askPurge = true }
                 } footer: {
-                    Text("Cache ces titres de la liste sur cet iPhone, sans rien changer à tes playlists. Les titres retirés ensuite y apparaîtront.")
+                    Text("Cache ces titres de la liste sur cet \(DeviceWord.name), sans rien changer à tes playlists. Les titres retirés ensuite y apparaîtront.")
                 }
             }
         }
@@ -858,7 +858,7 @@ private struct RemovedDuplicatesView: View {
             Section {
                 Button("Vider la liste", role: .destructive) { askPurge = true }
             } footer: {
-                Text("Oublie ces titres sur cet iPhone, sans rien changer à tes playlists. Sinon, chacun disparaît tout seul \(RemovedList.duplicatesDays) jours après son retrait.")
+                Text("Oublie ces titres sur cet \(DeviceWord.name), sans rien changer à tes playlists. Sinon, chacun disparaît tout seul \(RemovedList.duplicatesDays) jours après son retrait.")
             }
             Section {
                 ForEach(items, id: \.entry.id) { e, from in

@@ -120,9 +120,9 @@ public enum TrackSource: String, Codable, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .internet: return "Par l'iPhone lui-même (YouTube)"
+        case .internet: return "Par l'\(DeviceWord.name) lui-même (YouTube)"
         case .wifi: return "Par mon ordinateur (Wi-Fi)"
-        case .both: return "Mon ordinateur, sinon l'iPhone"
+        case .both: return "Mon ordinateur, sinon l'\(DeviceWord.name)"
         }
     }
 }

@@ -204,7 +204,7 @@ final class DownloadManager {
                 else {
                     Notifier.problem(id: "echecs-iphone", version: failed.map(\.id).sorted().joined(separator: ","),
                                      title: "Téléchargements en échec",
-                                     body: "\(failed.count) titre(s) n'ont pas pu être téléchargés sur l'iPhone : \(failed.prefix(3).map(\.song.title).joined(separator: ", "))\(failed.count > 3 ? "…" : ""). Ouvre Téléchargements pour réessayer.")
+                                     body: "\(failed.count) titre(s) n'ont pas pu être téléchargés sur l'\(DeviceWord.name) : \(failed.prefix(3).map(\.song.title).joined(separator: ", "))\(failed.count > 3 ? "…" : ""). Ouvre Téléchargements pour réessayer.")
                 }
                 endBackground()
                 UIApplication.shared.isIdleTimerDisabled = false

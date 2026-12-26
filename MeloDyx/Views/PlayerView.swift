@@ -22,75 +22,34 @@ struct PlayerView: View {
         Group {
             if let cur = p.current {
                 let local = app.localTrack(for: cur.song)
-                VStack(spacing: 0) {
-                    // Poignée : la toucher ferme le lecteur ; glisser vers le bas le ferme depuis n'importe où
-                    Capsule().fill(.white.opacity(0.45)).frame(width: 36, height: 5).padding(.top, 10).padding(.bottom, 6)
-                        .frame(maxWidth: .infinity).contentShape(Rectangle())
-                        .onTapGesture { dismiss() }
-                        .accessibilityLabel("Fermer le lecteur").accessibilityAddTraits(.isButton)
-                    if page == .cover {
-                        GeometryReader { g in
-                            let side = min(g.size.width, g.size.height)
-                            CoverView(song: cur.song, size: side, corner: 12)
-                                .scaleEffect(p.isPlaying ? 1 : 0.8)
-                                .shadow(color: .black.opacity(p.isPlaying ? 0.4 : 0.2), radius: p.isPlaying ? 28 : 14, y: p.isPlaying ? 14 : 6)
-                                .animation(.spring(response: 0.45, dampingFraction: 0.68), value: p.isPlaying)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                GeometryReader { geo in
+                    // iPad en paysage : paroles ou file à droite du lecteur, comme dans Musique
+                    let wide = geo.size.width >= 800 && geo.size.width > geo.size.height
+                    VStack(spacing: 0) {
+                        // Poignée : la toucher ferme le lecteur ; glisser vers le bas le ferme depuis n'importe où
+                        Capsule().fill(.white.opacity(0.45)).frame(width: 36, height: 5).padding(.top, 10).padding(.bottom, 6)
+                            .frame(maxWidth: .infinity).contentShape(Rectangle())
+                            .onTapGesture { dismiss() }
+                            .accessibilityLabel("Fermer le lecteur").accessibilityAddTraits(.isButton)
+                        HStack(spacing: 56) {
+                            VStack(spacing: 0) {
+                                if page == .cover || wide {
+                                    cover(cur.song)
+                                    titleRow(cur.song, local, compact: false).padding(.bottom, 14)
+                                } else {
+                                    titleRow(cur.song, local, compact: true).padding(.vertical, 10)
+                                    sidePage(cur.song, local)
+                                }
+                                controls
+                            }
+                            .frame(maxWidth: wide && page != .cover ? 460 : 640)
+                            if wide && page != .cover { sidePage(cur.song, local).transition(.opacity) }
                         }
-                        .padding(.vertical, 12)
-                        titleRow(cur.song, local, compact: false).padding(.bottom, 14)
-                    } else {
-                        titleRow(cur.song, local, compact: true).padding(.vertical, 10)
-                        Group {
-                            if page == .lyrics { LyricsView(song: cur.song, local: local) } else { QueueView() }
-                        }
-                        .frame(maxHeight: .infinity)
+                        .frame(maxWidth: 1240)
                     }
-
-                    // Vue à part : la position change 4 fois par seconde, seule la barre se redessine (pas tout le lecteur)
-                    LiveScrubBar().padding(.bottom, 14)
-
-                    HStack {
-                        Spacer()
-                        Button { p.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 32)) }
-                        Spacer()
-                        Button { p.toggle() } label: {
-                            Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 46)).frame(width: 70, height: 60)
-                                .contentTransition(.symbolEffect(.replace))
-                        }
-                        Spacer()
-                        Button { p.next() } label: { Image(systemName: "forward.fill").font(.system(size: 32)) }
-                        Spacer()
-                    }
-                    .foregroundStyle(.white)
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 18)
-
-                    HStack(spacing: 10) {
-                        Image(systemName: "speaker.fill")
-                        VolumeSlider().frame(height: 30)
-                        Image(systemName: "speaker.wave.3.fill")
-                    }
-                    .font(.caption).foregroundStyle(.white.opacity(0.55))
-                    .padding(.bottom, 18)
-
-                    HStack {
-                        toggleButton(.lyrics, "quote.bubble")
-                        Spacer()
-                        SleepMenu()
-                        Spacer()
-                        RoutePicker().frame(width: 30, height: 30)
-                        Spacer()
-                        SpeedMenu()
-                        Spacer()
-                        toggleButton(.queue, "list.bullet")
-                    }
-                    .font(.title3)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, wide ? 48 : 28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal, 28)
             } else {
                 Placeholder(icon: "music.note", title: "Rien en lecture")
             }
@@ -120,10 +79,83 @@ struct PlayerView: View {
         .interactiveDismissDisabled()
         .presentationDragIndicator(.hidden)
         .presentationBackground(.clear)
+        #if DEBUG
+        .onAppear {
+            if CommandLine.arguments.contains("lecteur-paroles") { page = .lyrics }
+            if CommandLine.arguments.contains("lecteur-file") { page = .queue }
+        }
+        #endif
         .task(id: p.current?.song.id) {
             guard let cur = p.current else { return }
             if let c = await app.covers.palette(for: cur.song, local: app.localTrack(for: cur.song)) { colors = c }
         }
+    }
+
+    private func cover(_ song: Song) -> some View {
+        let playing = app.player.isPlaying
+        return GeometryReader { g in
+            CoverView(song: song, size: min(g.size.width, g.size.height), corner: 12)
+                .scaleEffect(playing ? 1 : 0.8)
+                .shadow(color: .black.opacity(playing ? 0.4 : 0.2), radius: playing ? 28 : 14, y: playing ? 14 : 6)
+                .animation(.spring(response: 0.45, dampingFraction: 0.68), value: playing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.vertical, 12)
+    }
+
+    /// Paroles ou file : sous le titre, ou à droite du lecteur sur un iPad en paysage.
+    private func sidePage(_ song: Song, _ local: LocalTrack?) -> some View {
+        Group {
+            if page == .lyrics { LyricsView(song: song, local: local) } else { QueueView() }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Progression, lecture, volume et boutons du bas.
+    @ViewBuilder private var controls: some View {
+        let p = app.player!
+        // Vue à part : la position change 4 fois par seconde, seule la barre se redessine (pas tout le lecteur)
+        LiveScrubBar().padding(.bottom, 14)
+
+        HStack {
+            Spacer()
+            Button { p.previous() } label: { Image(systemName: "backward.fill").font(.system(size: 32)) }
+            Spacer()
+            Button { p.toggle() } label: {
+                Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 46)).frame(width: 70, height: 60)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            Spacer()
+            Button { p.next() } label: { Image(systemName: "forward.fill").font(.system(size: 32)) }
+            Spacer()
+        }
+        .foregroundStyle(.white)
+        .buttonStyle(.plain)
+        .padding(.bottom, 18)
+
+        HStack(spacing: 10) {
+            Image(systemName: "speaker.fill")
+            VolumeSlider().frame(height: 30)
+            Image(systemName: "speaker.wave.3.fill")
+        }
+        .font(.caption).foregroundStyle(.white.opacity(0.55))
+        .padding(.bottom, 18)
+
+        HStack {
+            toggleButton(.lyrics, "quote.bubble")
+            Spacer()
+            SleepMenu()
+            Spacer()
+            RoutePicker().frame(width: 30, height: 30)
+            Spacer()
+            SpeedMenu()
+            Spacer()
+            toggleButton(.queue, "list.bullet")
+        }
+        .font(.title3)
+        .foregroundStyle(.white.opacity(0.7))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
     }
 
     /// Glisser vers le bas : le lecteur suit le doigt, se ferme au-delà de 120 pt ou d'un geste vif, sinon revient.

@@ -132,7 +132,7 @@ struct DeleteSongMenu: View {
     var body: some View {
         Menu {
             Button(role: .destructive) { app.deleteTracks([id]) } label: { Label("Confirmer la suppression", systemImage: "trash") }
-        } label: { Label("Supprimer de l'iPhone", systemImage: "trash") }
+        } label: { Label("Supprimer de l'\(DeviceWord.name)", systemImage: "trash") }
     }
 }
 
@@ -309,6 +309,7 @@ struct CollectionHeader: View {
                     if let shuffle { Button(action: shuffle) { Label("Aléatoire", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(.bordered) }
                 }
                 .controlSize(.large)
+                .frame(maxWidth: 440)   // iPad : pas de boutons larges comme l'écran
             }
         }
         .frame(maxWidth: .infinity)

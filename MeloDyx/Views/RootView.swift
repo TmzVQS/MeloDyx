@@ -12,6 +12,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var app = app
         tabs
+        .modifier(SidebarOnPad())
         .modifier(DockedMiniPlayer(show: app.player.current != nil))
         .environment(\.playerNamespace, playerNS)
         .overlay(alignment: .top) { banners }
@@ -40,6 +41,10 @@ struct RootView: View {
         // Captures du simulateur : -meloEcran accueil|recherche|biblio|reglages|lecteur|playlist:<nom>
         .task {
             let a = CommandLine.arguments
+            // iPad : -meloPaysage tourne l'écran
+            if a.contains("-meloPaysage"), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { print("MELOTEST paysage refusé : \($0.localizedDescription)") }
+            }
             guard let i = a.firstIndex(of: "-meloEcran"), i + 1 < a.count else { return }
             let e = a[i + 1]
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -48,7 +53,7 @@ struct RootView: View {
             case "biblio": tab = .library
             case "telecharger": tab = .downloads
             case "reglages", "retires", "doublons": app.showSettings = true
-            case "lecteur": app.showPlayer = true
+            case "lecteur", "lecteur-paroles", "lecteur-file": app.showPlayer = true
             case "jumeler":
                 app.showSettings = true
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -186,6 +191,13 @@ struct RouteView: View {
         case .online(let key, let title): BrowsePageView(key: key, title: title)
         case .search(let q): SearchView(initial: q)
         }
+    }
+}
+
+/// iPad : les onglets en haut peuvent s'ouvrir en barre latérale, comme dans Musique d'Apple.
+private struct SidebarOnPad: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *), UIDevice.current.userInterfaceIdiom == .pad { content.tabViewStyle(.sidebarAdaptable) } else { content }
     }
 }
 

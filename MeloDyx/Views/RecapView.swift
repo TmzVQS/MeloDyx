@@ -8,6 +8,7 @@ struct RecapView: View {
     @Environment(AppModel.self) private var app
     @State private var period: RecapPeriod = .MONTH
     @State private var recap: Recap?
+    @Environment(\.horizontalSizeClass) private var hSize
 
     var body: some View {
         ScrollView {
@@ -26,8 +27,12 @@ struct RecapView: View {
                 } else { ProgressView().frame(maxWidth: .infinity) }
             }
             .padding()
+            .frame(maxWidth: 900).frame(maxWidth: .infinity)
         }
         .navigationTitle("Ton récap")
+        #if DEBUG
+        .defaultScrollAnchor(CommandLine.arguments.contains("-meloBas") ? .bottom : .top)
+        #endif
         .task(id: period) {
             let log = app.history.listens, stats = Array(app.history.stats.values), lib = app.library.displayTracks, p = period
             recap = await Task.detached { RecapCalculator.compute(p, log: log, stats: stats, library: lib) }.value
@@ -35,7 +40,7 @@ struct RecapView: View {
     }
 
     @ViewBuilder private func content(_ r: Recap) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: hSize == .regular ? 3 : 2), spacing: 12) {
             tile("\(r.minutes.listenTime)", "temps d'écoute", compare(r))
             tile("\(r.listens)", "écoutes")
             tile("\(r.activeDays)", "jours d'écoute")
@@ -79,7 +84,7 @@ struct RecapView: View {
         }
         if !r.decades.isEmpty {
             section("Décennies") {
-                ForEach(r.decades.prefix(6), id: \.decade) { d in LabeledContent("Années \(d.decade % 100 == 0 ? "\(d.decade)" : "\(d.decade % 100)")", value: "\(d.count) écoutes") }
+                ForEach(r.decades.prefix(6), id: \.decade) { d in LabeledContent("Années " + String(d.decade), value: "\(d.count) écoutes") }
             }
         }
         if let b = r.bestDay {

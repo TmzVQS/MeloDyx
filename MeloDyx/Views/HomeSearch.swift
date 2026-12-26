@@ -7,6 +7,7 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AppModel.self) private var app
     @State private var online: OnlinePage?
+    @State private var debugRecap = false
 
     var body: some View {
         ScrollView {
@@ -42,6 +43,10 @@ struct HomeView: View {
             .padding(.vertical)
         }
         .navigationTitle("Accueil")
+        #if DEBUG
+        .navigationDestination(isPresented: $debugRecap) { RecapView() }
+        .task { if CommandLine.arguments.contains("recap") { try? await Task.sleep(nanoseconds: 1_000_000_000); debugRecap = true } }
+        #endif
         .task { if online == nil { online = try? await InnerTube.shared.home() } }
         .refreshable {
             online = try? await InnerTube.shared.home()

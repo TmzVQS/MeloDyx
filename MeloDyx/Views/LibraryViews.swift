@@ -5,6 +5,7 @@ import SwiftUI
 /// Téléchargés), puis les derniers albums ajoutés.
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var hSize
     @State private var debugPlaylist: String?
     @State private var debugSongs = false
 
@@ -23,12 +24,17 @@ struct LibraryView: View {
                     .buttonStyle(.plain)
                 if !recent.isEmpty {
                     Text("Ajouts récents").font(.title2.bold()).padding(.horizontal).padding(.top, 26).padding(.bottom, 12)
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
+                    LazyVGrid(columns: hSize == .regular ? [GridItem(.adaptive(minimum: 170), spacing: 20)]
+                              : [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 20) {
                         ForEach(recent) { a in
                             NavigationLink { LocalAlbumView(album: a) } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    CoverView(local: a.tracks[0], size: 170, corner: 8)
-                                        .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                                    if hSize == .regular {
+                                        GeometryReader { g in CoverView(local: a.tracks[0], size: g.size.width, corner: 8) }.aspectRatio(1, contentMode: .fit)
+                                    } else {
+                                        CoverView(local: a.tracks[0], size: 170, corner: 8)
+                                            .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                                    }
                                     Text(a.name).font(.subheadline).lineLimit(1)
                                     Text(a.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                                 }
@@ -131,13 +137,14 @@ struct SongsList: View {
         let tracks = app.librarySongs(filter: filter)
         List(selection: editing ? $selection : nil) {
             if tracks.isEmpty {
-                Placeholder(icon: "music.note", title: "Aucun morceau sur l'iPhone",
+                Placeholder(icon: "music.note", title: "Aucun morceau sur l'\(DeviceWord.name)",
                             text: "Télécharge des titres, reçois-les de tes autres appareils, ou glisse des fichiers dans « MeloDyx » avec l'app Fichiers.")
             } else {
                 HStack {
                     Button { app.play(tracks) } label: { PlayLabel().frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                     Button { app.play(tracks, shuffled: true) } label: { Label("Aléatoire", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 }
+                .frame(maxWidth: 440)
                 .listRowSeparator(.hidden)
                 Text("\(tracks.count) morceaux · \(app.library.totalBytes.fileSize)").font(.caption).foregroundStyle(.secondary)
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
@@ -173,7 +180,7 @@ struct SongsList: View {
                 } delete: {
                     confirmDelete = true
                 }
-                .confirmationDialog(songs.count == 1 ? "Supprimer ce morceau de l'iPhone ?" : "Supprimer ces \(songs.count) morceaux de l'iPhone ?",
+                .confirmationDialog(songs.count == 1 ? "Supprimer ce morceau de l'\(DeviceWord.name) ?" : "Supprimer ces \(songs.count) morceaux de l'\(DeviceWord.name) ?",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Supprimer", role: .destructive) { app.deleteTracks(selection); selection = []; editing = false }
                     Button("Annuler", role: .cancel) {}
@@ -259,7 +266,15 @@ struct Tile<Cover: View>: View {
     }
 }
 
-private let tileColumns = [GridItem(.adaptive(minimum: 104), spacing: 12, alignment: .top)]
+/// Grille de cases : trois par ligne sur iPhone, plus grandes sur iPad.
+struct TileGrid<Content: View>: View {
+    @Environment(\.horizontalSizeClass) private var hSize
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: hSize == .regular ? 150 : 104), spacing: hSize == .regular ? 18 : 12, alignment: .top)],
+                  spacing: hSize == .regular ? 22 : 16, content: content)
+    }
+}
 
 struct SongsGrid: View {
     @Environment(AppModel.self) private var app
@@ -271,8 +286,8 @@ struct SongsGrid: View {
     var body: some View {
         let tracks = app.librarySongs(filter: filter)
         ScrollView {
-            if tracks.isEmpty { Placeholder(icon: "music.note", title: "Aucun morceau sur l'iPhone") }
-            LazyVGrid(columns: tileColumns, spacing: 16) {
+            if tracks.isEmpty { Placeholder(icon: "music.note", title: "Aucun morceau sur l'\(DeviceWord.name)") }
+            TileGrid {
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
                     let picked = selection.contains(t.id)
                     Button {
@@ -331,7 +346,7 @@ struct SongsGrid: View {
                 } delete: {
                     confirmDelete = true
                 }
-                .confirmationDialog(songs.count == 1 ? "Supprimer ce morceau de l'iPhone ?" : "Supprimer ces \(songs.count) morceaux de l'iPhone ?",
+                .confirmationDialog(songs.count == 1 ? "Supprimer ce morceau de l'\(DeviceWord.name) ?" : "Supprimer ces \(songs.count) morceaux de l'\(DeviceWord.name) ?",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Supprimer", role: .destructive) { app.deleteTracks(selection); selection = []; editing = false }
                     Button("Annuler", role: .cancel) {}
@@ -374,7 +389,7 @@ struct ArtistsGrid: View {
         let list = app.localArtists.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
         ScrollView {
             if list.isEmpty { Placeholder(icon: "person.2", title: "Aucun artiste") }
-            LazyVGrid(columns: tileColumns, spacing: 16) {
+            TileGrid {
                 ForEach(list, id: \.name) { a in
                     NavigationLink { LocalArtistView(name: a.name, tracks: a.tracks) } label: {
                         Tile(title: a.name, subtitle: "\(a.tracks.count) morceau(x)") { w in CoverView(local: a.tracks[0], size: w, corner: w / 2, symbol: "person.fill") }
@@ -397,8 +412,8 @@ struct PlaylistsGrid: View {
                 Button { app.sheet = .newPlaylist([]) } label: { Label("Nouvelle", systemImage: "plus").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 Button { app.sheet = .importLink } label: { Label("Importer", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
             }
-            .padding(.horizontal)
-            LazyVGrid(columns: tileColumns, spacing: 16) {
+            .frame(maxWidth: 440).padding(.horizontal)
+            TileGrid {
                 ForEach([(SmartPlaylists.autoRecent, "Écoutés récemment", "clock"), (SmartPlaylists.autoTop, "Les plus écoutés", "flame"),
                          (SmartPlaylists.autoAdded, "Ajoutés récemment", "sparkles")], id: \.0) { id, name, icon in
                     NavigationLink { AutoPlaylistView(id: id, name: name) } label: {
@@ -558,7 +573,7 @@ struct LocalArtistView: View {
 
     var body: some View {
         List {
-            CollectionHeader(song: tracks[0].song, title: name, detail: "\(tracks.count) morceau(x) sur l'iPhone", round: true,
+            CollectionHeader(song: tracks[0].song, title: name, detail: "\(tracks.count) morceau(x) sur l'\(DeviceWord.name)", round: true,
                              play: { app.play(tracks) }, shuffle: { app.play(tracks, shuffled: true) })
                 .listRowSeparator(.hidden)
             if let onlineID {

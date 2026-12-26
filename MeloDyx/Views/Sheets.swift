@@ -254,7 +254,7 @@ struct AppleMusicImportView: View {
         List {
             switch status {
             case .authorized:
-                if lists.isEmpty { Text("Aucune playlist Apple Music sur cet iPhone (la bibliothèque Apple Music doit être synchronisée).").foregroundStyle(.secondary) }
+                if lists.isEmpty { Text("Aucune playlist Apple Music sur cet \(DeviceWord.name) (la bibliothèque Apple Music doit être synchronisée).").foregroundStyle(.secondary) }
                 Toggle("Télécharger les titres", isOn: $download)
                 ForEach(lists, id: \.persistentID) { p in
                     Button {
@@ -528,10 +528,10 @@ struct OnboardingView: View {
                 row("arrow.triangle.2.circlepath", "Synchronise playlists et morceaux avec MeloDyx sur ton téléphone Android ou ton ordinateur, par le Wi-Fi.")
                 row("chart.bar", "Envoie tes statistiques d'écoute à DomoTech sur l'ordinateur.")
             }
-            .padding(.horizontal)
+            .padding(.horizontal).frame(maxWidth: 560)
             Spacer()
             Button { app.settings.onboardingDone = true } label: { Text("C'est parti").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).controlSize(.large).padding(.horizontal)
+                .buttonStyle(.borderedProminent).controlSize(.large).padding(.horizontal).frame(maxWidth: 460)
             Text("Tu as déjà MeloDyx ailleurs ? Réglages › Mes appareils, pour tout récupérer.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
         }
