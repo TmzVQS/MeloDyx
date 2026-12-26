@@ -386,7 +386,14 @@ final class SyncCoordinator {
 
         func syncWanted(from theirs: [TrackInfo]) async -> [TrackInfo] {
             await MainActor.run {
-                guard let app = coordinator?.app, app.settings.sync.source != .internet else { return [] }
+                guard let app = coordinator?.app else { return [] }
+                let found = LostTracks.match(mine: app.library.tracks, theirs: theirs)
+                if !found.isEmpty {
+                    app.library.adopt(found)
+                    for (old, t) in found { app.playlists.relink(old, to: t.id); app.history.relink(old, to: t.id); app.player.relink(old, to: t.id) }
+                    app.downloads.prune()
+                }
+                guard app.settings.sync.source != .internet else { return [] }
                 // Pas ce qu'on a supprimé (ici ou ailleurs) depuis que l'autre appareil l'a
                 let theirs = theirs.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.dur, added: $0.added) }
                 let songs = app.library.songIndex

@@ -167,6 +167,32 @@ public struct SongIndex: Sendable {
     }
 }
 
+/// Fichiers dont l'origine est perdue (« local:… » : dossier recopié d'une autre installation, bibliothèque refaite) mais
+/// que l'autre appareil connaît : même nom de fichier, ou même titre et artiste, et même durée à 3 s près.
+/// Sans ça, le titre restait « à télécharger » pour toujours alors que son fichier est là.
+public enum LostTracks {
+    /// Ancien identifiant → fiche de l'autre appareil. Chaque identifiant ne sert qu'une fois.
+    public static func match(mine: [LocalTrack], theirs: [TrackInfo]) -> [String: TrackInfo] {
+        let lost = mine.filter { $0.id.hasPrefix(Song.localPrefix) }
+        guard !lost.isEmpty else { return [:] }
+        func stem(_ n: String) -> String { (n as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping.lowercased() }
+        func song(_ t: String, _ a: String) -> String { "\(t)|\(a)".precomposedStringWithCanonicalMapping.lowercased() }
+        var used = Set(mine.map(\.id)), byStem: [String: [TrackInfo]] = [:], bySong: [String: [TrackInfo]] = [:]
+        for t in theirs where !t.id.hasPrefix(Song.localPrefix) && !used.contains(t.id) {
+            byStem[stem(t.name), default: []].append(t)
+            if !t.title.isEmpty { bySong[song(t.title, t.artist), default: []].append(t) }
+        }
+        var out: [String: TrackInfo] = [:]
+        for m in lost {
+            func fits(_ t: TrackInfo) -> Bool { !used.contains(t.id) && t.dur > 0 && abs(t.dur - m.durationSec) <= 3 }
+            guard let t = byStem[stem(m.fileName)]?.first(where: fits) ?? bySong[song(m.title, m.artist)]?.first(where: fits) else { continue }
+            used.insert(t.id)
+            out[m.id] = t
+        }
+        return out
+    }
+}
+
 /// Ce qu'un appareil veut recevoir parmi les morceaux d'un autre.
 public enum SyncWants {
     public static func wanted(scope: TrackScope, mine: Set<String>, songs: SongIndex = SongIndex(), theirs: [TrackInfo], playlists: [LocalPlaylist],

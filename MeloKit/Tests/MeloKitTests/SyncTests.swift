@@ -54,6 +54,29 @@ final class FakeHost: SyncHost, @unchecked Sendable {
 
 final class SyncTests: XCTestCase {
 
+    /// Un fichier sans origine retrouve son identifiant ; ni une autre version, ni un titre déjà là.
+    func testLostTracksFindTheirIdentity() {
+        func t(_ id: String, _ file: String, _ title: String, _ artist: String, _ dur: Int) -> LocalTrack { LocalTrack(id: id, fileName: file, title: title, artist: artist, durationSec: dur) }
+        let mine = [t("local:1", "The Groupe - Été.m4a", "Été", "Le Groupe & Co", 171), t("local:2", "x.m4a", "Nuit", "Lune", 200),
+                    t("local:3", "Live.m4a", "Live", "A", 300), t("deja", "Là.m4a", "Là", "B", 100), t("local:4", "Là.m4a", "Là", "B", 100)]
+        let theirs = [t("A", "The Groupe - E\u{301}te\u{301}.opus", "Été", "Le Groupe", 172), t("B", "Lune - Nuit.opus", "Nuit", "Lune", 201),
+                      t("C", "Live.opus", "Live", "A", 200), t("deja", "Là.opus", "Là", "B", 100)].map { TrackInfo($0) }
+        XCTAssertEqual(LostTracks.match(mine: mine, theirs: theirs).mapValues(\.id), ["local:1": "A", "local:2": "B"])
+    }
+
+    /// Sur une copie de vraies listes (MELO_IPAD, MELO_MAC, MELO_LISTE), seulement à la demande.
+    func testLostTracksOnCopies() throws {
+        let e = ProcessInfo.processInfo.environment
+        guard let a = e["MELO_IPAD"], let b = e["MELO_MAC"], let c = e["MELO_LISTE"] else { throw XCTSkip("à la demande") }
+        func load(_ p: String) throws -> [LocalTrack] { try JSONDecoder().decode([LocalTrack].self, from: Data(contentsOf: URL(fileURLWithPath: p))) }
+        let mine = try load(a), t0 = Date()
+        let found = LostTracks.match(mine: mine, theirs: try load(b).map { TrackInfo($0) })
+        let ids = Set(mine.map { found[$0.id]?.id ?? $0.id })
+        let jobs = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: c))) as! [[String: Any]]
+        let left = jobs.filter { !ids.contains(($0["song"] as! [String: Any])["id"] as! String) }.count
+        print("RETROUVÉS \(found.count) sur \(mine.filter { $0.id.hasPrefix("local:") }.count), encore en attente \(left) sur \(jobs.count), \(Int(Date().timeIntervalSince(t0) * 1000)) ms, identifiants uniques \(ids.count == mine.count)")
+    }
+
     func testPairAndSyncBothWays() async throws {
         let computer = FakeHost(name: "Mac")
         let iphone = FakeHost(name: "iPhone")

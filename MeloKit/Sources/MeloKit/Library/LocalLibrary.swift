@@ -168,6 +168,20 @@ public final class LocalLibrary {
         persist()
     }
 
+    /// Redonne leur identité à des fichiers retrouvés chez un autre appareil (voir [LostTracks]), en un seul enregistrement.
+    public func adopt(_ found: [String: TrackInfo]) {
+        guard !found.isEmpty else { return }
+        tracks = tracks.map { t in
+            guard let i = found[t.id] else { return t }
+            var n = t
+            n.id = i.id
+            n.addedAt = i.added > 0 ? i.added : t.addedAt
+            n.thumbnailUrl = t.thumbnailUrl ?? i.thumb
+            return n
+        }
+        persist()
+    }
+
     /// Supprime le fichier et sa fiche.
     public func delete(_ ids: Set<String>) {
         for t in tracks where ids.contains(t.id) { try? FileManager.default.removeItem(at: url(of: t)) }
