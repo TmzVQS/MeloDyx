@@ -52,6 +52,7 @@ final class SyncCoordinator {
                 if received { self.receivedInBackground += 1 }
             }
         }
+        bg.onReturn = { [weak self] n in self?.app.say("\(n) morceau\(n > 1 ? "x reçus" : " reçu") pendant ton absence") }
         discovery.onChange = { [weak self] found in Task { @MainActor in self?.found(found) } }
     }
 

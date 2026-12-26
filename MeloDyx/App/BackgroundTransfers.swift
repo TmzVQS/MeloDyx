@@ -17,6 +17,15 @@ final class TransferMonitor {
     fileprivate(set) var received = 0
     fileprivate(set) var failed = 0
     fileprivate(set) var sending = 0
+    /// Notifications refusées ou pas encore demandées : dit dans « À télécharger », sinon rien n'apparaît et on ne sait pas pourquoi.
+    var notificationsOff = false
+
+    func checkNotifications() async {
+        let s = await UNUserNotificationCenter.current().notificationSettings()
+        let off = s.authorizationStatus == .denied || s.authorizationStatus == .notDetermined || s.alertSetting == .disabled
+        UserDefaults.standard.set("\(s.authorizationStatus.rawValue)-\(s.alertSetting.rawValue)", forKey: "notifEtat")
+        if notificationsOff != off { notificationsOff = off }
+    }
     var total: Int { received + failed + remaining.count }
     /// Titres de la liste « À télécharger » qui ne sont pas déjà en train d'arriver (sinon comptés deux fois).
     func waiting(_ jobs: [DownloadJob]) -> [DownloadJob] {
@@ -38,6 +47,8 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
     var receive: (@Sendable (TrackInfo, URL) async -> Bool)?
     /// Un transfert s'est terminé (pour rafraîchir l'affichage et compter).
     var onFinish: (@Sendable (_ received: Bool) -> Void)?
+    /// Retour dans l'appli : morceaux reçus pendant l'absence.
+    var onReturn: ((Int) -> Void)?
 
     private let lock = NSLock()
     private var running = Set<String>()
@@ -51,8 +62,11 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
     /// Dernier signe de vie de chaque ordinateur (adresse) : tant qu'il envoie, sa file d'attente n'est pas bloquée.
     private var alive: [String: TimeInterval] = (UserDefaults.standard.dictionary(forKey: "lotVivant") as? [String: TimeInterval]) ?? [:]
     private var refreshPlanned = false
-    /// Notification déjà montrée pour ce lot : les fois suivantes elle est remplacée sans bandeau.
+    /// Appli quittée pendant ce lot : une notification dira quand il est fini.
     private var announced = false
+    /// Dernier bandeau, et nombre reçu au moment de quitter l'appli.
+    private var lastBanner = Date.distantPast
+    private var receivedAtExit: Int?
     private var ended = false
 
     private lazy var session: URLSession = {
@@ -126,11 +140,11 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
     private static let noticeID = "transferts-arriere-plan"
 
     /// Appli quittée : une notification dit que ça continue (iOS ne réveille pas l'appli à chaque morceau : le nombre
-    /// est celui du départ). Une seule par lot avec bandeau.
+    /// est celui du départ). Bandeau à chaque sortie, sauf allers-retours en moins de 30 s.
     func enterBackground() {
         let (left, first) = lock.withLock { () -> (Int, Bool) in
-            let f = !announced
-            if !incoming.isEmpty { announced = true }
+            let f = Date().timeIntervalSince(lastBanner) > 30
+            if !incoming.isEmpty { announced = true; receivedAtExit = received; if f { lastBanner = Date() } }
             return (incoming.count, f)
         }
         guard left > 0 else { return }
@@ -141,6 +155,13 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
         let c = UNUserNotificationCenter.current()
         c.removeDeliveredNotifications(withIdentifiers: [Self.noticeID])
         c.removePendingNotificationRequests(withIdentifiers: [Self.noticeID])
+        Task { await TransferMonitor.shared.checkNotifications() }
+        // iOS remet maintenant ce qui est arrivé pendant l'absence : compté une fois rangé
+        guard let before = lock.withLock({ () -> Int? in let b = receivedAtExit; receivedAtExit = nil; return b }) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            let n = self.lock.withLock { self.received } - before
+            if n > 0 { self.onReturn?(n) }
+        }
     }
 
     /// Plus rien à recevoir alors que l'appli n'est pas à l'écran.

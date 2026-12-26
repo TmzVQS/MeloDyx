@@ -1,5 +1,6 @@
 import MeloKit
 import SwiftUI
+import UserNotifications
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
@@ -264,11 +265,24 @@ private struct TransfersSection: View {
                 }
                 NavigationLink { IncomingTracksView() } label: { LabeledContent("Morceaux à venir", value: "\(t.remaining.count)") }
             }
+            if t.notificationsOff {
+                Button {
+                    Task {
+                        // Jamais demandé : la question d'iOS ; déjà refusé : la page de réglages
+                        let ok = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+                        if !ok, let u = URL(string: UIApplication.openNotificationSettingsURLString) { await UIApplication.shared.open(u) }
+                        await t.checkNotifications()
+                    }
+                } label: {
+                    Label("Les notifications sont coupées : touche ici pour voir la réception quand MéloDyx est fermé.", systemImage: "bell.slash")
+                        .font(.callout).foregroundStyle(.orange)
+                }
+            }
             if t.sending > 0 { LabeledContent("À envoyer à tes appareils", value: "\(t.sending)") }
             if t.failed > 0 {
                 Text("\(t.failed) pas reçu(s) : redemandés à la prochaine synchronisation.").font(.caption).foregroundStyle(.orange)
             }
-        } header: { Text("Depuis tes appareils") } footer: {
+        } header: { Text("Depuis tes appareils").task { await t.checkNotifications() } } footer: {
             Text("Ça continue tout seul, même écran verrouillé ou dans une autre appli, tant que l'autre appareil est allumé sur le même Wi-Fi. Ne ferme pas MéloDyx en le balayant vers le haut : iOS arrêterait tout.")
         }
     }
