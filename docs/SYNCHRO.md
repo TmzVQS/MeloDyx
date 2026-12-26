@@ -61,7 +61,7 @@ Les corps marqués 🔒 sont chiffrés en AES-256-GCM avec la clé : `nonce (12)
 | `POST /v1/synchro` | 🔒 sauvegarde `melodyx-backup` de l'appelant (sans pochettes) | 🔒 résultat fusionné (l'appelé l'applique aussi) |
 | `GET /v1/morceaux` | — | 🔒 `[TrackInfo]` |
 | `POST /v1/souhaits` | 🔒 `[TrackInfo]` de l'appelant | 🔒 `[identifiants]` que l'appelé veut recevoir |
-| `GET /v1/alertes` | — | 🔒 `{code: "robot" ou "outils", message, depuis (ms), enFile}` ou `{}` : problème de téléchargement de l'appelé, notifié par les téléphones (404 sur les anciennes versions) |
+| `GET /v1/alertes` | — | 🔒 `{code: "robot" ou "outils", message, depuis (ms), enFile}` ou `{}` : problème de téléchargement de l'appelé, notifié par les téléphones (404 sur les anciennes versions). En plus, `echecs: [{id, raison}]` si des titres demandés n'ont pas pu être téléchargés |
 | `GET /v1/morceaux/{id}?formats=m4a,mp3` | — | le fichier (en clair), en-tête `X-Melo-Name` ; 404 si absent ou format impossible |
 | `PUT /v1/morceaux/{id}` | le fichier, en-tête `X-Melo-Info` = base64url(JSON `TrackInfo`) | 201 reçu, 409 refusé |
 
