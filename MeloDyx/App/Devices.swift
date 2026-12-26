@@ -331,7 +331,8 @@ final class SyncCoordinator {
     var alerts: [String: SyncService.PeerAlert] = [:]
 
     func checkAlert(_ p: Peer) async {
-        let a = await service.alert(from: p)
+        let (a, failures) = await service.alert(from: p)
+        app.downloads.markFailed(failures, by: p.name)
         alerts[p.id] = a
         let id = "alerte-\(p.id)"
         guard let a else { Notifier.resolved(id: id); return }

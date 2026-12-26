@@ -18,6 +18,12 @@ final class TransferMonitor {
     fileprivate(set) var failed = 0
     fileprivate(set) var sending = 0
     var total: Int { received + failed + remaining.count }
+    /// Titres de la liste « À télécharger » qui ne sont pas déjà en train d'arriver (sinon comptés deux fois).
+    func waiting(_ jobs: [DownloadJob]) -> [DownloadJob] {
+        guard !jobs.isEmpty, !remaining.isEmpty else { return jobs }
+        let ids = Set(remaining.map(\.id))
+        return jobs.filter { !ids.contains($0.id) }
+    }
 }
 
 /// Morceaux échangés avec les autres appareils par la session d'arrière-plan d'iOS : le système les termine
@@ -45,6 +51,9 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
     /// Dernier signe de vie de chaque ordinateur (adresse) : tant qu'il envoie, sa file d'attente n'est pas bloquée.
     private var alive: [String: TimeInterval] = (UserDefaults.standard.dictionary(forKey: "lotVivant") as? [String: TimeInterval]) ?? [:]
     private var refreshPlanned = false
+    /// Notification déjà montrée pour ce lot : les fois suivantes elle est remplacée sans bandeau.
+    private var announced = false
+    private var ended = false
 
     private lazy var session: URLSession = {
         let c = URLSessionConfiguration.background(withIdentifier: Self.identifier)
@@ -112,6 +121,50 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
         task.originalRequest?.url.flatMap { u in u.host.map { "\($0):\(u.port ?? 80)" } }
     }
 
+    // MARK: Notification (appli quittée pendant une réception)
+
+    private static let noticeID = "transferts-arriere-plan"
+
+    /// Appli quittée : une notification dit que ça continue (iOS ne réveille pas l'appli à chaque morceau : le nombre
+    /// est celui du départ). Une seule par lot avec bandeau.
+    func enterBackground() {
+        let (left, first) = lock.withLock { () -> (Int, Bool) in
+            let f = !announced
+            if !incoming.isEmpty { announced = true }
+            return (incoming.count, f)
+        }
+        guard left > 0 else { return }
+        notify("Réception en arrière-plan", "Encore \(left) morceau\(left > 1 ? "x" : "") : ça continue, même écran verrouillé. Ne balaie pas MéloDyx vers le haut, ça arrêterait tout.", quiet: !first)
+    }
+
+    func enterForeground() {
+        let c = UNUserNotificationCenter.current()
+        c.removeDeliveredNotifications(withIdentifiers: [Self.noticeID])
+        c.removePendingNotificationRequests(withIdentifiers: [Self.noticeID])
+    }
+
+    /// Plus rien à recevoir alors que l'appli n'est pas à l'écran.
+    private func announceEnd() {
+        let (got, bad) = lock.withLock { () -> (Int, Int) in
+            // Une seule fois par lot
+            guard !ended else { return (0, 0) }
+            ended = true
+            return (received, failed)
+        }
+        guard got > 0 else { return }
+        notify("Morceaux reçus", "\(got) morceau\(got > 1 ? "x sont arrivés" : " est arrivé") sur l'\(DeviceWord.name)." + (bad > 0 ? " \(bad) seront redemandés." : ""), quiet: false)
+    }
+
+    private func notify(_ title: String, _ body: String, quiet: Bool) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        c.interruptionLevel = quiet ? .passive : .active
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.noticeID, content: c,
+            // 2 s après : pendant la fermeture même de l'appli, iOS la range sans la montrer
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)))
+    }
+
     /// Un transfert vit : son ordinateur répond.
     private func markAlive(_ task: URLSessionTask) {
         guard let h = Self.server(task) else { return }
@@ -155,7 +208,7 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
         let t = session.downloadTask(with: request)
         t.taskDescription = Self.encode(kind: "get", info: info)
         lock.withLock {
-            if incoming.isEmpty { received = 0; failed = 0; saveBatch() }
+            if incoming.isEmpty { received = 0; failed = 0; announced = false; ended = false; saveBatch() }
             incoming[t.taskIdentifier] = info
             running.insert(info.id)
         }
@@ -215,21 +268,30 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
             running.remove(d.info.id)
             outgoing.remove(task.taskIdentifier)
             progress[task.taskIdentifier] = nil
-            // Annulé par [cancelStale] : déjà retiré, ni reçu ni raté
-            if incoming.removeValue(forKey: task.taskIdentifier) != nil {
+            incoming[task.taskIdentifier] = nil
+            // Compté même si l'appli vient d'être relancée par iOS ; annulé (par [cancelStale]) : ni reçu ni raté
+            if d.kind == "get", (error as? URLError)?.code != .cancelled {
                 if ok { received += 1 } else { failed += 1 }
                 if code > 0 { markAlive(task) }
                 saveBatch()
             }
         }
         refresh()
+        // Appli encore éveillée en arrière-plan (musique en cours…) : iOS n'appelle pas « urlSessionDidFinishEvents »
+        if d.kind == "get", lock.withLock({ incoming.isEmpty && announced }) {
+            DispatchQueue.main.async { if UIApplication.shared.applicationState == .background { self.announceEnd() } }
+        }
         if d.kind == "put", error == nil, let h = task.response as? HTTPURLResponse, (200..<300).contains(h.statusCode) { onFinish?(false) }
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        DispatchQueue.main.async {
-            self.systemCompletion?()
-            self.systemCompletion = nil
+        session.getAllTasks { tasks in
+            let more = tasks.contains { ($0.state == .running || $0.state == .suspended) && Self.decode($0.taskDescription)?.kind == "get" }
+            DispatchQueue.main.async {
+                if !more, UIApplication.shared.applicationState == .background { self.announceEnd() }
+                self.systemCompletion?()
+                self.systemCompletion = nil
+            }
         }
     }
 

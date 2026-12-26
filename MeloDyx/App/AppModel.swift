@@ -508,7 +508,8 @@ final class AppModel {
     /// Au lancement et à chaque retour au premier plan.
     func onActive() {
         runDebugCommandOnce()
-        Notifier.askPermission()
+        // Au premier lancement, demandé après l'écran de bienvenue et pas par-dessus
+        if settings.onboardingDone { Notifier.askPermission() }
         refreshSiriNames()
         BackgroundTransfers.shared.refresh()
         downloads.pump()

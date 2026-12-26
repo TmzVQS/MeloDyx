@@ -15,6 +15,7 @@ struct DownloadJob: Identifiable, Hashable, Codable {
     var playlistID: String?
     /// Mise en file (nil : avant la 1.4.3).
     var queuedAt: Millis? = nowMillis()
+    var failed: Bool { if case .failed = state { true } else { false } }
     var requestedBy: String? { if case .requested(let n) = state { n } else { nil } }
 }
 
@@ -94,9 +95,32 @@ final class DownloadManager {
     }
 
     /// Demandés à un ordinateur : la liste montre lequel.
+    /// Un échec reste affiché tant qu'on ne relance pas soi-même (l'ordinateur réessaie de son côté, de moins en moins souvent).
     func markRequested(_ ids: [String], by name: String) {
         let set = Set(ids)
-        change { l in for i in l.indices where set.contains(l[i].id) && !running.contains(l[i].id) { l[i].state = .requested(name) } }
+        change { l in
+            for i in l.indices where set.contains(l[i].id) && !running.contains(l[i].id) {
+                if case .failed = l[i].state { continue }
+                l[i].state = .requested(name)
+            }
+        }
+    }
+
+    /// Titres que l'ordinateur n'arrive pas à télécharger, avec la raison : avant, ils restaient « Demandé à … » pour toujours.
+    func markFailed(_ reasons: [String: String], by name: String) {
+        guard !reasons.isEmpty else { return }
+        change { l in
+            for i in l.indices where !running.contains(l[i].id) {
+                if let r = reasons[l[i].id] { l[i].state = .failed("\(name) n'y arrive pas (\(r))") }
+            }
+        }
+    }
+
+    /// « Ne plus demander » : retiré de la liste et des playlists (sinon « Télécharger tout ce qui manque » le redemande).
+    func giveUp(_ id: String) {
+        for p in app.playlists.all where !p.isSmart && p.entries.contains(where: { $0.id == id }) { app.playlists.remove(p.id, ids: [id]) }
+        cancel(id)
+        app.say("Retiré de tes playlists")
     }
 
     /// Retire ce qui est arrivé sur l'iPhone (reçu d'un appareil, même sous un autre identifiant).
@@ -155,6 +179,7 @@ final class DownloadManager {
     func retryFailed() {
         change { l in for i in l.indices { if case .failed = l[i].state { l[i].state = .waiting } } }
         pump()
+        if app.settings.sync.source != .internet { Task { await app.sync.askComputers(force: true) } }
     }
 
     func setPaused(_ p: Bool) { app.settings.downloadsPaused = p; pump() }

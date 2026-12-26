@@ -87,7 +87,7 @@ struct RootView: View {
                 Tab("Accueil", systemImage: "house.fill", value: MainTab.home) { stack(.home, profile: true) { HomeView() } }
                 Tab("Bibliothèque", systemImage: "square.stack.fill", value: MainTab.library) { stack(.library, profile: true) { LibraryView() } }
                 Tab("À télécharger", systemImage: "arrow.down.circle.fill", value: MainTab.downloads) { stack(.downloads) { DownloadsView() } }
-                    .badge(app.downloads.jobs.count + TransferMonitor.shared.remaining.count)
+                    .badge(TransferMonitor.shared.waiting(app.downloads.jobs).count + TransferMonitor.shared.remaining.count)
                 Tab("Rechercher", systemImage: "magnifyingglass", value: MainTab.search, role: .search) { stack(.search) { SearchView() } }
             }
         } else {
@@ -98,7 +98,7 @@ struct RootView: View {
                     .tabItem { Label("Bibliothèque", systemImage: "square.stack.fill") }.tag(MainTab.library)
                 stack(.downloads) { DownloadsView() }
                     .tabItem { Label("À télécharger", systemImage: "arrow.down.circle.fill") }.tag(MainTab.downloads)
-                    .badge(app.downloads.jobs.count + TransferMonitor.shared.remaining.count)
+                    .badge(TransferMonitor.shared.waiting(app.downloads.jobs).count + TransferMonitor.shared.remaining.count)
                 stack(.search) { SearchView() }
                     .tabItem { Label("Rechercher", systemImage: "magnifyingglass") }.tag(MainTab.search)
             }

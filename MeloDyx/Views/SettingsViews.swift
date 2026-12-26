@@ -50,7 +50,7 @@ struct SettingsView: View {
             Section("Téléchargements") {
                 Toggle("Seulement en Wi-Fi", isOn: $s.wifiOnly).onChange(of: s.wifiOnly) { _, _ in app.downloads.pump() }
                 Stepper("\(s.parallelDownloads) à la fois", value: $s.parallelDownloads, in: 1...6)
-                NavigationLink { DownloadsView() } label: { LabeledContent("À télécharger", value: "\(app.downloads.jobs.count + TransferMonitor.shared.remaining.count)") }
+                NavigationLink { DownloadsView() } label: { LabeledContent("À télécharger", value: "\(TransferMonitor.shared.waiting(app.downloads.jobs).count + TransferMonitor.shared.remaining.count)") }
                 Text("Format : M4A (son d'origine de YouTube, lu partout sur iPhone et Mac). Les fichiers sont dans l'app Fichiers › Sur mon \(DeviceWord.name) › MéloDyx.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -295,6 +295,7 @@ struct DownloadsView: View {
         let d = app.downloads!
         let byComputer = app.settings.sync.source != .internet
         let t = TransferMonitor.shared
+        let waiting = t.waiting(d.jobs)
         List {
             if !t.remaining.isEmpty || t.sending > 0 { TransfersSection() }
             Section {
@@ -335,13 +336,13 @@ struct DownloadsView: View {
                 if d.jobs.isEmpty && t.remaining.isEmpty {
                     Placeholder(icon: "checkmark.circle", title: "Rien à télécharger", text: "Choisis « Télécharger » sur un titre, un album ou une playlist.")
                 }
-                ForEach(d.jobs) { j in
+                ForEach(waiting) { j in
                     Button { play(j) } label: {
                         HStack {
                             CoverView(song: j.song, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(j.song.title).lineLimit(1).foregroundStyle(.primary)
-                                Text("\(j.song.artist) · \(label(j.state))").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text("\(j.song.artist) · \(label(j.state))").font(.caption).foregroundStyle(j.failed ? Color.orange : .secondary).lineLimit(3)
                             }
                             Spacer()
                             if case .downloading(let p) = j.state { ProgressView(value: p).frame(width: 60) }
@@ -350,9 +351,17 @@ struct DownloadsView: View {
                     .buttonStyle(.plain)
                     .contextMenu { SongMenuItems(song: j.song, playlistID: nil) }
                     .swipeActions { Button("Retirer", role: .destructive) { d.cancel(j.id) } }
+                    if j.failed {
+                        HStack(spacing: 20) {
+                            Button("Réessayer") { d.retryFailed() }
+                            Spacer()
+                            Button("Ne plus demander", role: .destructive) { d.giveUp(j.id) }
+                        }
+                        .font(.subheadline).buttonStyle(.borderless)
+                    }
                 }
             } header: {
-                if !d.jobs.isEmpty { Text("À télécharger · \(d.jobs.count) titre(s)") }
+                if !waiting.isEmpty { Text("À télécharger · \(waiting.count) titre(s)") }
             }
         }
         .navigationTitle("À télécharger")
@@ -360,7 +369,7 @@ struct DownloadsView: View {
             if !d.jobs.isEmpty {
                 Menu {
                     Button { play(nil) } label: { Label("Tout écouter", systemImage: "play.fill") }
-                    if d.jobs.contains(where: { if case .failed = $0.state { true } else { false } }) {
+                    if d.jobs.contains(where: \.failed) {
                         Button { d.retryFailed() } label: { Label("Réessayer les échecs", systemImage: "arrow.clockwise") }
                     }
                     Button(role: .destructive) { d.cancelAll() } label: { Label("Tout retirer", systemImage: "trash") }

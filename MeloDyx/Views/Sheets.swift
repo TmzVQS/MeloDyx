@@ -579,7 +579,7 @@ struct OnboardingView: View {
             Spacer()
             Image(systemName: "music.note").font(.system(size: 64)).foregroundStyle(.white)
                 .frame(width: 120, height: 120).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 28))
-            Text("Bienvenue dans MéloDyx").font(.largeTitle.bold()).multilineTextAlignment(.center)
+            Text("Bienvenue dans MéloDyx").font(.largeTitle.bold()).multilineTextAlignment(.center).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 24)
             VStack(alignment: .leading, spacing: 14) {
                 row("magnifyingglass", "Cherche et écoute YouTube Music, sans pub.")
                 row("arrow.down.circle", "Télécharge tes titres pour les écouter hors ligne.")
@@ -588,7 +588,7 @@ struct OnboardingView: View {
             }
             .padding(.horizontal).frame(maxWidth: 560)
             Spacer()
-            Button { app.settings.onboardingDone = true } label: { Text("C'est parti").frame(maxWidth: .infinity) }
+            Button { app.settings.onboardingDone = true; Notifier.askPermission() } label: { Text("C'est parti").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent).controlSize(.large).padding(.horizontal).frame(maxWidth: 460)
             Text("Tu as déjà MeloDyx ailleurs ? Réglages › Mes appareils, pour tout récupérer.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)

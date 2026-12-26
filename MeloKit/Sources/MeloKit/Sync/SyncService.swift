@@ -288,15 +288,20 @@ public final class SyncService: @unchecked Sendable {
         public var waiting: Int
     }
 
-    public func alert(from peer: Peer) async -> PeerAlert? {
-        guard let host else { return nil }
+    /// Le problème général de l'appareil (nil : aucun), et les titres qu'il n'arrive pas à télécharger (identifiant : raison).
+    public func alert(from peer: Peer) async -> (alert: PeerAlert?, failures: [String: String]) {
+        guard let host else { return (nil, [:]) }
         let me = await host.syncMe()
         guard let res = try? await request(peer, me: me.id, key: peer.key, method: "GET", target: "/v1/alertes"),
               let plain = try? SyncProtocol.open(res.0, key: peer.key),
               let o = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
-              let code = o["code"] as? String, !code.isEmpty else { return nil }
+              !o.isEmpty else { return (nil, [:]) }
+        let failures = Dictionary((o["echecs"] as? [[String: Any]] ?? []).compactMap { e in
+            (e["id"] as? String).map { ($0, e["raison"] as? String ?? "échec") }
+        }, uniquingKeysWith: { a, _ in a })
+        guard let code = o["code"] as? String, !code.isEmpty else { return (nil, failures) }
         let since = (o["depuis"] as? NSNumber).map(\.doubleValue).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
-        return PeerAlert(code: code, message: o["message"] as? String ?? "", since: since, waiting: (o["enFile"] as? NSNumber)?.intValue ?? 0)
+        return (PeerAlert(code: code, message: o["message"] as? String ?? "", since: since, waiting: (o["enFile"] as? NSNumber)?.intValue ?? 0), failures)
     }
 
     /// Une synchronisation complète avec un appareil : listes, puis morceaux dans les deux sens.

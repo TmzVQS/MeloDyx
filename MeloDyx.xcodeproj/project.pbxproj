@@ -58,7 +58,7 @@
 		C189ACAACA20ED8D45CA00A2 /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
 		E4C3CF4B5DDC3FDE4449C321 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		E60AF6033F6C95B894F82D82 /* SiriIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriIntents.swift; sourceTree = "<group>"; };
-		"TEMP_B94F56BF-D326-4ACA-B8EE-DE3B5B021140" /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		"TEMP_56B9B38F-01AF-4F06-8A9E-2B3B5F44CCFD" /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -160,10 +160,10 @@
 			);
 			sourceTree = "<group>";
 		};
-		"TEMP_941DED83-F56E-4FC8-A38B-14C38BF0D154" /* MeloDyx-iPhone */ = {
+		"TEMP_A8B1BD72-009A-4325-97DA-A5A9D9C1810D" /* MeloDyx-iPhone */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_B94F56BF-D326-4ACA-B8EE-DE3B5B021140" /* Base.xcconfig */,
+				"TEMP_56B9B38F-01AF-4F06-8A9E-2B3B5F44CCFD" /* Base.xcconfig */,
 			);
 			path = "MeloDyx-iPhone";
 			sourceTree = "<group>";
@@ -272,7 +272,7 @@
 /* Begin XCBuildConfiguration section */
 		80F7AD19C09108E6D085A855 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_B94F56BF-D326-4ACA-B8EE-DE3B5B021140" /* Base.xcconfig */;
+			baseConfigurationReference = "TEMP_56B9B38F-01AF-4F06-8A9E-2B3B5F44CCFD" /* Base.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -306,7 +306,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 47;
+				CURRENT_PROJECT_VERSION = 48;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -325,7 +325,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.4.16;
+				MARKETING_VERSION = 1.4.17;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -339,7 +339,7 @@
 		};
 		96335E35F13B7F052C5A19E9 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_B94F56BF-D326-4ACA-B8EE-DE3B5B021140" /* Base.xcconfig */;
+			baseConfigurationReference = "TEMP_56B9B38F-01AF-4F06-8A9E-2B3B5F44CCFD" /* Base.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -373,7 +373,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 47;
+				CURRENT_PROJECT_VERSION = 48;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -386,7 +386,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.4.16;
+				MARKETING_VERSION = 1.4.17;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
