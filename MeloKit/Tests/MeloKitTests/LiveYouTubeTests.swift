@@ -21,10 +21,30 @@ final class LiveYouTubeTests: XCTestCase {
         let alt = await YouTubeStreams.audioVersion(of: "6kLq3WMV1nU", hint: nil, youtube: yt)
         print("Version audio :", alt as Any)
         XCTAssertNotNil(alt)
-        let s = try await YouTubeStreams.shared.download("6kLq3WMV1nU", to: dest)
+        let s: InnerTube.AudioStream
+        // XCTest affiche la dernière erreur levée (le ménage du « defer »), pas forcément celle-ci
+        do { s = try await YouTubeStreams.shared.download("6kLq3WMV1nU", to: dest) } catch { print("VRAIE ERREUR", type(of: error), error); throw error }
         let size = (try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
         print("Téléchargé :", s.song.id, size, "octets")
         XCTAssertGreaterThan(size, 1_000_000)
+    }
+
+    /// Identifiant de visiteur refusé par YouTube : remplacé tout seul, plusieurs téléchargements à la fois compris.
+    func testRefusedVisitor() async throws {
+        let ids = ["MIwW0q4QFro", "wU26xVT_vBU", "FGBhQbmPwH8"]
+        for round in 0..<8 {
+            InnerTube.shared.renewVisitor(InnerTube.shared.currentVisitor)
+            try await withThrowingTaskGroup(of: Void.self) { g in
+                for id in ids {
+                    g.addTask {
+                        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("v-\(round)-\(id).m4a")
+                        defer { try? FileManager.default.removeItem(at: dest) }
+                        do { try await YouTubeStreams.shared.download(id, to: dest) } catch { print("VRAIE ERREUR", round, id, error); throw error }
+                    }
+                }
+                try await g.waitForAll()
+            }
+        }
     }
 
     func testSearchSongs() async throws {

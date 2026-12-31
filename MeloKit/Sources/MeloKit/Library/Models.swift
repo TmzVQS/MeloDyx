@@ -30,7 +30,7 @@ public struct Song: Codable, Hashable, Identifiable, Sendable {
         var safe = base.replacingOccurrences(of: #"[\\/:*?"<>|\p{Cc}]"#, with: " ", options: .regularExpression)
         safe = safe.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
-        safe = String(safe.prefix(120))
+        safe = TextTools.fileStem(safe)
         if safe.isEmpty { safe = id }
         return "\(safe).\(ext)"
     }

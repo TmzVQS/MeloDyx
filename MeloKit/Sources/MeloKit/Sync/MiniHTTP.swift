@@ -51,14 +51,31 @@ public final class MiniHTTPServer: @unchecked Sendable {
     public var onState: (@Sendable (String) -> Void)?
     /// Au-delà, le corps est écrit dans un fichier temporaire.
     static let memoryLimit = 8 * 1024 * 1024
+    /// Aucun morceau n'approche cette taille : au-delà, refusé.
+    static let bodyLimit = 2 * 1024 * 1024 * 1024
+    /// Connexion muette depuis ce délai (appareil parti, Wi-Fi coupé) : fermée.
+    static let idleLimit: TimeInterval = 120
+    /// Demandé avant de recevoir un gros corps.
+    public var admit: (@Sendable (Request) async -> Bool)?
+    private let lock = NSLock()
+    /// Change à chaque arrêt ou démarrage : une nouvelle tentative programmée avant ne redémarre rien.
+    private var generation = 0
 
     public init(handler: @escaping Handler) { self.handler = handler }
 
     /// Démarre sur `port` (0 = au choix du système) et s'annonce sous `name`.
     public func start(port wanted: UInt16 = 0, serviceName: String, txt: [String: String]) throws {
+        try start(port: wanted, retry: true, serviceName: serviceName, txt: txt)
+    }
+
+    private func start(port wanted: UInt16, retry: Bool, serviceName: String, txt: [String: String]) throws {
         stop()
+        let mine = lock.withLock { generation }
         let params = NWParameters.tcp
         params.includePeerToPeer = false
+        // Port tout juste libéré (retour dans l'appli) : repris tout de suite, au lieu d'en prendre un autre que les
+        // appareils jumelés ne connaissent pas
+        params.allowLocalEndpointReuse = true
         let l = try NWListener(using: params, on: wanted == 0 ? .any : NWEndpoint.Port(rawValue: wanted)!)
         let record = NWTXTRecord(txt)
         l.service = NWListener.Service(name: serviceName, type: SyncProtocol.serviceType, domain: nil, txtRecord: record)
@@ -67,7 +84,10 @@ public final class MiniHTTPServer: @unchecked Sendable {
             if case .ready = state { self.port = l.port?.rawValue ?? 0 }
             // Port fixe déjà pris : n'importe quel port libre (Bonjour donne la bonne adresse aux autres)
             if case .failed = state, wanted != 0 {
-                try? self.start(port: 0, serviceName: serviceName, txt: txt)
+                self.queue.asyncAfter(deadline: .now() + (retry ? 1 : 0)) {
+                    guard self.lock.withLock({ self.generation }) == mine else { return }
+                    try? self.start(port: retry ? wanted : 0, retry: false, serviceName: serviceName, txt: txt)
+                }
                 return
             }
             self.onState?("\(state)")
@@ -78,24 +98,48 @@ public final class MiniHTTPServer: @unchecked Sendable {
     }
 
     public func stop() {
+        lock.withLock { generation += 1 }
         listener?.cancel()
         listener = nil
+        port = 0
     }
 
     private func accept(_ c: NWConnection) {
         c.start(queue: queue)
-        Connection(connection: c, handler: handler).readHead()
+        let conn = Connection(connection: c, handler: handler, admit: admit, queue: queue)
+        conn.watch()
+        conn.readHead()
     }
 
     final class Connection: @unchecked Sendable {
         let c: NWConnection
         let handler: Handler
+        let admit: (@Sendable (Request) async -> Bool)?
+        let queue: DispatchQueue
         var buffer = Data()
+        /// Fichier du corps en cours de réception : effacé si l'envoi est coupé.
+        private var partial: URL?
+        private var closed = false
+        private var lastActivity = Date()
+        /// La réponse est en préparation : le silence est normal.
+        private var working = false
 
-        init(connection: NWConnection, handler: @escaping Handler) { c = connection; self.handler = handler }
+        init(connection: NWConnection, handler: @escaping Handler, admit: (@Sendable (Request) async -> Bool)?, queue: DispatchQueue) {
+            c = connection; self.handler = handler; self.admit = admit; self.queue = queue
+        }
+
+        /// Ferme la connexion restée muette trop longtemps (vérifié toutes les 30 s).
+        func watch() {
+            queue.asyncAfter(deadline: .now() + 30) { [weak self] in
+                guard let self, !closed else { return }
+                if !working && Date().timeIntervalSince(lastActivity) > MiniHTTPServer.idleLimit { return close() }
+                watch()
+            }
+        }
 
         func readHead() {
             c.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [self] data, _, done, error in
+                lastActivity = Date()
                 if let data { buffer.append(data) }
                 if let r = buffer.range(of: Data("\r\n\r\n".utf8)) {
                     let head = String(decoding: buffer[..<r.lowerBound], as: UTF8.self)
@@ -103,12 +147,25 @@ public final class MiniHTTPServer: @unchecked Sendable {
                     buffer = Data()
                     guard var req = parse(head) else { return close() }
                     req.remoteIP = remoteIP()
-                    let length = Int(req.header("content-length") ?? "0") ?? 0
+                    // Longueur négative ou illisible : refusée (elle faisait planter l'appli)
+                    guard let length = Int(req.header("content-length") ?? "0"), length >= 0 else { return send(.text("", status: 400)) }
+                    guard length <= MiniHTTPServer.bodyLimit else { return send(.text("", status: 413)) }
                     if length > MiniHTTPServer.memoryLimit {
-                        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("melo-in-\(UUID().uuidString)")
-                        FileManager.default.createFile(atPath: tmp.path, contents: rest)
-                        req.bodyFile = tmp
-                        readToFile(req, handle: try? FileHandle(forWritingTo: tmp), remaining: length - rest.count)
+                        let asked = req
+                        working = true
+                        Task { [self] in
+                            let ok = await self.admit?(asked) ?? true
+                            self.queue.async { [self] in
+                                working = false; lastActivity = Date()
+                                guard ok else { return send(.text("Signature refusée", status: 401)) }
+                                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("melo-in-\(UUID().uuidString)")
+                                partial = tmp
+                                guard FileManager.default.createFile(atPath: tmp.path, contents: rest), let h = try? FileHandle(forWritingTo: tmp),
+                                      (try? h.seekToEnd()) != nil else { return send(.text("", status: 507)) }
+                                var r = asked; r.bodyFile = tmp
+                                readToFile(r, handle: h, remaining: length - rest.count)
+                            }
+                        }
                     } else {
                         readBody(req, have: rest, length: length)
                     }
@@ -127,32 +184,35 @@ public final class MiniHTTPServer: @unchecked Sendable {
                 return
             }
             c.receive(minimumIncompleteLength: 1, maximumLength: 1024 * 1024) { [self] data, _, done, error in
+                lastActivity = Date()
                 guard let data, error == nil else { return close() }
                 if done && have.count + data.count < length { return close() }
                 readBody(req, have: have + data, length: length)
             }
         }
 
-        func readToFile(_ req: Request, handle: FileHandle?, remaining: Int) {
-            guard let handle else { return close() }
+        func readToFile(_ req: Request, handle: FileHandle, remaining: Int) {
             if remaining <= 0 {
                 try? handle.close()
                 respond(req)
                 return
             }
             c.receive(minimumIncompleteLength: 1, maximumLength: min(1024 * 1024, remaining)) { [self] data, _, done, error in
+                lastActivity = Date()
                 guard let data, error == nil else { try? handle.close(); return close() }
-                handle.write(data)
+                // Disque plein : refusé proprement (l'ancienne écriture arrêtait l'appli)
+                do { try handle.write(contentsOf: data) } catch { try? handle.close(); return send(.text("", status: 507)) }
                 if done && remaining - data.count > 0 { try? handle.close(); return close() }
                 readToFile(req, handle: handle, remaining: remaining - data.count)
             }
         }
 
         func respond(_ req: Request) {
-            Task {
+            working = true
+            Task { [self] in
                 let resp = await handler(req)
                 if let f = req.bodyFile { try? FileManager.default.removeItem(at: f) }
-                send(resp)
+                queue.async { [self] in working = false; lastActivity = Date(); send(resp) }
             }
         }
 
@@ -183,12 +243,17 @@ public final class MiniHTTPServer: @unchecked Sendable {
             let chunk = (try? h.read(upToCount: 256 * 1024)) ?? nil
             guard let chunk, !chunk.isEmpty else { try? h.close(); return close() }
             c.send(content: chunk, completion: .contentProcessed { [self] error in
+                lastActivity = Date()
                 if error != nil { try? h.close(); return close() }
                 sendFile(h)
             })
         }
 
-        func close() { c.cancel() }
+        func close() {
+            closed = true
+            if let p = partial { try? FileManager.default.removeItem(at: p); partial = nil }
+            c.cancel()
+        }
 
         func remoteIP() -> String? {
             guard case let .hostPort(host, _) = c.currentPath?.remoteEndpoint ?? c.endpoint else { return nil }
@@ -231,6 +296,7 @@ public final class MiniHTTPServer: @unchecked Sendable {
         case 403: return "Forbidden"
         case 404: return "Not Found"
         case 409: return "Conflict"
+        case 413: return "Content Too Large"
         case 415: return "Unsupported Media Type"
         case 507: return "Insufficient Storage"
         default: return "Error"

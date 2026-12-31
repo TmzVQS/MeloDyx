@@ -71,7 +71,7 @@ public final class PoTokenGenerator: NSObject, WKNavigationDelegate {
 
     /// Jeton pour un identifiant (visitorData pour les flux, identifiant de vidéo pour le lecteur).
     public func mint(_ identifier: String) async throws -> String {
-        let r = try await webView.callAsyncJavaScript(
+        let r = try? await webView.callAsyncJavaScript(
             "const t = obtainPoToken(webPoSignalOutput, integrityToken, new TextEncoder().encode(id)); return Array.from(t);",
             arguments: ["id": identifier], contentWorld: .page)
         guard let bytes = r as? [Any] else { throw Failure.botguard("jeton non généré") }
@@ -89,6 +89,12 @@ public final class PoTokenGenerator: NSObject, WKNavigationDelegate {
 
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         loaded?.resume(throwing: Failure.load(error.localizedDescription)); loaded = nil
+    }
+
+    /// Page fermée par iOS (mémoire, arrière-plan) : à refaire.
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        expiresAt = .distantPast
+        loaded?.resume(throwing: Failure.load("fermée par iOS")); loaded = nil
     }
 
     // MARK: - Outils

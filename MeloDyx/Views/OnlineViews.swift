@@ -22,7 +22,11 @@ struct Loading<T, Content: View>: View {
     }
 
     private func run() async {
-        do { value = try await load() } catch { self.error = error.localizedDescription }
+        error = nil
+        do { value = try await load() } catch {
+            // Page quittée pendant le chargement : ce n'est pas une erreur, elle se rechargera au retour
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
 }
 
@@ -54,7 +58,7 @@ struct OnlineAlbumView: View {
                         }
                     }
                 }
-                ForEach(Array(page.songs.enumerated()), id: \.element.id) { i, s in
+                ForEach(Array(page.songs.enumerated()), id: \.offset) { i, s in
                     SongRow(song: s, index: i + 1) { app.player.play(page.songs, startAt: i) }
                 }
                 if let id = page.artistId {
@@ -101,7 +105,7 @@ struct OnlinePlaylistView: View {
                         Label("Enregistrer et télécharger", systemImage: "arrow.down.circle")
                     }
                 }
-                ForEach(Array(page.songs.enumerated()), id: \.element.id) { i, s in
+                ForEach(Array(page.songs.enumerated()), id: \.offset) { i, s in
                     SongRow(song: s) { app.player.play(page.songs, startAt: i) }
                 }
             }
@@ -127,7 +131,8 @@ struct ArtistView: View {
                                      play: page.radioPlaylistId.map { pid in { radio(pid) } },
                                      shuffle: nil)
                         .padding(.horizontal)
-                    let mine = app.library.displayTracks.filter { TextTools.norm(TextTools.mainArtist($0.artist)) == TextTools.norm(page.title) }
+                    let name = TextTools.norm(page.title)
+                    let mine = app.localArtists.first { TextTools.norm($0.name) == name }?.tracks ?? []
                     if !mine.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -194,7 +199,7 @@ struct SongsBlock: View {
     let songs: [Song]
     var body: some View {
         LazyVStack {
-            ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
+            ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
                 SongRow(song: s) { app.player.play(songs, startAt: i) }.padding(.horizontal)
             }
         }

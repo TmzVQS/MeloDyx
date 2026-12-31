@@ -30,7 +30,7 @@ Le fichier `.ipa` n'est **pas signé** : il ne contient aucun compte Apple. Pour
 
 L'appareil doit avoir le **mode développeur** activé (Réglages › Confidentialité et sécurité).
 
-Fichier : [`MeloDyx-iOS.ipa`](https://github.com/TmzVQS/MeloDyx/releases/latest/download/MeloDyx-iOS.ipa), dans la [dernière version](https://github.com/TmzVQS/MeloDyx/releases/latest) — version 1.4.20 (le même fichier pour iPhone et iPad). L'appli Android est sur la branche [`main`](../../tree/main), l'appli pour ordinateur dans [MeloDyx-Desktop](https://github.com/TmzVQS/MeloDyx-Desktop).
+Fichier : [`MeloDyx-iOS.ipa`](https://github.com/TmzVQS/MeloDyx/releases/latest/download/MeloDyx-iOS.ipa), dans la [dernière version](https://github.com/TmzVQS/MeloDyx/releases/latest) — version 1.4.21 (le même fichier pour iPhone et iPad). L'appli Android est sur la branche [`main`](../../tree/main), l'appli pour ordinateur dans [MeloDyx-Desktop](https://github.com/TmzVQS/MeloDyx-Desktop).
 
 ## Construire
 
@@ -42,3 +42,5 @@ Projet généré par [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodege
 ## Licence
 
 [GPL-3.0](LICENSE), comme le reste du dépôt.
+
+Le déchiffrage des adresses YouTube utilise [yt-dlp/ejs](https://github.com/yt-dlp/ejs) (domaine public, avec meriyah — ISC — et astring — MIT).

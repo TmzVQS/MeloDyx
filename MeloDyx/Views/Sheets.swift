@@ -119,6 +119,10 @@ struct EditTrackSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("OK") {
+                        let d = app.library.display(track)
+                        let title = title.trimmingCharacters(in: .whitespacesAndNewlines).ifEmpty(track.title)
+                        // Rien changé : pas de correction enregistrée (elle serait envoyée aux autres appareils)
+                        if title == d.title && artist == d.artist && album == d.album && (Int(year) ?? 0) == d.year { dismiss(); return }
                         app.library.setEdit(track.fileName, TrackEdit(title: title == track.title ? nil : title,
                                                                        artist: artist == track.artist ? nil : artist,
                                                                        album: album == track.album ? nil : album,
@@ -195,6 +199,7 @@ struct ImportSheet: View {
     @State private var text = ""
     @State private var name = ""
     @State private var download = true
+    @State private var canPaste = false
 
     var body: some View {
         NavigationStack {
@@ -202,8 +207,12 @@ struct ImportSheet: View {
                 Section {
                     TextField("Lien d'une playlist, d'un album ou d'un titre", text: $link, axis: .vertical)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    if let s = UIPasteboard.general.string, s.contains("://"), link.isEmpty {
-                        Button("Coller le lien copié") { link = s }
+                    // Lu seulement quand on touche le bouton : iOS demande l'autorisation à chaque lecture
+                    if canPaste, link.isEmpty {
+                        Button("Coller le lien copié") {
+                            if let s = UIPasteboard.general.string, s.contains("://") { link = s.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            else { canPaste = false }
+                        }
                     }
                 } header: { Text("Lien") } footer: {
                     Text("YouTube, YouTube Music, Spotify (100 premiers titres sans compte), Deezer, Apple Music (playlist partagée). Chaque titre est retrouvé sur YouTube Music.")
@@ -214,6 +223,7 @@ struct ImportSheet: View {
                 } header: { Text("Ou une liste de titres") }
                 Toggle("Télécharger les titres", isOn: $download)
             }
+            .onAppear { canPaste = UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs }
             .navigationTitle("Importer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -514,6 +524,7 @@ struct QRScanner: UIViewControllerRepresentable {
         var found: ((String) -> Void)?
         private let session = AVCaptureSession()
         private var last: String?
+        private var lastAt = Date.distantPast
         /// Sens de l'image : elle suit la rotation de l'écran (sur iPad, elle restait couchée en portrait)
         private var rotation: AVCaptureDevice.RotationCoordinator?
         private var rotationWatch: NSKeyValueObservation?
@@ -561,8 +572,10 @@ struct QRScanner: UIViewControllerRepresentable {
         }
 
         func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
-            guard let s = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue, s != last else { return }
-            last = s
+            guard let s = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue,
+                  // Le même code se relit après quelques secondes (jumelage raté la première fois)
+                  s != last || Date().timeIntervalSince(lastAt) > 4 else { return }
+            last = s; lastAt = Date()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             found?(s)
         }

@@ -71,6 +71,9 @@ public final class DomoTechClient: NSObject, URLSessionDelegate, @unchecked Send
         }
     }
 
+    /// À appeler à la fin : une session garde son délégué en mémoire tant qu'elle n'est pas fermée.
+    public func close() { session.finishTasksAndInvalidate() }
+
     func bases() -> [String] {
         var out: [String] = []
         if !computer.ip.isEmpty { out.append("https://\(computer.ip):\(computer.port)") }
@@ -81,7 +84,9 @@ public final class DomoTechClient: NSObject, URLSessionDelegate, @unchecked Send
     func call(_ method: String, _ path: String, body: Data? = nil, headers: [String: String] = [:]) async throws -> (Data, Int) {
         var lastError: Error = Failure.unreachable
         for base in bases() {
-            var r = URLRequest(url: URL(string: base + path)!)
+            // Nom d'ordinateur avec une espace, un accent… : adresse suivante, au lieu de fermer l'appli
+            guard let url = URL(string: base + path) else { continue }
+            var r = URLRequest(url: url)
             r.httpMethod = method
             r.setValue("Bearer \(computer.token)", forHTTPHeaderField: "Authorization")
             for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }

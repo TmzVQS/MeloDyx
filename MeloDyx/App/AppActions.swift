@@ -54,15 +54,16 @@ extension AppModel {
     }
 
     /// Joue une collection de morceaux de la bibliothèque.
-    func play(_ tracks: [LocalTrack], startAt: Int = 0, shuffled: Bool = false) {
+    func play(_ tracks: [LocalTrack], startAt: Int? = nil, shuffled: Bool = false) {
         player.play(tracks.map(\.song), startAt: startAt, shuffled: shuffled)
     }
 
     /// Partage d'une ligne de paroles en image.
     func lyricImage(line: String, song: Song) async -> UIImage {
-        let cover = await covers.image(for: song, local: library.track(song.id))
+        let cover = await covers.image(for: song, local: library.track(for: song))
         let size = CGSize(width: 1080, height: 1080)
-        return UIGraphicsImageRenderer(size: size).image { ctx in
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             UIColor(red: 0.84, green: 0.19, blue: 0.31, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             if let cover {
@@ -82,10 +83,10 @@ extension AppModel {
     /// Playlist au format M3U (lisible par d'autres lecteurs).
     func m3u(_ p: LocalPlaylist) -> String {
         var out = "#EXTM3U\n#PLAYLIST:\(p.name)\n"
-        for e in p.entries {
+        for e in songs(of: p) {
             out += "#EXTINF:\(e.durationSec),\(e.artist) - \(e.title)\n"
-            if let t = library.track(e.id) { out += "MeloDyx/\(t.fileName)\n" }
-            else if let id = e.song.youtubeID { out += "https://music.youtube.com/watch?v=\(id)\n" }
+            if let t = library.track(for: e) { out += "MeloDyx/\(t.fileName)\n" }
+            else if let id = e.youtubeID { out += "https://music.youtube.com/watch?v=\(id)\n" }
         }
         return out
     }

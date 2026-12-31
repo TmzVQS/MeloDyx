@@ -55,6 +55,8 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
     /// Tâches de réception en attente ou en cours, par numéro de tâche.
     private var incoming: [Int: TrackInfo] = [:]
     private var outgoing = Set<Int>()
+    /// Arrivés mais pas rangés (format refusé, plus de place…) : comptés comme ratés, pas comme reçus.
+    private var refused = Set<Int>()
     private var progress: [Int: Double] = [:]
     /// Le lot en cours : reçus et ratés depuis la dernière fois où il n'y avait plus rien à recevoir.
     private var received = UserDefaults.standard.integer(forKey: "lotRecus")
@@ -86,9 +88,10 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
             let open = tasks.filter { $0.state == .running || $0.state == .suspended }
                 .compactMap { t in Self.decode(t.taskDescription).map { (t.taskIdentifier, $0) } }
             self.lock.withLock {
-                self.running = Set(open.map(\.1.info.id))
-                self.incoming = Dictionary(open.filter { $0.1.kind == "get" }.map { ($0.0, $0.1.info) }, uniquingKeysWith: { a, _ in a })
-                self.outgoing = Set(open.filter { $0.1.kind == "put" }.map(\.0))
+                // Ajoutés à ce qui vient d'être demandé pendant cette lecture, sans l'effacer
+                self.running.formUnion(open.map(\.1.info.id))
+                for (n, d) in open where d.kind == "get" { self.incoming[n] = d.info }
+                self.outgoing.formUnion(open.filter { $0.1.kind == "put" }.map(\.0))
             }
             self.refresh()
         }
@@ -270,10 +273,12 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
         info.size = ((try? FileManager.default.attributesOfItem(atPath: tmp.path)[.size]) as? Int64) ?? info.size
         let receive = self.receive
         let onFinish = self.onFinish
+        let number = downloadTask.taskIdentifier
         let done = DispatchSemaphore(value: 0)
         Task {
             let ok = await receive?(info, tmp) ?? false
             try? FileManager.default.removeItem(at: tmp)
+            if !ok { self.lock.withLock { _ = self.refused.insert(number) } }
             onFinish?(ok)
             done.signal()
         }
@@ -284,8 +289,8 @@ final class BackgroundTransfers: NSObject, SyncTransfers, URLSessionDownloadDele
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let d = Self.decode(task.taskDescription) else { return }
         let code = (task.response as? HTTPURLResponse)?.statusCode ?? 0
-        let ok = error == nil && (200..<300).contains(code)
         lock.withLock {
+            let ok = error == nil && (200..<300).contains(code) && refused.remove(task.taskIdentifier) == nil
             running.remove(d.info.id)
             outgoing.remove(task.taskIdentifier)
             progress[task.taskIdentifier] = nil

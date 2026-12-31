@@ -22,6 +22,10 @@ final class SyncCoordinator {
     @ObservationIgnored private let host: Host
     @ObservationIgnored private let discovery = SyncDiscovery()
     @ObservationIgnored private var running: Task<Void, Never>?
+    /// Demandée pendant une synchronisation : refaite juste après, sinon ce changement attendait la prochaine ouverture.
+    @ObservationIgnored private var again = false
+    /// Fichier des appareils présent mais pas encore lisible (appareil jamais déverrouillé) : pas écrasé, relu plus tard.
+    @ObservationIgnored private var peersLocked = false
     private let file: URL
     /// Morceaux passés par les transferts d'arrière-plan depuis le lancement.
     var transferred = 0
@@ -30,12 +34,6 @@ final class SyncCoordinator {
     init(app: AppModel) {
         self.app = app
         file = app.dataFolder.appendingPathComponent("peers.json")
-        if let d = try? Data(contentsOf: file) {
-            if let list = try? JSONDecoder().decode([Peer].self, from: d) { peers = list } else {
-                // Illisible : gardé de côté plutôt qu'écrasé par une liste vide
-                try? d.write(to: file.appendingPathExtension("illisible"))
-            }
-        }
         host = Host()
         host.coordinator = self
         // L'iPhone ne lit ni l'Opus ni le WebM : il demande des M4A (l'ordinateur convertit au besoin)
@@ -54,7 +52,18 @@ final class SyncCoordinator {
         }
         bg.onReturn = { [weak self] n in self?.app.say("\(n) morceau\(n > 1 ? "x reçus" : " reçu") pendant ton absence") }
         discovery.onChange = { [weak self] found in Task { @MainActor in self?.found(found) } }
+        loadPeers()
     }
+
+    private func loadPeers() {
+        let (data, locked) = Storage.loadData(file)
+        peersLocked = locked
+        guard let data else { return }
+        // Illisible : gardé de côté plutôt qu'écrasé par une liste vide
+        if let list = try? JSONDecoder().decode([Peer].self, from: data) { peers = list } else { Storage.keepAside(file) }
+    }
+
+    func reloadIfNeeded() { if peersLocked { loadPeers() } }
 
     /// Serveur (pour que les autres appareils me joignent) et recherche des appareils jumelés.
     func start() async {
@@ -141,6 +150,8 @@ final class SyncCoordinator {
         for p in peers where p.receive {
             if (try? await service.requestDownloads(songs, from: p)) != nil { asked = true }
         }
+        // Personne n'a répondu : on pourra redemander plus tard
+        if !asked { askedIDs.subtract(fresh.map(\.id)) }
         if asked { Task { try? await Task.sleep(nanoseconds: 90_000_000_000); await syncAllSoon(reason: "titres demandés") } }
         return asked
     }
@@ -203,10 +214,15 @@ final class SyncCoordinator {
 
     func touch(_ id: String, ip: String? = nil, port: Int? = nil) {
         guard let i = peers.firstIndex(where: { $0.id == id }) else { return }
-        peers[i].lastSeen = Date()
+        let old = peers[i]
+        var p = old
+        p.lastSeen = Date()
         // L'appareil vient de m'appeler : je retiens son adresse actuelle pour pouvoir l'appeler à mon tour
-        if let ip, !ip.isEmpty { peers[i].ip = ip }
-        if let port { peers[i].port = port }
+        if let ip, !ip.isEmpty { p.ip = ip }
+        if let port { p.port = port }
+        // Appelé à chaque morceau échangé : enregistré si l'adresse change, sinon une fois par minute au plus
+        guard p.ip != old.ip || p.port != old.port || Date().timeIntervalSince(old.lastSeen ?? .distantPast) > 60 else { return }
+        peers[i] = p
         persist()
     }
 
@@ -231,13 +247,28 @@ final class SyncCoordinator {
 
     // MARK: - Synchronisation
 
+    /// Lance une synchronisation sans l'attendre.
     func syncAllSoon(reason: String) async {
-        guard app.settings.sync.enabled, running == nil else { return }
+        guard app.settings.sync.enabled, app.storesReady else { return }
+        guard running == nil else { again = true; return }
         running = Task {
-            for p in peers { await syncNow(p) }
+            repeat {
+                again = false
+                for p in peers where !Task.isCancelled { await syncNow(p) }
+            } while again && !Task.isCancelled
             running = nil
         }
     }
+
+    /// Synchronise et attend la fin (réveils en arrière-plan, nuit) : sans attendre, iOS rendormait l'appli aussitôt et rien
+    /// n'était échangé. Arrêtée proprement si iOS reprend la main.
+    func syncAll(reason: String) async {
+        await syncAllSoon(reason: reason)
+        guard let task = running else { return }
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+
+    @ObservationIgnored private var runs: [String: Int] = [:]
 
     /// « adresse:port » de mes appareils jumelés, telles que connues maintenant.
     private var currentAddresses: Set<String> {
@@ -245,14 +276,28 @@ final class SyncCoordinator {
     }
 
     func syncNow(_ p: Peer) async {
-        if case .syncing = states[p.id] { return }
+        if case .syncing = states[p.id] {
+            // « Tout télécharger » pendant une synchronisation : on attend son tour au lieu de ne rien faire
+            guard forceAll else { return }
+            for _ in 0..<600 {
+                guard case .syncing = states[p.id] else { break }
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            if case .syncing = states[p.id] { return }
+        }
+        guard app.storesReady else { return }
+        // Réglages et adresse d'aujourd'hui, pas ceux du moment où la synchronisation a été demandée
+        guard let p = peers.first(where: { $0.id == p.id }) else { return }
+        let run = (runs[p.id] ?? 0) + 1
+        runs[p.id] = run
         states[p.id] = .syncing("Connexion…")
         await BackgroundTransfers.shared.cancelStale(current: currentAddresses)
         // D'abord la liste « À télécharger » : l'ordinateur s'y met pendant l'échange
         if downloaders.contains(where: { $0.id == p.id }) { await ask(p, force: false) }
         do {
             let r = try await service.sync(with: p) { line in
-                Task { @MainActor in self.states[p.id] = .syncing(line) }
+                // Arrivé après la fin : ignoré, sinon l'appareil restait « en cours » et ne se synchronisait plus
+                Task { @MainActor in if self.runs[p.id] == run, case .syncing = self.states[p.id] { self.states[p.id] = .syncing(line) } }
             }
             states[p.id] = .ok(Date())
             if let i = peers.firstIndex(where: { $0.id == p.id }) { peers[i].lastSync = Date(); persist() }
@@ -266,7 +311,7 @@ final class SyncCoordinator {
                 app.downloads.enqueue(missingFromPlaylists().filter { !busy.contains($0.id) })
             }
         } catch {
-            states[p.id] = .failed(error.localizedDescription)
+            states[p.id] = Task.isCancelled || error is CancellationError ? .unknown : .failed(error.localizedDescription)
         }
     }
 
@@ -349,6 +394,7 @@ final class SyncCoordinator {
     }
 
     private func persist() {
+        guard !peersLocked else { return }
         if let d = try? JSONEncoder().encode(peers) { try? d.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     }
 
@@ -363,7 +409,7 @@ final class SyncCoordinator {
         func syncDidPair(_ peer: Peer) async { await MainActor.run { coordinator?.add(peer) } }
         func syncTouch(_ peerID: String, ip: String?, port: Int?) async { await MainActor.run { coordinator?.touch(peerID, ip: ip, port: port) } }
         func syncExport() async -> BackupData { await MainActor.run { coordinator?.app.exportBackup(withCovers: false) ?? BackupData() } }
-        func syncApply(_ merged: BackupData) async { await MainActor.run { coordinator?.app.applyMerged(merged) } }
+        func syncApply(_ merged: BackupData) async { await coordinator?.app.applyMerged(merged) }
         func syncLog(_ line: String) async { await MainActor.run { coordinator?.note(line) } }
         func syncReceived(from peerID: String) async {
             await MainActor.run {
@@ -386,7 +432,7 @@ final class SyncCoordinator {
 
         func syncWanted(from theirs: [TrackInfo]) async -> [TrackInfo] {
             await MainActor.run {
-                guard let app = coordinator?.app else { return [] }
+                guard let app = coordinator?.app, app.storesReady else { return [] }
                 let found = LostTracks.match(mine: app.library.tracks, theirs: theirs)
                 if !found.isEmpty {
                     app.library.adopt(found)
@@ -396,15 +442,18 @@ final class SyncCoordinator {
                 guard app.settings.sync.source != .internet else { return [] }
                 // Pas ce qu'on a supprimé (ici ou ailleurs) depuis que l'autre appareil l'a
                 let theirs = theirs.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.dur, added: $0.added) }
-                let songs = app.library.songIndex
+                var songs = app.library.songIndex
                 var out = SyncWants.wanted(scope: coordinator?.forceAll == true ? .all : app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
                                            playlists: app.playlists.all)
                 // Toujours ceux de la liste « À télécharger » (même identifiant, ou même titre, artiste et durée)
                 let queued = Set(app.downloads.jobs.map(\.id)), index = app.downloads.index
                 let taken = Set(out.map(\.id))
-                for t in theirs where !taken.contains(t.id) && !app.library.ids.contains(t.id) && !songs.has(title: t.title, artist: t.artist, dur: t.dur)
+                for t in out { songs.add(title: t.title, artist: t.artist, dur: t.dur, size: t.size, ext: t.ext) }
+                for t in theirs where !taken.contains(t.id) && !app.library.ids.contains(t.id) && !songs.has(t)
                     && (queued.contains(t.id) || index.has(title: t.title, artist: t.artist, dur: t.dur)) {
                     out.append(t)
+                    // Deux copies chez l'autre du titre attendu : une seule
+                    songs.add(title: t.title, artist: t.artist, dur: t.dur, size: t.size, ext: t.ext)
                 }
                 return out
             }
@@ -412,31 +461,29 @@ final class SyncCoordinator {
 
         func syncReceive(_ info: TrackInfo, file: URL) async -> Bool {
             await MainActor.run {
-                guard let app = coordinator?.app else { return false }
+                guard let app = coordinator?.app, app.storesReady else { return false }
                 guard !app.library.contains(info.id) else { return true }
                 // Format illisible sur iPhone (Opus…) : refusé, l'iPhone le redemandera en M4A (l'autre appareil le convertit)
                 guard Playable.canPlay(info.ext) || Playable.canPlay((info.name as NSString).pathExtension) else { return false }
                 // Déjà là sous un autre identifiant (même titre, artiste et durée) : pas de copie
-                if app.library.songIndex.has(title: info.title, artist: info.artist, dur: info.dur) { app.downloads.prune(); return true }
+                if app.library.songIndex.has(info) { app.downloads.prune(); return true }
+                let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
+                guard size > 0 else { return false }
                 // Le nom vient de l'autre appareil : jamais de dossier, ni de caractère interdit
                 let ext = String(info.ext.filter { $0.isLetter || $0.isNumber }.prefix(5)).lowercased()
                 var stem = String(((info.name.components(separatedBy: CharacterSet(charactersIn: "/\\")).last ?? "") as NSString).deletingPathExtension
                     .map { "\\/:*?\"<>|".contains($0) || $0.isNewline ? " " : $0 })
-                stem = String(stem.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(120))
+                stem = TextTools.fileStem(stem.trimmingCharacters(in: CharacterSet(charactersIn: ". ")))
                 if stem.isEmpty { stem = String(info.id.filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(40)) }
                 if stem.isEmpty { stem = "morceau" }
                 let given = ((info.name as NSString).pathExtension.isEmpty ? ext : String((info.name as NSString).pathExtension.filter { $0.isLetter || $0.isNumber }.prefix(5)).lowercased())
-                var name = given.isEmpty ? stem : "\(stem).\(given)"
-                let folder = app.library.musicFolder
-                if FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
-                    let tag = String(info.id.filter { $0.isLetter || $0.isNumber }.prefix(6))
-                    name = given.isEmpty ? "\(stem) (\(tag))" : "\(stem) (\(tag)).\(given)"
-                }
+                // Déplacé (instantané) et ajouté dans la foulée : le fichier n'est jamais vu seul par le parcours du dossier, qui
+                // l'aurait ajouté une deuxième fois
+                let name = app.library.freeName(stem: stem, ext: given)
                 do {
-                    try FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(name))
+                    try FileManager.default.moveItem(at: file, to: app.library.musicFolder.appendingPathComponent(name))
                 } catch { return false }
-                let size = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? Int64) ?? info.size
-                app.library.add(info.localTrack(fileName: name, size: size))
+                app.library.add(info.localTrack(fileName: name, size: size), quiet: true)
                 app.downloads.cancel(info.id)
                 app.downloads.prune()
                 return true
@@ -464,8 +511,10 @@ final class DomoTechCoordinator {
     /// QR code « Jumeler un téléphone » de DomoTech sur l'ordinateur.
     func pair(link: String) async -> String? {
         guard let c = DomoTechComputer.parse(link) else { return "Ce n'est pas un QR code DomoTech." }
+        let client = DomoTechClient(c)
+        defer { client.close() }
         do {
-            _ = try await DomoTechClient(c).status()
+            _ = try await client.status()
         } catch {
             return error.localizedDescription
         }
@@ -482,14 +531,15 @@ final class DomoTechCoordinator {
         guard !computers.isEmpty, !sending else { return }
         sending = true
         defer { sending = false }
-        for (i, c) in computers.enumerated() {
-            do {
-                try await DomoTechClient(c).send(data, name: name)
-                computers[i].lastSent = Date()
-                computers[i].lastError = nil
-            } catch {
-                computers[i].lastError = error.localizedDescription
-            }
+        for c in computers {
+            let client = DomoTechClient(c)
+            defer { client.close() }
+            var failure: String?
+            do { try await client.send(data, name: name) } catch { failure = error.localizedDescription }
+            // Retrouvé après l'attente : la liste a pu changer (ordinateur oublié entre-temps)
+            guard let i = computers.firstIndex(where: { $0.id == c.id }) else { continue }
+            if failure == nil { computers[i].lastSent = Date() }
+            computers[i].lastError = failure
         }
         persist()
     }

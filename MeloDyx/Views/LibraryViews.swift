@@ -182,7 +182,7 @@ struct SongsList: View {
                 }
                 .confirmationDialog(songs.count == 1 ? "Supprimer ce morceau de l'\(DeviceWord.name) ?" : "Supprimer ces \(songs.count) morceaux de l'\(DeviceWord.name) ?",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("Supprimer", role: .destructive) { app.deleteTracks(selection); selection = []; editing = false }
+                    Button("Supprimer", role: .destructive) { app.deleteTracks(Set(songs.map(\.id))); selection = []; editing = false }
                     Button("Annuler", role: .cancel) {}
                 }
             }
@@ -348,7 +348,7 @@ struct SongsGrid: View {
                 }
                 .confirmationDialog(songs.count == 1 ? "Supprimer ce morceau de l'\(DeviceWord.name) ?" : "Supprimer ces \(songs.count) morceaux de l'\(DeviceWord.name) ?",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("Supprimer", role: .destructive) { app.deleteTracks(selection); selection = []; editing = false }
+                    Button("Supprimer", role: .destructive) { app.deleteTracks(Set(songs.map(\.id))); selection = []; editing = false }
                     Button("Annuler", role: .cancel) {}
                 }
             }
@@ -488,12 +488,24 @@ extension AppModel {
             let sorted = ts.sorted { ($0.discNumber, $0.trackNumber, $0.title) < ($1.discNumber, $1.trackNumber, $1.title) }
             return LocalAlbum(name: sorted[0].album, artist: TextTools.mainArtist(sorted[0].artist), tracks: sorted)
         }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        // Artiste en second : deux albums du même nom ne changent plus de place d'une fois à l'autre
+        .sorted { a, b in
+            let c = a.name.localizedStandardCompare(b.name)
+            return c == .orderedSame ? a.artist.localizedStandardCompare(b.artist) == .orderedAscending : c == .orderedAscending
+        }
     }
 
     private func computeArtists() -> [(name: String, tracks: [LocalTrack])] {
-        Dictionary(grouping: library.displayTracks) { TextTools.mainArtist($0.artist) }
-            .map { ($0.key.isEmpty ? "Artiste inconnu" : $0.key, $0.value) }
+        // « BEYONCÉ » et « Beyoncé » : un seul artiste, sous l'écriture la plus fréquente
+        Dictionary(grouping: library.displayTracks) { t -> String in
+            let a = TextTools.mainArtist(t.artist), n = TextTools.norm(a)
+            return n.isEmpty ? a : n
+        }
+            .map { _, ts in
+                let names = Dictionary(grouping: ts) { TextTools.mainArtist($0.artist) }
+                let name = names.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key ?? ""
+                return (name.isEmpty ? "Artiste inconnu" : name, ts)
+            }
             .sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }
     }
 }
@@ -527,6 +539,13 @@ struct LocalAlbumView: View {
     @Environment(AppModel.self) private var app
     let album: LocalAlbum
     var body: some View {
+        // Les morceaux supprimés pendant que la page est ouverte en partent
+        let tracks = album.tracks.compactMap { app.library.track($0.id).map(app.library.display) }
+        if tracks.isEmpty { Placeholder(icon: "square.stack", title: "Album vide") }
+        else { content(LocalAlbum(name: album.name, artist: album.artist, tracks: tracks)) }
+    }
+
+    private func content(_ album: LocalAlbum) -> some View {
         List {
             CollectionHeader(song: album.tracks[0].song, title: album.name, subtitle: album.artist,
                              detail: [album.year > 0 ? "\(album.year)" : "", "\(album.tracks.count) titres", (album.seconds / 60).listenTime,
@@ -572,6 +591,11 @@ struct LocalArtistView: View {
     @State private var onlineID: String?
 
     var body: some View {
+        let left = tracks.compactMap { app.library.track($0.id).map(app.library.display) }
+        if left.isEmpty { Placeholder(icon: "person.2", title: "Plus aucun morceau") } else { content(left) }
+    }
+
+    private func content(_ tracks: [LocalTrack]) -> some View {
         List {
             CollectionHeader(song: tracks[0].song, title: name, detail: "\(tracks.count) morceau(x) sur l'\(DeviceWord.name)", round: true,
                              play: { app.play(tracks) }, shuffle: { app.play(tracks, shuffled: true) })
@@ -596,6 +620,7 @@ struct PlaylistsList: View {
     @Environment(AppModel.self) private var app
     let filter: String
     @State private var newFolder = ""
+    @State private var renamed: String?
     @State private var askFolder = false
 
     var body: some View {
@@ -624,7 +649,7 @@ struct PlaylistsList: View {
                         Label(f, systemImage: "folder")
                         Spacer()
                         Menu {
-                            Button("Renommer") { newFolder = f; askFolder = true }
+                            Button("Renommer") { newFolder = f; renamed = f; askFolder = true }
                             Button("Supprimer le dossier (les playlists restent)", role: .destructive) { app.playlists.removeFolder(f) }
                         } label: { Image(systemName: "ellipsis") }
                     }
@@ -639,7 +664,10 @@ struct PlaylistsList: View {
         }
         .alert("Renommer le dossier", isPresented: $askFolder) {
             TextField("Nom", text: $newFolder)
-            Button("OK") { if let old = app.playlists.folders.first(where: { $0 != newFolder }) { app.playlists.renameFolder(old, to: newFolder) } }
+            Button("OK") {
+                let name = newFolder.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let old = renamed, !name.isEmpty, name != old { app.playlists.renameFolder(old, to: name) }
+            }
             Button("Annuler", role: .cancel) {}
         }
     }
@@ -794,7 +822,9 @@ struct TrashView: View {
             Button("Vider", role: .destructive) { _ = app.playlists.emptyTrash() }
             Button("Vider et supprimer les morceaux qui n'étaient que dans ces playlists", role: .destructive) {
                 let gone = app.playlists.emptyTrash()
-                let kept = Set(app.playlists.all.flatMap { $0.entries.map(\.id) })
+                // Le même son peut être dans une autre playlist sous un autre identifiant
+                let songs = app.playlists.all.flatMap { $0.entries.map(\.song) }
+                let kept = Set(songs.map(\.id)).union(songs.compactMap { app.library.track(for: $0)?.id })
                 let only = Set(gone.flatMap { $0.entries.map(\.id) }).subtracting(kept).filter { app.library.contains($0) }
                 if !only.isEmpty { app.deleteTracks(only) }
             }
@@ -849,6 +879,11 @@ struct MissingSearch: View {
     @State private var videos = false
 
     private func search() {
-        Task { results = (try? await InnerTube.shared.search(query, filter: videos ? .videos : .songs))?.items.compactMap(\.song) ?? [] }
+        let (q, v) = (query, videos)
+        Task {
+            let found = (try? await InnerTube.shared.search(q, filter: v ? .videos : .songs))?.items.compactMap(\.song) ?? []
+            // Une recherche plus récente est en route
+            if q == query && v == videos { results = found }
+        }
     }
 }

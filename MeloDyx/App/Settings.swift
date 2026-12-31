@@ -72,7 +72,15 @@ final class Settings {
     var shuffleDiscoveries: Bool { didSet { d.set(shuffleDiscoveries, forKey: "shuffleDiscoveries") } }
     var sync: SyncSettings { didSet { save(sync, "syncSettings") } }
     var deviceName: String { didSet { d.set(deviceName, forKey: "deviceName") } }
-    let deviceID: String
+    private(set) var deviceID: String
+    /// Appareil jamais déverrouillé depuis son démarrage : les réglages lus sont vides, il ne faut rien en garder.
+    private(set) var locked = false
+    /// Copie de l'identifiant hors des réglages : s'il changeait, mes autres appareils ne reconnaîtraient plus celui-ci.
+    private static var idFile: URL {
+        let u = URL.applicationSupportDirectory
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u.appendingPathComponent("identifiant-appareil.txt")
+    }
     var autoBackup: Bool { didSet { d.set(autoBackup, forKey: "autoBackup") } }
     var lastAutoBackup: Date? { didSet { d.set(lastAutoBackup, forKey: "lastAutoBackup") } }
     var sendToDomoTech: Bool { didSet { d.set(sendToDomoTech, forKey: "domotech") } }
@@ -91,7 +99,8 @@ final class Settings {
         speed = d.object(forKey: "speed") as? Float ?? 1
         eqEnabled = d.bool(forKey: "eqOn")
         eqPreset = EQPreset(rawValue: d.string(forKey: "eqPreset") ?? "") ?? .FLAT
-        eqCustom = (d.array(forKey: "eqCustom") as? [Float]) ?? EQPreset.FLAT.gains
+        // Dix bandes exactement, sinon l'égaliseur plantait
+        eqCustom = (d.array(forKey: "eqCustom") as? [Float]).flatMap { $0.count == 10 ? $0 : nil } ?? EQPreset.FLAT.gains
         bassBoost = d.float(forKey: "bass")
         wifiOnly = d.bool(forKey: "wifiOnly")
         parallelDownloads = d.object(forKey: "parallel") as? Int ?? 3
@@ -100,20 +109,40 @@ final class Settings {
         shuffleDiscoveries = d.object(forKey: "shuffleDiscoveries") as? Bool ?? true
         var syncS = (d.data(forKey: "syncSettings")).flatMap { try? JSONDecoder().decode(SyncSettings.self, from: $0) } ?? SyncSettings()
         // Depuis la 1.4.0 : ce sont les ordinateurs qui téléchargent pour l'iPhone (une fois, réglable ensuite)
-        if !d.bool(forKey: "telechargementParOrdi") {
+        let (idData, idLocked) = Storage.loadData(Self.idFile)
+        let savedID = idData.flatMap { String(data: $0, encoding: .utf8) }.flatMap { UUID(uuidString: $0) == nil ? nil : $0 }
+        if !idLocked && !d.bool(forKey: "telechargementParOrdi") {
             d.set(true, forKey: "telechargementParOrdi")
             syncS.source = .wifi
             if let e = try? JSONEncoder().encode(syncS) { d.set(e, forKey: "syncSettings") }
         }
         sync = syncS
         deviceName = d.string(forKey: "deviceName") ?? UIDevice.current.name
-        if let id = d.string(forKey: "deviceID") { deviceID = id } else {
-            deviceID = UUID().uuidString.lowercased(); d.set(deviceID, forKey: "deviceID")
+        let id = d.string(forKey: "deviceID") ?? savedID ?? UUID().uuidString.lowercased()
+        deviceID = id
+        locked = idLocked
+        if !idLocked {
+            if d.string(forKey: "deviceID") == nil { d.set(id, forKey: "deviceID") }
+            if savedID != id { try? Data(id.utf8).write(to: Self.idFile, options: .atomic) }
         }
         autoBackup = d.object(forKey: "autoBackup") as? Bool ?? true
         lastAutoBackup = d.object(forKey: "lastAutoBackup") as? Date
         sendToDomoTech = d.object(forKey: "domotech") as? Bool ?? true
         onboardingDone = d.bool(forKey: "onboardingDone")
+    }
+
+    /// Appareil enfin déverrouillé : les vrais réglages.
+    func reload() {
+        let s = Settings()
+        guard !s.locked else { return }
+        theme = s.theme; searchMode = s.searchMode; librarySort = s.librarySort; libraryStartTab = s.libraryStartTab
+        gridTabs = s.gridTabs; crossfadeSec = s.crossfadeSec; normalize = s.normalize; autoplay = s.autoplay; lyrics = s.lyrics
+        speed = s.speed; eqEnabled = s.eqEnabled; eqPreset = s.eqPreset; eqCustom = s.eqCustom; bassBoost = s.bassBoost
+        wifiOnly = s.wifiOnly; parallelDownloads = s.parallelDownloads; downloadsPaused = s.downloadsPaused; pins = s.pins
+        shuffleDiscoveries = s.shuffleDiscoveries; sync = s.sync; deviceName = s.deviceName; deviceID = s.deviceID
+        autoBackup = s.autoBackup; lastAutoBackup = s.lastAutoBackup; sendToDomoTech = s.sendToDomoTech
+        onboardingDone = s.onboardingDone
+        locked = false
     }
 
     var eqGains: [Float] { eqPreset == .CUSTOM ? eqCustom : eqPreset.gains }
@@ -146,6 +175,9 @@ final class Settings {
         if let l = j["libStart"].string.flatMap(LibraryTab.init) { libraryStartTab = l }
         if let e = j["eqOn"].bool { eqEnabled = e }
         if let p = j["eqPreset"].string.flatMap(EQPreset.init) { eqPreset = p }
+        let c = j["eqCustom"].array.compactMap(\.int)
+        if c.count == 10 { eqCustom = c.map { max(-12, min(12, Float($0) / 100)) } }
+        if let b = j["bass"].int { bassBoost = max(0, min(12, Float(b) / 100)) }
         if let a = j["autoplay"].bool { autoplay = a }
         if let l = j["lyrics"].bool { lyrics = l }
         if let n = j["normalize"].bool { normalize = n }

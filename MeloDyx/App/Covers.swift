@@ -51,7 +51,7 @@ final class Covers {
     }
 
     /// Taille par défaut (grand lecteur, écran verrouillé, couleurs).
-    static let large = 1200
+    nonisolated static let large = 1200
 
     // MARK: - Couleurs (fond du lecteur)
 
@@ -161,7 +161,9 @@ final class Covers {
         guard let img = await image(url: url) else { return nil }
         let side = min(img.size.width, img.size.height)
         let rect = CGRect(x: (img.size.width - side) / 2, y: (img.size.height - side) / 2, width: side, height: side)
-        let r = UIGraphicsImageRenderer(size: CGSize(width: min(side, 800), height: min(side, 800)))
+        // Échelle 1 : sans ça l'image faisait 3 fois la taille voulue (2 400 px), dans chaque fichier
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
+        let r = UIGraphicsImageRenderer(size: CGSize(width: min(side, 800), height: min(side, 800)), format: f)
         let out = r.image { _ in img.draw(in: CGRect(x: -rect.minX * min(side, 800) / side, y: -rect.minY * min(side, 800) / side,
                                                    width: img.size.width * min(side, 800) / side, height: img.size.height * min(side, 800) / side)) }
         return out.jpegData(compressionQuality: 0.88)
@@ -216,7 +218,8 @@ final class Covers {
     private func save(_ image: UIImage?, to u: URL) {
         if let image {
             let side = min(image.size.width, image.size.height, 1000)
-            let r = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
+            let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
+            let r = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: f)
             let sq = r.image { _ in
                 let s = max(side / image.size.width, side / image.size.height)
                 image.draw(in: CGRect(x: (side - image.size.width * s) / 2, y: (side - image.size.height * s) / 2,
@@ -228,6 +231,7 @@ final class Covers {
         }
         version += 1
         customNames = nil
+        palettes.removeAll()
         // Les vues se redessinent
         app.coversVersion += 1
     }
@@ -279,15 +283,17 @@ struct CoverView: View {
     private func load() async {
         let px = pixels
         if let playlistID {
-            if let c = await app.covers.custom(app.covers.playlistCoverURL(playlistID), maxPixel: px) { image = c; return }
-            image = await app.playlistMosaic(playlistID, maxPixel: px)
-            return
-        }
-        if let local { image = await app.covers.image(for: local.song, local: local, maxPixel: px); return }
-        if let song {
-            image = await app.covers.image(for: song, local: app.library.track(song.id), maxPixel: px)
-            return
-        }
-        image = await app.covers.image(url: url, maxPixel: px)
+            var img = await app.covers.custom(app.covers.playlistCoverURL(playlistID), maxPixel: px)
+            if img == nil { img = await app.playlistMosaic(playlistID, maxPixel: px) }
+            show(img)
+        } else if let local { show(await app.covers.image(for: local.song, local: local, maxPixel: px)) }
+        else if let song { show(await app.covers.image(for: song, local: app.library.track(for: song), maxPixel: px)) }
+        else { show(await app.covers.image(url: url, maxPixel: px)) }
+    }
+
+    /// Ligne réutilisée pour un autre morceau pendant l'attente : la pochette de l'ancien n'y est pas posée.
+    private func show(_ img: UIImage?) {
+        guard !Task.isCancelled else { return }
+        image = img
     }
 }

@@ -96,14 +96,105 @@ public enum Merge {
 
     // MARK: - Historique
 
+    /// Effacement de l'historique (de `from` à `to`, date de l'effacement) : transmis, sinon les écoutes effacées ici
+    /// revenaient de l'autre appareil à la synchronisation suivante.
+    public struct Cleared: Hashable, Sendable {
+        public var from: Millis, to: Millis
+        /// Annulé par l'import d'une sauvegarde (qui sert justement à retrouver ces écoutes) : ne s'applique plus nulle part.
+        public var undone = false
+        public init(from: Millis, to: Millis, undone: Bool = false) { self.from = from; self.to = to; self.undone = undone }
+        public func has(_ at: Millis) -> Bool { !undone && at >= from && at <= to }
+        public static func encode(_ l: [Cleared]) -> [[Millis]] { l.map { $0.undone ? [$0.from, $0.to, 1] : [$0.from, $0.to] } }
+        public static func decode(_ raw: Any?) -> [Cleared] {
+            (raw as? [[Any]] ?? []).compactMap { p in
+                guard p.count >= 2, let f = (p[0] as? NSNumber)?.int64Value, let t = (p[1] as? NSNumber)?.int64Value, t >= f else { return nil }
+                return Cleared(from: f, to: t, undone: p.count > 2 && (p[2] as? NSNumber)?.intValue == 1)
+            }
+        }
+        public static func merge(_ a: [Cleared], _ b: [Cleared]) -> [Cleared] {
+            var out: [[Millis]: Cleared] = [:]
+            for c in a + b { let k = [c.from, c.to]; out[k] = Cleared(from: c.from, to: c.to, undone: c.undone || out[k]?.undone == true) }
+            return out.values.sorted { ($0.to, $0.from) < ($1.to, $1.from) }
+        }
+    }
+
+    /// Retire ce qui a été effacé, et corrige les totaux.
+    static func apply(_ cleared: [Cleared], stats: [PlayStat], listens: [Listen]) -> ([PlayStat], [Listen]) {
+        guard cleared.contains(where: { !$0.undone }) else { return (stats, listens) }
+        func gone(_ at: Millis) -> Bool { cleared.contains { $0.has(at) } }
+        var removed: [String: Int] = [:], last: [String: Millis] = [:]
+        var kept: [Listen] = []
+        kept.reserveCapacity(listens.count)
+        for l in listens {
+            if gone(l.at) { removed[l.id, default: 0] += 1 } else { kept.append(l); last[l.id] = max(last[l.id] ?? 0, l.at) }
+        }
+        let out = stats.compactMap { s -> PlayStat? in
+            // Tout l'historique effacé après sa dernière écoute : plus rien, même les écoutes sans date
+            if cleared.contains(where: { !$0.undone && $0.from <= 0 && $0.to >= s.lastPlayed }) { return nil }
+            guard let n = removed[s.entry.id] else { return s }
+            var x = s
+            x.count -= n
+            guard x.count > 0 else { return nil }
+            if gone(x.lastPlayed) { x.lastPlayed = last[s.entry.id] ?? x.firstPlayed }
+            return x
+        }
+        return (out, kept)
+    }
+
+    /// La même écoute (même instant, même titre) sous deux identifiants, parce qu'un appareil a relié le fichier à son
+    /// morceau YouTube et pas l'autre : ancien identifiant → celui à garder (le même choix sur tous les appareils).
+    static func aliases(_ listens: [Listen], known: Set<String>) -> [String: String] {
+        var first: [Millis: Listen] = [:], out: [String: String] = [:]
+        func final(_ id: String) -> String { var i = id; var n = 0; while let x = out[i], n < 20 { i = x; n += 1 }; return i }
+        func rank(_ id: String) -> (Int, Int, String) { (id.hasPrefix(Song.localPrefix) ? 1 : 0, known.contains(id) ? 0 : 1, id) }
+        for l in listens {
+            guard let f = first[l.at] else { first[l.at] = l; continue }
+            guard f.id != l.id, TextTools.norm(f.title) == TextTools.norm(l.title) else { continue }
+            let (x, y) = (final(f.id), final(l.id))
+            if x != y { if rank(x) < rank(y) { out[y] = x } else { out[x] = y } }
+        }
+        return out.mapValues(final)
+    }
+
+    static func canonical(_ alias: [String: String], stats: [PlayStat], listens: [Listen]) -> ([PlayStat], [Listen]) {
+        guard !alias.isEmpty else { return (stats, listens) }
+        var seen = Set<String>(), twice: [String: Int] = [:]
+        let l = listens.compactMap { l -> Listen? in
+            var x = l
+            if let n = alias[l.id] { x.id = n }
+            if seen.insert(x.key).inserted { return x }
+            twice[x.id, default: 0] += 1
+            return nil
+        }
+        var byID: [String: PlayStat] = [:]
+        // Les fiches déjà au bon identifiant d'abord : ce sont leurs infos qui restent
+        for s in stats.filter({ alias[$0.entry.id] == nil }) + stats.filter({ alias[$0.entry.id] != nil }) {
+            var x = s
+            if let n = alias[s.entry.id] { x.entry.id = n }
+            if var cur = byID[x.entry.id] {
+                cur.count += x.count
+                cur.firstPlayed = [cur.firstPlayed, x.firstPlayed].filter { $0 > 0 }.min() ?? 0
+                cur.lastPlayed = max(cur.lastPlayed, x.lastPlayed)
+                byID[x.entry.id] = cur
+            } else { byID[x.entry.id] = x }
+        }
+        for (id, n) in twice { if var s = byID[id] { s.count = max(1, s.count - n); byID[id] = s } }
+        return (Array(byID.values), l)
+    }
+
     public static func listens(_ a: [Listen], _ b: [Listen]) -> [Listen] {
         var seen = Set<String>()
-        return (a + b).filter { $0.at > 0 && !$0.id.isEmpty && seen.insert($0.key).inserted }.sorted { $0.at < $1.at }
+        return (a + b).filter { $0.at > 0 && !$0.id.isEmpty && seen.insert($0.key).inserted }.sorted { ($0.at, $0.id) < ($1.at, $1.id) }
     }
 
     /// Totaux par titre : au moins ce que dit chaque appareil, et au moins le nombre d'écoutes datées réunies.
-    public static func history(local: [PlayStat], localListens: [Listen], remote: [PlayStat], remoteListens: [Listen])
+    /// `known` : identifiants des fichiers présents d'un côté ou de l'autre ; `cleared` : effacements de l'historique.
+    public static func history(local: [PlayStat], localListens: [Listen], remote: [PlayStat], remoteListens: [Listen],
+                               known: Set<String> = [], cleared: [Cleared] = [])
         -> (stats: [PlayStat], listens: [Listen]) {
+        let alias = aliases(localListens + remoteListens, known: known)
+        let (l1, d1) = canonical(alias, stats: local, listens: localListens), (r1, e1) = canonical(alias, stats: remote, listens: remoteListens)
+        let (local, localListens) = apply(cleared, stats: l1, listens: d1), (remote, remoteListens) = apply(cleared, stats: r1, listens: e1)
         let all = listens(localListens, remoteListens)
         var counted: [String: (n: Int, first: Millis, last: Millis, l: Listen)] = [:]
         for l in all {
@@ -119,7 +210,7 @@ public enum Merge {
             if var cur = byID[s.entry.id] {
                 // Le total local + les écoutes que seul l'autre a (sans compter deux fois les communes)
                 cur.count = max(cur.count + (remoteOnly[s.entry.id] ?? 0), s.count)
-                cur.firstPlayed = min(cur.firstPlayed, s.firstPlayed)
+                cur.firstPlayed = [cur.firstPlayed, s.firstPlayed].filter { $0 > 0 }.min() ?? 0
                 cur.lastPlayed = max(cur.lastPlayed, s.lastPlayed)
                 if cur.entry.thumbnailUrl == nil { cur.entry.thumbnailUrl = s.entry.thumbnailUrl }
                 byID[s.entry.id] = cur

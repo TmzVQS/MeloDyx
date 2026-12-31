@@ -9,7 +9,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "MeloKit", targets: ["MeloKit"])],
     targets: [
-        .target(name: "MeloKit", resources: [.copy("Resources/po_token.html")], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "MeloKit", resources: [.copy("Resources/po_token.html"), .copy("Resources/ejs-lib.min.js"), .copy("Resources/ejs-core.min.js")], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "MeloKitTests", dependencies: ["MeloKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

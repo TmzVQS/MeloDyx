@@ -40,6 +40,11 @@ final class DownloadManager {
     /// Dernier passage en arrière-plan : un téléchargement coupé par iOS à ce moment reprend, il n'a pas échoué.
     var backgroundedAt: Date?
     private let file: URL
+    /// Liste présente mais illisible (appareil pas encore déverrouillé) : rien n'est écrit par-dessus.
+    @ObservationIgnored private var locked = false
+    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+    /// iOS a coupé l'appli en arrière-plan : on attend le retour à l'écran pour relancer.
+    @ObservationIgnored private var cutOff = false
     private(set) var onWiFi = true
     private(set) var online = true
     private var running: Set<String> = []
@@ -50,14 +55,7 @@ final class DownloadManager {
     init(app: AppModel) {
         self.app = app
         file = app.dataFolder.appendingPathComponent("a-telecharger.json")
-        if let d = try? Data(contentsOf: file), let list = try? JSONDecoder().decode([DownloadJob].self, from: d) {
-            // Un téléchargement coupé (appli fermée) repart du début ; une demande à un ordinateur reste
-            jobs = list.map { j in
-                var j = j
-                switch j.state { case .failed, .requested: break; default: j.state = .waiting }
-                return j
-            }
-        }
+        loadJobs()
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 self?.online = path.status == .satisfied
@@ -69,18 +67,44 @@ final class DownloadManager {
         Self.removeLeftovers()
     }
 
+    private func loadJobs() {
+        let (d, isLocked) = Storage.loadData(file)
+        locked = isLocked
+        guard let d else { return }
+        guard let list = try? JSONDecoder().decode([DownloadJob].self, from: d) else { Storage.keepAside(file); return }
+        // Un téléchargement coupé (appli fermée) repart du début ; une demande à un ordinateur reste
+        let known = Set(jobs.map(\.id))
+        jobs = list.filter { !known.contains($0.id) }.map { j in
+            var j = j
+            switch j.state { case .failed, .requested: break; default: j.state = .waiting }
+            return j
+        } + jobs
+    }
+
+    /// Appareil enfin déverrouillé : la liste gardée se lit.
+    func reloadIfNeeded() {
+        guard locked else { return }
+        loadJobs()
+        if !locked { save(); pump() }
+    }
+
     /// Dossiers temporaires de téléchargements coupés (appli fermée en plein téléchargement) : effacés au lancement.
     /// Il en restait des dizaines (« brut.m4a », 100 Mo et plus) qu'iOS ne vidait pas.
     static func removeLeftovers() {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory
-        for u in (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent.hasPrefix("dl-") {
-            try? fm.removeItem(at: u)
+        let hourAgo = Date().addingTimeInterval(-3600)
+        for u in (try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let old = ((try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) < hourAgo
+            // « melo-… » : morceaux reçus par la synchro, laissés s'ils sont récents (peut-être en train d'être rangés)
+            if u.lastPathComponent.hasPrefix("dl-") || (old && u.lastPathComponent.hasPrefix("melo-")) { try? fm.removeItem(at: u) }
         }
     }
 
     private func save() {
-        if let d = try? JSONEncoder().encode(jobs) { try? d.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        guard !locked else { return }
+        let list = jobs
+        Storage.writeLater(file) { try? JSONEncoder().encode(list) }
     }
 
     /// Morceaux à faire télécharger par un ordinateur (ceux que l'iPhone ne télécharge pas lui-même).
@@ -168,14 +192,22 @@ final class DownloadManager {
     /// Morceaux supprimés (ici ou ailleurs) après leur mise en file : plus à télécharger. Sans ça ils restaient
     /// « demandés à l'ordinateur » pour toujours (l'ordinateur ne retélécharge pas un titre supprimé tout seul).
     func forget(deletedAt dead: [String: Millis]) {
-        change { $0.removeAll { j in
-            guard let gone = dead[j.id], !running.contains(j.id) else { return false }
-            return (j.queuedAt ?? 0) <= gone
-        } }
+        let out = jobs.filter { j in dead[j.id].map { (j.queuedAt ?? 0) <= $0 } ?? false }.map(\.id)
+        guard !out.isEmpty else { return }
+        out.forEach { tasks[$0]?.cancel() }
+        let set = Set(out)
+        change { $0.removeAll { set.contains($0.id) } }
     }
 
-    func cancel(_ id: String) { change { $0.removeAll { $0.id == id && !running.contains(id) } } }
-    func cancelAll() { change { $0.removeAll { !running.contains($0.id) } } }
+    /// Retiré de la liste ; un téléchargement en cours est vraiment arrêté.
+    func cancel(_ id: String) {
+        tasks[id]?.cancel()
+        change { $0.removeAll { $0.id == id } }
+    }
+    func cancelAll() {
+        tasks.values.forEach { $0.cancel() }
+        change { $0.removeAll() }
+    }
     func retryFailed() {
         change { l in for i in l.indices { if case .failed = l[i].state { l[i].state = .waiting } } }
         pump()
@@ -197,7 +229,9 @@ final class DownloadManager {
                 l[i].state = s.wifiOnly && !onWiFi ? .waitingForWiFi : .waiting
             }
         }
-        guard !s.downloadsPaused, online, !(s.wifiOnly && !onWiFi), s.sync.source != .wifi else { return }
+        if UIApplication.shared.applicationState != .background { cutOff = false }
+        defer { releaseIfIdle() }
+        guard !cutOff, app.storesReady, !s.downloadsPaused, online, !(s.wifiOnly && !onWiFi), s.sync.source != .wifi else { return }
         while running.count < max(1, min(6, s.parallelDownloads)),
               let next = jobs.first(where: { $0.state == .waiting && !running.contains($0.id) }) {
             start(next)
@@ -214,49 +248,56 @@ final class DownloadManager {
         UIApplication.shared.isIdleTimerDisabled = true
         if backgroundTask == .invalid {
             backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Téléchargements") { [weak self] in
-                Task { @MainActor in self?.endBackground() }
+                // Rendu tout de suite : iOS ferme l'appli si la tâche n'est pas terminée au retour de cet appel
+                MainActor.assumeIsolated { self?.cutOff = true; self?.endBackground() }
             }
         }
         let started = Date()
-        Task {
+        tasks[job.id] = Task {
             do {
-                let track = try await download(job.song) { [weak self] p in
-                    Task { @MainActor in self?.set(job.id, .downloading(p)) }
-                }
-                // Arrivé entre-temps par le Wi-Fi (ou une autre file) : pas de deuxième copie
-                if app.library.contains(track.id) || app.library.track(for: job.song) != nil
-                    || app.library.songIndex.has(title: track.title, artist: track.artist, dur: track.durationSec) {
-                    try? FileManager.default.removeItem(at: app.library.musicFolder.appendingPathComponent(track.fileName))
-                } else {
-                    app.library.add(track)
-                    app.relinkLocalCopies(of: track)
+                try await download(job.song) { p in
+                    Task { @MainActor in self.progressed(job.id, p) }
                 }
                 change { $0.removeAll { $0.id == job.id } }
-            } catch where error is URLError && started < (backgroundedAt ?? .distantPast) {
-                // Coupé par iOS quand l'appli a été quittée : il attend son tour et reprend au retour
-                set(job.id, .waiting)
             } catch {
-                // YouTube refuse ce titre à l'iPhone : un autre appareil (ordinateur, Android) le télécharge pour lui
-                if await app.sync.askPeers([job.song]) {
+                if Task.isCancelled {
+                    // Annulé : déjà retiré de la liste (ou remis en file depuis)
+                } else if error is URLError && (started < (backgroundedAt ?? .distantPast) || cutOff || !online) {
+                    // Coupé par iOS quand l'appli a été quittée, ou plus de réseau : il attend son tour et reprend
+                    set(job.id, .waiting)
+                } else if await app.sync.askPeers([job.song]) {
+                    // YouTube refuse ce titre à l'iPhone : un autre appareil (ordinateur, Android) le télécharge pour lui
                     set(job.id, .waitingForDevice)
                 } else {
                     set(job.id, .failed(error.localizedDescription))
                 }
             }
             running.remove(job.id)
-            if running.isEmpty && !jobs.contains(where: { $0.state == .waiting }) {
-                let failed = jobs.filter { if case .failed = $0.state { true } else { false } }
-                if failed.isEmpty { Notifier.resolved(id: "echecs-iphone") }
-                else {
-                    Notifier.problem(id: "echecs-iphone", version: failed.map(\.id).sorted().joined(separator: ","),
-                                     title: "Téléchargements en échec",
-                                     body: "\(failed.count) titre(s) n'ont pas pu être téléchargés sur l'\(DeviceWord.name) : \(failed.prefix(3).map(\.song.title).joined(separator: ", "))\(failed.count > 3 ? "…" : ""). Ouvre Téléchargements pour réessayer.")
-                }
-                endBackground()
-                UIApplication.shared.isIdleTimerDisabled = false
-            }
+            tasks[job.id] = nil
             pump()
+            if running.isEmpty { announceFailures() }
         }
+    }
+
+    private func announceFailures() {
+        let failed = jobs.filter(\.failed)
+        guard !failed.isEmpty else { return Notifier.resolved(id: "echecs-iphone") }
+        Notifier.problem(id: "echecs-iphone", version: failed.map(\.id).sorted().joined(separator: ","),
+                         title: "Téléchargements en échec",
+                         body: "\(failed.count) titre(s) n'ont pas pu être téléchargés sur l'\(DeviceWord.name) : \(failed.prefix(3).map(\.song.title).joined(separator: ", "))\(failed.count > 3 ? "…" : ""). Ouvre Téléchargements pour réessayer.")
+    }
+
+    /// Plus rien en cours (fini, en pause, hors ligne) : l'écran peut se verrouiller, le temps d'arrière-plan est rendu.
+    private func releaseIfIdle() {
+        guard running.isEmpty else { return }
+        endBackground()
+        if UIApplication.shared.isIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    /// Avancement, ignoré s'il arrive après la fin (sinon le titre repassait de « Rangement » à « 100 % »).
+    private func progressed(_ id: String, _ p: Double) {
+        guard running.contains(id), let j = job(id), case .downloading = j.state else { return }
+        set(id, .downloading(p))
     }
 
     private func endBackground() {
@@ -274,53 +315,81 @@ final class DownloadManager {
 
     // MARK: - Un téléchargement
 
-    func download(_ song: Song, progress: @escaping @Sendable (Double) -> Void) async throws -> LocalTrack {
+    /// Télécharge et range un morceau. Rien n'entre dans le dossier de musique avant d'être complet : un fichier
+    /// posé trop tôt pouvait être pris pour un morceau ajouté à la main, donc un doublon.
+    func download(_ song: Song, progress: @escaping @Sendable (Double) -> Void) async throws {
         guard let id = song.youtubeID else { throw AudioSource.Failure.offline }
-        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("dl-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
         let raw = tmpDir.appendingPathComponent("brut.m4a")
-        // Déjà en cache après une écoute : pas besoin de retélécharger
-        let stream: InnerTube.AudioStream
-        if let cached = await app.player.source.cached(id) {
-            try FileManager.default.copyItem(at: cached, to: raw); progress(1)
-            stream = try await InnerTube.shared.player(id)
-        } else {
-            stream = try await YouTubeStreams.shared.download(id, to: raw, hint: song, progress: progress)
+        var info: InnerTube.AudioStream?
+        var seconds: Double?
+        var loudness: Double?
+        // Déjà en cache après une écoute : pas besoin de retélécharger (sauf s'il est abîmé)
+        if let cached = await app.player.source.cached(id), (try? fm.copyItem(at: cached, to: raw)) != nil {
+            seconds = await Self.seconds(raw)
+            if seconds == nil {
+                try? fm.removeItem(at: raw)
+                await app.player.source.discard(id)
+            } else {
+                progress(1)
+                loudness = await app.player.source.loudnessDb(id)
+                // Volume et infos manquants : un plus, dont l'absence n'empêche pas de garder le son
+                if loudness == nil || song.title.isEmpty { info = try? await InnerTube.shared.player(id) }
+            }
         }
+        if seconds == nil {
+            info = try await YouTubeStreams.shared.download(id, to: raw, hint: song, progress: progress)
+            seconds = await Self.seconds(raw)
+        }
+        try Task.checkCancellation()
+        guard let seconds else { throw AudioSource.Failure.damaged }
 
         // Infos les plus complètes : celles de la recherche, sinon celles du lecteur YouTube
         var meta = song
-        if meta.title.isEmpty { meta.title = stream.song.title }
-        if meta.artist.isEmpty { meta.artist = stream.song.artist }
-        if meta.durationSec == 0 { meta.durationSec = stream.song.durationSec }
-        let thumb = meta.thumbnailUrl ?? stream.song.thumbnailUrl
+        if meta.title.isEmpty { meta.title = info?.song.title ?? "" }
+        if meta.artist.isEmpty { meta.artist = info?.song.artist ?? "" }
+        if meta.durationSec == 0 { meta.durationSec = info?.song.durationSec ?? 0 }
+        if meta.durationSec == 0 { meta.durationSec = Int(seconds.rounded()) }
+        // Un extrait à la place du morceau entier
+        guard seconds > Double(meta.durationSec) / 2 else { throw AudioSource.Failure.damaged }
+        let thumb = meta.thumbnailUrl ?? info?.song.thumbnailUrl
         var year = 0
         if let albumId = meta.albumId, let page = try? await InnerTube.shared.album(albumId) {
             year = page.year ?? 0
             if meta.album == nil { meta.album = page.title }
         }
+        try Task.checkCancellation()
         set(id, .tagging)
         let art = await app.covers.squareArtwork(from: thumb)
-        let name = uniqueName(meta.fileName(extension: "m4a"))
-        let dest = app.library.musicFolder.appendingPathComponent(name)
-        try await Tagger.write(source: raw, to: dest, title: meta.title, artist: meta.artist, album: meta.album ?? "",
+        let ready = tmpDir.appendingPathComponent("pret.m4a")
+        try await Tagger.write(source: raw, to: ready, title: meta.title, artist: meta.artist, album: meta.album ?? "",
                                year: year, artwork: art)
-        let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
-        return LocalTrack(id: id, fileName: name, title: meta.title, artist: meta.artist, album: meta.album ?? "", year: year,
-                          durationSec: meta.durationSec, sizeBytes: size, bitrateKbps: stream.bitrate / 1000, thumbnailUrl: thumb,
-                          albumId: meta.albumId, artistId: meta.artistId, gainDb: stream.loudnessDb.map { -$0 })
+        try Task.checkCancellation()
+        let size = (try? fm.attributesOfItem(atPath: ready.path)[.size] as? Int64) ?? 0
+        guard size > 0 else { throw AudioSource.Failure.damaged }
+
+        // À partir d'ici, aucune attente : la vérification et le rangement se font d'un bloc.
+        // Arrivé entre-temps par le Wi-Fi (ou une autre file) : pas de deuxième copie
+        guard !app.library.contains(id), app.library.track(for: song) == nil, app.library.track(for: meta) == nil,
+              !app.library.songIndex.has(title: meta.title, artist: meta.artist, dur: meta.durationSec) else { return }
+        let name = app.library.freeName(stem: (meta.fileName(extension: "m4a") as NSString).deletingPathExtension, ext: "m4a")
+        try fm.moveItem(at: ready, to: app.library.musicFolder.appendingPathComponent(name))
+        let gain = (info?.loudnessDb ?? loudness).map { -$0 }
+        let track = LocalTrack(id: id, fileName: name, title: meta.title, artist: meta.artist, album: meta.album ?? "", year: year,
+                               durationSec: meta.durationSec, sizeBytes: size,
+                               bitrateKbps: info.map { $0.bitrate / 1000 } ?? Int(Double(size) * 8 / 1000 / max(1, seconds)), thumbnailUrl: thumb,
+                               albumId: meta.albumId, artistId: meta.artistId, gainDb: gain)
+        app.library.add(track)
+        app.relinkLocalCopies(of: track)
     }
 
-    private func uniqueName(_ name: String) -> String {
-        let folder = app.library.musicFolder
-        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) else { return name }
-        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-        for k in 2... {
-            let n = "\(base) (\(k)).\(ext)"
-            if !FileManager.default.fileExists(atPath: folder.appendingPathComponent(n).path) { return n }
-        }
-        return name
+    /// Durée réelle du son ; nil si le fichier ne se lit pas.
+    nonisolated private static func seconds(_ url: URL) async -> Double? {
+        guard let f = try? AVAudioFile(forReading: url), f.length > 0 else { return nil }
+        return Double(f.length) / f.processingFormat.sampleRate
     }
 }
 

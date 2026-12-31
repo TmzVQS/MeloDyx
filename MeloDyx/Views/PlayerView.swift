@@ -87,7 +87,8 @@ struct PlayerView: View {
         #endif
         .task(id: p.current?.song.id) {
             guard let cur = p.current else { return }
-            if let c = await app.covers.palette(for: cur.song, local: app.localTrack(for: cur.song)) { colors = c }
+            let c = await app.covers.palette(for: cur.song, local: app.localTrack(for: cur.song))
+            if !Task.isCancelled { colors = c ?? [Color(white: 0.28), Color(white: 0.12)] }
         }
     }
 
@@ -343,10 +344,10 @@ struct SpeedMenu: View {
     var body: some View {
         Menu {
             ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { s in
-                Button(String(format: "%.2g×", s)) { app.settings.speed = Float(s); app.player.applyEffects() }
+                Button(String(format: "%.3g×", s)) { app.settings.speed = Float(s); app.player.applyEffects() }
             }
         } label: {
-            Text(app.settings.speed == 1 ? "1×" : String(format: "%.2g×", app.settings.speed)).font(.headline)
+            Text(app.settings.speed == 1 ? "1×" : String(format: "%.3g×", app.settings.speed)).font(.headline)
                 .foregroundStyle(app.settings.speed == 1 ? .secondary : Color.accentColor)
         }
     }
@@ -400,7 +401,7 @@ struct QueueView: View {
             if !p.related.isEmpty {
                 Section("Dans le même esprit") {
                     ForEach(p.related.prefix(15)) { s in
-                        SongRow(song: s) { p.playNext([s]); p.next() }
+                        SongRow(song: s) { p.playNow(s) }
                             .listRowBackground(Color.clear)
                     }
                 }
@@ -469,8 +470,13 @@ struct LyricsView: View {
         }
         .task(id: song.id) {
             loaded = false
-            lyrics = await app.lyrics.get(title: local?.title ?? song.title, artist: local?.artist ?? song.artist,
+            lyrics = nil
+            current = nil
+            let found = await app.lyrics.get(title: local?.title ?? song.title, artist: local?.artist ?? song.artist,
                                           durationSec: local?.durationSec ?? song.durationSec, allowNetwork: app.settings.lyrics)
+            // Morceau suivant déjà là : ces paroles ne sont pas les siennes
+            guard !Task.isCancelled else { return }
+            lyrics = found
             loaded = true
         }
         .overlay(alignment: .topTrailing) {

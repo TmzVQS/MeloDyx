@@ -77,7 +77,8 @@ public enum LocalAddress {
         var best: String?
         for p in sequence(first: first, next: { $0.pointee.ifa_next }) {
             let ifa = p.pointee
-            guard ifa.ifa_addr.pointee.sa_family == UInt8(AF_INET) else { continue }
+            // Certaines interfaces (VPN, partage) n'ont pas d'adresse du tout
+            guard let a = ifa.ifa_addr, a.pointee.sa_family == UInt8(AF_INET) else { continue }
             let name = String(cString: ifa.ifa_name)
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             getnameinfo(ifa.ifa_addr, socklen_t(ifa.ifa_addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)

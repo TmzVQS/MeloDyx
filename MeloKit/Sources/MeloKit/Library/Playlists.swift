@@ -188,14 +188,29 @@ public final class PlaylistStore {
         file = folder.appendingPathComponent("playlists.json")
         tombFile = folder.appendingPathComponent("playlists-effacees.json")
         self.favoritesName = favoritesName
-        Storage.flush()
-        let loaded = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [Any] }
-            .map(PlaylistCodec.decode) ?? []
-        tombstones = (try? Data(contentsOf: tombFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: NSNumber] }?
-            .mapValues(\.int64Value) ?? [:]
+        load()
+    }
+
+    /// Le fichier existe mais ne peut pas être lu pour l'instant (appareil pas encore déverrouillé) : rien n'est écrit
+    /// par-dessus, [load] est rappelé plus tard.
+    public private(set) var unreadable = false
+
+    public func load() {
+        let main = Storage.load(file), tombs = Storage.load(tombFile)
+        unreadable = main.locked || tombs.locked
+        let loaded = (main.json as? [Any]).map(PlaylistCodec.decode) ?? []
+        tombstones = (tombs.json as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.int64Value }
+        let (alive, bin) = sorted(loaded)
+        all = withFavorites(alive)
+        trash = bin
+    }
+
+    /// Playlists actives, et corbeille de moins de 30 jours. Une playlist jetée depuis plus longtemps est effacée pour de bon :
+    /// sans cette marque, un appareil resté éteint tout ce temps la ramenait.
+    private func sorted(_ list: [LocalPlaylist]) -> (alive: [LocalPlaylist], trash: [LocalPlaylist]) {
         let limit = nowMillis() - Millis(PlaylistStore.trashDays) * 86_400_000
-        all = withFavorites(loaded.filter { $0.deletedAt == 0 })
-        trash = loaded.filter { $0.deletedAt > limit }.sorted { $0.deletedAt > $1.deletedAt }
+        for p in list where p.deletedAt > 0 && p.deletedAt <= limit { tombstones[p.id] = max(tombstones[p.id] ?? 0, p.deletedAt, p.updatedAt) }
+        return (list.filter { $0.deletedAt == 0 }, list.filter { $0.deletedAt > limit }.sorted { $0.deletedAt > $1.deletedAt })
     }
 
     public var favorites: LocalPlaylist { all.first { $0.isFavorites }! }
@@ -332,7 +347,7 @@ public final class PlaylistStore {
     /// Met la playlist à la corbeille (récupérable pendant 30 jours).
     public func delete(_ id: String) {
         guard id != LocalPlaylist.favoritesID, var p = all.first(where: { $0.id == id }) else { return }
-        p.deletedAt = nowMillis()
+        p.deletedAt = max(nowMillis(), p.updatedAt + 1)
         p.updatedAt = p.deletedAt
         trash = [p] + trash.filter { $0.id != id }
         commit(all.filter { $0.id != id })
@@ -348,7 +363,7 @@ public final class PlaylistStore {
             commit(all.map { $0.id == twin.id ? twin : $0 })
         } else {
             p.deletedAt = 0
-            p.updatedAt = nowMillis()
+            p.updatedAt = max(nowMillis(), p.updatedAt + 1)
             commit([p] + all)
         }
     }
@@ -358,14 +373,14 @@ public final class PlaylistStore {
     public func emptyTrash() -> [LocalPlaylist] {
         let gone = trash
         let now = nowMillis()
-        for p in gone { tombstones[p.id] = now }
+        for p in gone { tombstones[p.id] = max(now, p.updatedAt) }
         trash = []
         persist()
         return gone
     }
 
     public func deleteForever(_ id: String) {
-        tombstones[id] = nowMillis()
+        tombstones[id] = max(nowMillis(), playlist(id)?.updatedAt ?? 0)
         trash.removeAll { $0.id == id }
         persist()
     }
@@ -382,8 +397,11 @@ public final class PlaylistStore {
             q.entries = p.entries.compactMap { e in
                 guard e.id == oldID else { return e }
                 if hasNew { return nil }
-                var n = e; n.id = newID; return n
+                var n = e; n.id = newID
+                if p.removed.contains(newID) { n.addedAt = nowMillis() }
+                return n
             }
+            Self.replaced([oldID], by: [newID], in: &q)
             return q
         }
         if changed { commit(list, keepOrder: true) }
@@ -395,13 +413,28 @@ public final class PlaylistStore {
         guard !replacements.isEmpty else { return }
         update(playlistID) { p in
             var present = Set(p.entries.map(\.id))
+            var old = Set<String>()
             p.entries = p.entries.compactMap { e in
-                guard let n = replacements[e.id] else { return e }
+                guard let n = replacements[e.id], n.id != e.id else { return e }
+                old.insert(e.id)
                 if present.contains(n.id) { return nil }
                 present.insert(n.id)
                 var x = n; x.addedAt = nowMillis(); return x
             }
+            Self.replaced(old, by: Set(p.entries.map(\.id)), in: &p)
         }
+    }
+
+    /// Un identifiant remplacé par un autre : l'ancien est marqué retiré (sans apparaître dans « Titres retirés »). Sans
+    /// cette marque, l'autre appareil le ramenait à la synchronisation suivante, à côté du nouveau : un doublon.
+    private static func replaced(_ old: Set<String>, by new: Set<String>, in p: inout LocalPlaylist) {
+        let now = nowMillis()
+        for id in old { p.removed.insert(id); p.removedAt[id] = now }
+        p.removed.subtract(new)
+        p.removedEntries.removeAll { new.contains($0.id) || old.contains($0.id) }
+        for id in new { p.removedAt[id] = nil }
+        // Juste plus récente que la copie de l'autre appareil (l'ordre des titres est gardé), sans remonter dans la liste
+        p.updatedAt += 1
     }
 
     /// Titres retirés de chaque playlist (hors favoris, playlists intelligentes et corbeille), par titre.
@@ -445,20 +478,43 @@ public final class PlaylistStore {
     public func exportJSON() -> [[String: Any]] { PlaylistCodec.encode(all + trash) }
 
     /// Remplace tout par le résultat d'une fusion.
-    public func replaceAll(_ playlists: [LocalPlaylist], tombstones newTombs: [String: Millis]) {
+    /// Renvoie vrai si quelque chose a changé (sinon rien n'est réécrit). Ne prévient pas [onChange] : ce n'est pas une
+    /// modification faite ici, la renvoyer aux autres appareils les faisait se synchroniser sans fin.
+    @discardableResult
+    public func replaceAll(_ playlists: [LocalPlaylist], tombstones newTombs: [String: Millis]) -> Bool {
+        let before = (all, trash, tombstones)
         tombstones = newTombs
-        let limit = nowMillis() - Millis(PlaylistStore.trashDays) * 86_400_000
-        let alive = playlists.filter { newTombs[$0.id] == nil }
-        trash = alive.filter { $0.deletedAt > 0 && $0.deletedAt > limit }.sorted { $0.deletedAt > $1.deletedAt }
-        commit(alive.filter { $0.deletedAt == 0 })
+        // Restaurée après avoir été effacée : elle reste (même règle que Merge.playlists)
+        let (alive, bin) = sorted(playlists.filter { p in newTombs[p.id].map { $0 < p.updatedAt } ?? true })
+        trash = bin
+        all = withFavorites(alive)
+        guard before.0 != all || before.1 != trash || before.2 != tombstones else { return false }
+        persist()
+        return true
     }
 
     /// Restauration à la manière d'Android : les playlists de la sauvegarde remplacent celles qui ont le même
     /// identifiant, les autres sont gardées ; les favoris sont fusionnés.
     public func importReplacing(_ arr: [Any]) {
         let parsed = PlaylistCodec.decode(arr)
-        let activeIDs = Set(all.map(\.id))
-        let trashed = parsed.filter { $0.deletedAt > 0 && !activeIDs.contains($0.id) }
+        let activeIDs = Set(all.map(\.id)), now = nowMillis()
+        // La version de la sauvegarde l'emporte partout, aussi sur les autres appareils : sans date à jour, la synchronisation
+        // suivante remettait l'ancienne (ou effaçait de nouveau une playlist restaurée)
+        func fresh(_ p: LocalPlaylist, over cur: LocalPlaylist?) -> LocalPlaylist {
+            var q = p
+            q.updatedAt = max(now, (tombstones[p.id] ?? 0) + 1, (cur?.updatedAt ?? 0) + 1)
+            let ids = Set(q.entries.map(\.id))
+            q.entries = q.entries.map { e in
+                // Playlist absente d'ici : un autre appareil a pu en retirer des titres, la restauration est plus récente
+                guard cur == nil || cur?.removed.contains(e.id) == true || q.removed.contains(e.id) else { return e }
+                var x = e; x.addedAt = q.updatedAt; return x
+            }
+            q.removed.subtract(ids)
+            q.removedAt = q.removedAt.filter { !ids.contains($0.key) }
+            for e in cur?.entries ?? [] where !ids.contains(e.id) { q.removed.insert(e.id); q.removedAt[e.id] = now }
+            return q
+        }
+        let trashed = parsed.filter { $0.deletedAt > 0 && !activeIDs.contains($0.id) && tombstones[$0.id] == nil }
         if !trashed.isEmpty {
             var seen = Set<String>()
             trash = (trashed + trash).filter { seen.insert($0.id).inserted }
@@ -469,10 +525,12 @@ public final class PlaylistStore {
                 var merged = p
                 let known = Set(p.entries.map(\.id))
                 merged.entries += (byID[p.id]?.entries ?? []).filter { !known.contains($0.id) }
-                byID[p.id] = merged
+                byID[p.id] = fresh(merged, over: byID[p.id])
             } else {
-                byID[p.id] = p
+                byID[p.id] = fresh(p, over: playlist(p.id))
             }
+            trash.removeAll { $0.id == p.id }
+            tombstones[p.id] = nil
         }
         commit(Array(byID.values))
     }
@@ -482,8 +540,10 @@ public final class PlaylistStore {
     private func update(_ id: String, _ f: (inout LocalPlaylist) -> Void) {
         guard let i = all.firstIndex(where: { $0.id == id }) else { return }
         var list = all
+        let before = list[i].updatedAt
         f(&list[i])
-        list[i].updatedAt = nowMillis()
+        // Toujours plus récente que la version d'avant, même modifiée deux fois dans la même milliseconde
+        list[i].updatedAt = max(nowMillis(), before + 1)
         commit(list)
     }
 
@@ -505,6 +565,7 @@ public final class PlaylistStore {
     }
 
     private func persist() {
+        guard !unreadable else { return }
         // Encodage et écriture hors du fil principal (plus de 700 Ko avec 76 playlists)
         let lists = all + trash, tomb = tombstones
         Storage.writeLater(file) { try? JSONSerialization.data(withJSONObject: PlaylistCodec.encode(lists), options: [.sortedKeys]) }
@@ -514,6 +575,29 @@ public final class PlaylistStore {
 
 /// Écritures atomiques : jamais de fichier à moitié écrit en cas de coupure.
 public enum Storage {
+    /// Lit un fichier JSON de l'appli. `locked` : il existe mais ne se laisse pas lire (appareil pas encore déverrouillé) ;
+    /// l'appli ne doit alors rien écrire par-dessus. Contenu abîmé : gardé de côté (« .illisible »), jamais écrasé.
+    public static func load(_ url: URL) -> (json: Any?, locked: Bool) {
+        let (data, locked) = loadData(url)
+        guard let data else { return (nil, locked) }
+        if let o = try? JSONSerialization.jsonObject(with: data) { return (o, false) }
+        keepAside(url)
+        return (nil, false)
+    }
+
+    public static func loadData(_ url: URL) -> (data: Data?, locked: Bool) {
+        flush()
+        do { return (try Data(contentsOf: url), false) } catch {
+            return (nil, FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
+    public static func keepAside(_ url: URL) {
+        let copy = url.appendingPathExtension("illisible")
+        try? FileManager.default.removeItem(at: copy)
+        try? FileManager.default.copyItem(at: url, to: copy)
+    }
+
     public static func writeJSON(_ object: Any, to url: URL) {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -536,16 +620,30 @@ public enum Storage {
         }
     }
 
+    /// Réécrit tout un journal, à sa place dans l'ordre des ajouts : contrairement à [writeLater], jamais sautée, sinon une
+    /// ligne ajoutée entre deux réécritures pourrait manquer.
+    public static func replaceLater(_ url: URL, _ make: @escaping @Sendable () -> Data?) {
+        queue.async {
+            guard let data = make() else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Ajoute des lignes déjà terminées à un journal.
+    public static func appendRaw(_ url: URL, _ data: Data) { appendLater(url, data, newline: false) }
+
     /// Ajoute une ligne à un journal, dans l'ordre des autres écritures.
-    public static func appendLater(_ url: URL, _ line: Data) {
+    public static func appendLater(_ url: URL, _ line: Data, newline: Bool = true) {
+        let line = newline ? line + Data([10]) : line
         queue.async {
             if let h = try? FileHandle(forWritingTo: url) {
                 defer { try? h.close() }
                 _ = try? h.seekToEnd()
-                try? h.write(contentsOf: line + Data([10]))
+                try? h.write(contentsOf: line)
             } else {
                 try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? (line + Data([10])).write(to: url)
+                try? line.write(to: url)
             }
         }
     }

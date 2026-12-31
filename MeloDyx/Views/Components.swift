@@ -95,7 +95,7 @@ struct SongMenuItems: View {
     @State private var addTo = false
 
     var body: some View {
-        let local = app.library.track(song.id)
+        let local = app.library.track(for: song)
         InPlaylistsNote(song: song)
         Button { app.player.playNext([song]) } label: { Label("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") }
         Button { app.player.addToQueue([song]) } label: { Label("Ajouter à la file", systemImage: "text.append") }
@@ -118,8 +118,8 @@ struct SongMenuItems: View {
         if let playlistID, let p = app.playlists.playlist(playlistID), !p.isSmart {
             Button(role: .destructive) { app.playlists.remove(playlistID, ids: [song.id]) } label: { Label("Retirer de la playlist", systemImage: "minus.circle") }
         }
-        if local != nil {
-            DeleteSongMenu(id: song.id)
+        if let local {
+            DeleteSongMenu(id: local.id)
         }
     }
 }
@@ -291,7 +291,7 @@ struct CollectionHeader: View {
             .task(id: (song?.id ?? "") + (coverURL ?? "") + (playlistID ?? "")) {
                 let colors: [Color]? = if let song { await app.covers.palette(for: song, local: app.localTrack(for: song)) }
                     else { await app.covers.palette(url: coverURL, playlistID: playlistID) }
-                tint = colors?.first
+                if !Task.isCancelled { tint = colors?.first }
             }
     }
 

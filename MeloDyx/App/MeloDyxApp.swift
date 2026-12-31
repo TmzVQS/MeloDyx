@@ -28,13 +28,14 @@ struct MeloDyxApp: App {
             #endif
             if p == .active { app.onActive() }
             if p == .active { BackgroundTransfers.shared.enterForeground() }
-            if p == .background, old != p { BackgroundTransfers.shared.enterBackground(); app.downloads.backgroundedAt = Date(); Background.schedule(); BGNight.schedule(); app.sync.enterBackground(); Storage.flush() }
+            if p == .background, old != p { app.cameFromBackground = true; BackgroundTransfers.shared.enterBackground(); app.downloads.backgroundedAt = Date(); Background.schedule(); BGNight.schedule(); app.sync.enterBackground(); Storage.flush() }
         }
         .backgroundTask(.appRefresh(Background.refreshID)) {
-            await MainActor.run { app.runAutoBackupIfDue() }?.value
-            await app.sync.syncAllSoon(reason: "arrière-plan")
-            await app.refreshSyncedPlaylists()
             Background.schedule()
+            guard await MainActor.run(body: { app.reloadStores() }) else { return }
+            await MainActor.run { app.runAutoBackupIfDue() }?.value
+            await app.sync.syncAll(reason: "arrière-plan")
+            if !Task.isCancelled { await app.refreshSyncedPlaylists() }
         }
     }
 }
@@ -58,7 +59,7 @@ enum BGNight {
             schedule()
             let work = Task {
                 await AppDelegate.onNightSync?()
-                task.setTaskCompleted(success: true)
+                task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { work.cancel() }
         }

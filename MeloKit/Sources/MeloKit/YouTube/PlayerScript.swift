@@ -1,8 +1,7 @@
-// Adapté de NewPipe Extractor (YoutubeSignatureUtils, YoutubeThrottlingParameterUtils), GPL-3.0-or-later.
-//
-// Les adresses des flux du client web sont brouillées : une signature (« s ») à décoder et un
-// paramètre « n » à transformer, avec les fonctions du lecteur JavaScript de YouTube (base.js).
-// Le lecteur est exécuté tel quel dans JavaScriptCore, sans navigateur.
+// Les adresses des flux des clients web et téléviseur sont brouillées : une signature (« s ») à décoder et un paramètre « n »
+// à transformer, avec les fonctions du lecteur JavaScript de YouTube (base.js). Elles sont trouvées par le décodeur de yt-dlp
+// (https://github.com/yt-dlp/ejs, domaine public ; ejs-lib et ejs-core dans Resources), qui analyse vraiment le script :
+// une recherche de texte ne suffit plus, YouTube masque les noms. Tout tourne dans JavaScriptCore, sans navigateur.
 import Foundation
 import JavaScriptCore
 
@@ -25,50 +24,56 @@ public final class PlayerScript: @unchecked Sendable {
     private let lock = NSLock()
     private var nCache: [String: String] = [:]
 
-    init(hash: String, code: String) throws {
+    /// `solved` : script déjà analysé par [solve].
+    init(hash: String, solved: String) throws {
         self.hash = hash
-        guard let sts = Self.match(#"signatureTimestamp[=:](\d+)"#, code).flatMap(Int.init) else { throw Failure.parse("horodatage") }
+        guard let sts = Self.match(#"^// horodatage=(\d+)\n"#, solved).flatMap(Int.init) else { throw Failure.parse("horodatage") }
         signatureTimestamp = sts
         guard let ctx = JSContext() else { throw Failure.js("JavaScriptCore indisponible") }
         context = ctx
         var jsError: String?
         ctx.exceptionHandler = { _, e in jsError = e?.toString() }
-
-        // La fonction qui prépare l'adresse d'un flux (elle pose « alr=yes ») décode aussi la signature
-        // et transforme le paramètre « n » : fn(adresse, nom du paramètre de signature, signature)
-        guard let nName = Self.match(#"(\w*)=function\(.*\)\{.*set\("alr","yes"\);\w&&"#, code) else { throw Failure.parse("fonction n") }
-
-        // Tout le lecteur, sorti de son enveloppe, avec ce qu'il attend d'un navigateur
-        let stripped = code.replacingOccurrences(of: "var _yt_player={};(function(g){var window=this;", with: "")
-            .replacingOccurrences(of: "})(_yt_player);", with: "")
-        let shims = """
-        var g = {};
-        globalThis.XMLHttpRequest = globalThis.XMLHttpRequest || { prototype: {} };
-        globalThis.location = { hash: "", host: "www.youtube.com", hostname: "www.youtube.com", href: "https://www.youtube.com/",
-          origin: "https://www.youtube.com", password: "", pathname: "/", port: "", protocol: "https:", search: "", username: "" };
-        globalThis.document = globalThis.document || Object.create(null);
-        globalThis.navigator = globalThis.navigator || Object.create(null);
-        globalThis.self = globalThis; globalThis.window = globalThis;
-        """
-        let helpers = """
-        function melodyx_n(n){
-          const url = \(nName)("https://www.youtube.com/", "s", undefined);
-          url.set("n", n);
-          const proto = Object.getPrototypeOf(url);
-          const keys = Object.keys(proto).concat(Object.getOwnPropertyNames(proto));
-          for (let i = 0; i < keys.length; i++) {
-            const key = keys[i];
-            if (!["constructor", "set", "get", "clone"].includes(key)) { url[key](); break; }
-          }
-          return url.get("n");
-        }
-        function melodyx_sig(s){
-          const url = \(nName)("https://www.youtube.com/", "sig", s);
-          return url.get("sig");
-        }
-        """
-        ctx.evaluateScript(shims + stripped + "\n" + helpers)
+        ctx.setObject(solved, forKeyedSubscript: "melodyx_code" as NSString)
+        ctx.evaluateScript("""
+        var melodyx = { n: null, sig: null };
+        Function("_result", melodyx_code)(melodyx);
+        melodyx_code = undefined;
+        function melodyx_n(n) { return melodyx.n(n); }
+        function melodyx_sig(s) { return melodyx.sig(s); }
+        """)
         if let e = jsError { throw Failure.js(e) }
+        // Essayé tout de suite : un script mal compris donne des adresses refusées (403), sans autre message
+        _ = try transformN("abcdefghijklmnop")
+    }
+
+    /// Analyse le lecteur (environ 3 s, 5 Mo) : le résultat est gardé sur disque.
+    static func solve(_ code: String) throws -> String {
+        guard let sts = match(#"signatureTimestamp[=:](\d+)"#, code) else { throw Failure.parse("horodatage") }
+        #if os(iOS)
+        // L'analyse prend jusqu'à 280 Mo un court instant : pas en arrière-plan ni quand il en reste peu, iOS fermerait l'appli
+        guard os_proc_available_memory() > 450 << 20 else { throw Failure.js("pas assez de mémoire") }
+        #endif
+        func resource(_ name: String) throws -> String {
+            guard let u = Bundle.module.url(forResource: name, withExtension: "js"), let s = try? String(contentsOf: u, encoding: .utf8) else { throw Failure.js(name + " absent") }
+            return s
+        }
+        guard let ctx = JSContext() else { throw Failure.js("JavaScriptCore indisponible") }
+        var jsError: String?
+        ctx.exceptionHandler = { _, e in jsError = jsError ?? e?.toString() }
+        ctx.evaluateScript(try resource("ejs-lib.min"))
+        ctx.evaluateScript("""
+        globalThis.require = n => lib.lib[n];
+        globalThis.structuredClone = globalThis.structuredClone || (v => Array.isArray(v) ? v.map(structuredClone)
+          : v && typeof v == "object" && !(v instanceof RegExp) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, structuredClone(x)])) : v);
+        """)
+        ctx.evaluateScript(try resource("ejs-core.min"))
+        ctx.setObject(code, forKeyedSubscript: "melodyx_player" as NSString)
+        let out = ctx.evaluateScript("""
+        (jsc.default || jsc)({ type: "player", player: melodyx_player, output_preprocessed: true, requests: [] }).preprocessed_player
+        """)
+        if let e = jsError { throw Failure.js(e) }
+        guard let out, out.isString, let solved = out.toString(), !solved.isEmpty else { throw Failure.parse("lecteur") }
+        return "// horodatage=\(sts)\n" + solved
     }
 
     /// Signature décodée.
@@ -122,30 +127,29 @@ public final class PlayerScript: @unchecked Sendable {
         let variant = tv ? "tv" : "web"
         if let c = loadLock.withLock({ current[variant] }), c.hash == hash { return c }
         let folder = cacheFolder ?? FileManager.default.temporaryDirectory
-        let file = folder.appendingPathComponent("youtube-player-\(hash)-\(variant).js")
+        let file = folder.appendingPathComponent("youtube-player-\(hash)-\(variant)2.js")
         var code = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         if code.isEmpty {
-            let path = tv ? "tv-player-ias.vflset/tv-player-ias.js" : "player_ias.vflset/en_GB/base.js"
+            let path = tv ? "player_ias_tcl.vflset/en_US/base.js" : "player_ias.vflset/en_GB/base.js"
             let (js, resp) = try await session.data(from: URL(string: "https://www.youtube.com/s/player/\(hash)/\(path)")!)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.download }
-            code = String(decoding: js, as: UTF8.self)
-            try? js.write(to: file)
+            code = try solve(String(decoding: js, as: UTF8.self))
+            // Les anciennes versions du lecteur (2 Mo chacune) ne servent plus
+            for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            where old.lastPathComponent.hasPrefix("youtube-player-") && !(old.lastPathComponent.contains(hash) && old.lastPathComponent.hasSuffix("2.js")) { try? FileManager.default.removeItem(at: old) }
+            try? Data(code.utf8).write(to: file, options: .atomic)
         }
-        let p = try PlayerScript(hash: hash, code: code)
+        let p: PlayerScript
+        do { p = try PlayerScript(hash: hash, solved: code) } catch {
+            // Copie gardée abîmée : retéléchargée la prochaine fois
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
         loadLock.withLock { current[variant] = p }
         return p
     }
 
     // MARK: - Motifs
-
-    static let sigPatterns = [
-        #"\b(?:[a-zA-Z0-9_$]+)&&\((?:[a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]{2,})\((\d+,)decodeURIComponent\((?:[a-zA-Z0-9_$]+)\)\)"#,
-        #"\b(?:[a-zA-Z0-9_$]+)&&\((?:[a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]{2,})\(decodeURIComponent\((?:[a-zA-Z0-9_$]+)\)\)"#,
-        #"\bm=([a-zA-Z0-9$]{2,})\(decodeURIComponent\(h\.s\)\)"#,
-        #"\bc&&\(c=([a-zA-Z0-9$]{2,})\(decodeURIComponent\(c\)\)"#,
-        #"(?:\b|[^a-zA-Z0-9$])([a-zA-Z0-9$]{2,})\s*=\s*function\(\s*a\s*\)\s*\{\s*a\s*=\s*a\.split\(\s*""\s*\)"#,
-        #"([\w$]+)\s*=\s*function\((\w+)\)\{\s*\2=\s*\2\.split\(""\)\s*;"#,
-    ]
 
     static func groups(_ pattern: String, _ s: String) -> [String]? {
         guard let re = try? NSRegularExpression(pattern: pattern),

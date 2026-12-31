@@ -32,8 +32,10 @@ struct RootView: View {
         .onChange(of: app.route) { _, r in
             guard let r else { return }
             app.showPlayer = false
+            app.showSettings = false   // sinon la page s'ouvrait derrière les Réglages
             if case .search(let q) = r {
                 tab = .search
+                paths[.search] = []
                 app.pendingSearch = q
             } else {
                 paths[tab, default: []].append(r)

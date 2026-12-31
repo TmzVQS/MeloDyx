@@ -22,6 +22,60 @@ public enum TextTools {
         return t.trimmingCharacters(in: .whitespaces)
     }
 
+    /// Texte complet simplifié (parenthèses gardées) : pour n'effacer que des titres vraiment identiques.
+    public static func plain(_ s: String) -> String {
+        s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
+            .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Mots qui désignent un autre enregistrement (« (Instrumental) », « (Live) », « (Japanese Version) »…).
+    private static let versionWords: Set<String> = [
+        "live", "concert", "unplugged", "instrumental", "instrumentale", "karaoke", "remix", "rmx", "acoustic", "acoustique",
+        "acapella", "cappella", "demo", "sped", "slowed", "nightcore", "reverb", "orchestral", "orchestra", "piano", "8d",
+        "english", "japanese", "korean", "spanish", "french", "german", "italian", "chinese",
+        "anglais", "anglaise", "francais", "francaise", "japonais", "japonaise", "espagnol", "espagnole",
+    ]
+    private static let parts = try! NSRegularExpression(pattern: #"\b(?:part|pt|partie|vol|volume|chapter|chapitre|act|acte)\s+([0-9]+|[ivx]+)\b"#)
+    private static let inBrackets = try! NSRegularExpression(pattern: #"[(\[](.*?)[)\]]"#)
+
+    /// La version dite entre parenthèses, que `norm` retire : « Titre (Live) » → « live », « Titre (2011 Remaster) » → «  ».
+    /// Sans elle, un instrumental de la même durée passait pour le même morceau : jamais téléchargé, ou effacé comme doublon.
+    public static func version(_ title: String) -> String {
+        guard title.contains(where: { "([（［".contains($0) }) else { return "" }
+        if let v = versionCache.get(title) { return v }
+        let t = title.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
+        let ns = t as NSString
+        var found = Set<String>()
+        for m in inBrackets.matches(in: t, range: NSRange(location: 0, length: ns.length)) {
+            let inner = plain(ns.substring(with: m.range(at: 1)))
+            for w in inner.split(separator: " ") where versionWords.contains(String(w)) { found.insert(String(w)) }
+            let n = inner as NSString
+            for p in parts.matches(in: inner, range: NSRange(location: 0, length: n.length)) { found.insert("partie " + n.substring(with: p.range(at: 1))) }
+        }
+        let v = found.sorted().joined(separator: " ")
+        versionCache.set(title, v)
+        return v
+    }
+    private static let versionCache = NormCache()
+
+    /// Titre simplifié + version : ce qui désigne un enregistrement.
+    public static func titleKey(_ title: String) -> String {
+        var n = norm(title)
+        if n.isEmpty { n = plain(title) }
+        let v = version(title)
+        return v.isEmpty ? n : n + "#" + v
+    }
+
+    /// Artistes compatibles (déjà passés par `norm`) : identiques, ou l'un contient l'autre en mots entiers
+    /// (« André Rieu » et « André Rieu, Johann Strauss Orchestra »).
+    public static func relatedArtists(_ x: String, _ y: String) -> Bool {
+        if x == y { return true }
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        let (p, q) = (" \(x) ", " \(y) ")
+        return p.contains(q) || q.contains(p)
+    }
+
     /// Premier artiste d'une liste « A, B & C feat. D ».
     public static func mainArtist(_ a: String) -> String {
         var s = a
@@ -37,6 +91,14 @@ public enum TextTools {
         guard !a.isEmpty, a == b, !x.isEmpty, !y.isEmpty else { return false }
         let (p, q) = (" \(x) ", " \(y) ")
         return p.contains(q) || q.contains(p)
+    }
+
+    /// Nom de fichier sans extension, coupé à `max` octets : iOS refuse un nom de plus de 255 octets, et un caractère japonais
+    /// en prend 3 (un titre de 90 caractères suffisait à faire échouer le téléchargement ou la réception).
+    public static func fileStem(_ s: String, max: Int = 200) -> String {
+        var out = String(s.prefix(120))
+        while out.utf8.count > max { out.removeLast() }
+        return out.trimmingCharacters(in: .whitespaces)
     }
 
     /// Retire « (Radio Edit) », « [Clip officiel] », « feat. … » pour une recherche.

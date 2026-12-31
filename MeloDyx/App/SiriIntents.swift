@@ -29,7 +29,7 @@ struct PlaylistEntityQuery: EntityStringQuery {
     @MainActor func entities(matching string: String) async throws -> [PlaylistEntity] {
         VoiceMatch.best(string, in: AppModel.shared.voicePlaylists) { [$0.name] }
     }
-    @MainActor func suggestedEntities() async throws -> [PlaylistEntity] { AppModel.shared.voicePlaylists }
+    @MainActor func suggestedEntities() async throws -> [PlaylistEntity] { Array(AppModel.shared.voicePlaylists.prefix(60)) }
 }
 
 struct SongEntity: AppEntity {
@@ -214,9 +214,10 @@ enum VoiceError: Error, CustomLocalizedStringResourceConvertible {
 
 extension AppModel {
 
-    /// Favoris en tête, puis les playlists modifiées récemment.
+    /// Favoris en tête, puis les playlists modifiées récemment. Toutes : la limite de 60 ne vaut que pour les noms proposés à iOS,
+    /// sinon une playlist plus ancienne était introuvable à la voix.
     var voicePlaylists: [PlaylistEntity] {
-        playlists.all.prefix(60).map { PlaylistEntity(id: $0.id, name: $0.name, count: songs(of: $0).count) }
+        playlists.all.map { PlaylistEntity(id: $0.id, name: $0.name, count: songs(of: $0).count) }
     }
 
     /// Les titres les plus écoutés, sans deux fois le même nom.

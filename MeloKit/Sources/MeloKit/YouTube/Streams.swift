@@ -72,10 +72,12 @@ public actor YouTubeStreams {
         // Refus « connexion requise / limite d'âge » d'un des clients : c'est lui qu'on signale à la fin
         var refusal: Error?
         func note(_ e: Error) { if Self.isAgeRestricted(e) { refusal = refusal ?? e } }
-        // Le client iOS, deux fois : YouTube refuse parfois une adresse (403) puis accepte la suivante
-        for attempt in 0..<2 {
+        // Adresses directes, avec un autre identifiant de visiteur à chaque refus (403) : c'est lui que YouTube refuse
+        for attempt in 0..<5 {
+            try Task.checkCancellation()
             var iosStream: InnerTube.AudioStream?
             do { iosStream = try await youtube.player(videoId) } catch { note(error) }
+            let visitor = youtube.currentVisitor
             guard let ios = iosStream else { break }
             do {
                 try await ChunkedDownload.fetch(ios, to: destination, progress: progress)
@@ -83,9 +85,11 @@ public actor YouTubeStreams {
             } catch {
                 firstError = firstError ?? error
                 youtube.forget(videoId)
-                guard attempt == 0, case InnerTube.Failure.http(403) = error else { break }
+                guard attempt < 4, case InnerTube.Failure.http(403) = error else { break }
+                youtube.renewVisitor(visitor)
             }
         }
+        try Task.checkCancellation()
         // Client téléviseur (comme yt-dlp), puis client web avec jetons BotGuard (comme NewPipe)
         var tvStream: InnerTube.AudioStream?
         do { tvStream = try await youtube.tvPlayer(videoId, script: PlayerScript.load(cacheFolder: cacheFolder, tv: true)) } catch { note(error) }
@@ -95,6 +99,7 @@ public actor YouTubeStreams {
                 return tv
             } catch { firstError = firstError ?? error }
         }
+        try Task.checkCancellation()
         do {
             let web = try await webStream(videoId)
             try await ChunkedDownload.fetch(web, to: destination, progress: progress)
@@ -108,6 +113,16 @@ public actor YouTubeStreams {
     /// Flux du client web (jetons et déchiffrement).
     public func webStream(_ videoId: String) async throws -> InnerTube.AudioStream {
         let script = try await PlayerScript.load(cacheFolder: cacheFolder)
+        do { return try await webStream(videoId, script: script) } catch is PoTokenGenerator.Failure {
+            // iOS ferme parfois la page invisible en arrière-plan : le générateur gardé est mort, il faut en refaire un.
+            // Avant, tous les titres passant par là échouaient jusqu'à son expiration, des heures plus tard.
+            generator = nil
+            visitorPot = nil
+            return try await webStream(videoId, script: script)
+        }
+    }
+
+    private func webStream(_ videoId: String, script: PlayerScript) async throws -> InnerTube.AudioStream {
         let gen = try await currentGenerator()
         let visitor = try await youtube.visitorData()
         let streaming: String

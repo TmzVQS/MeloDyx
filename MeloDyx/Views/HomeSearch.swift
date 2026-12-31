@@ -7,6 +7,7 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AppModel.self) private var app
     @State private var online: OnlinePage?
+    @State private var offline = false
     @State private var debugRecap = false
 
     var body: some View {
@@ -26,15 +27,18 @@ struct HomeView: View {
                 if !app.newReleases.isEmpty { newReleases }
                 let top = app.history.top(20).map(\.entry.song)
                 if top.count >= 5 { songShelf("Tes plus écoutés", top) }
-                let added = app.library.displayTracks.sorted { $0.addedAt > $1.addedAt }.prefix(20).map(\.song)
-                if !added.isEmpty { songShelf("Derniers ajouts", Array(added)) }
+                let added = app.recentlyAdded(20)
+                if !added.isEmpty { songShelf("Derniers ajouts", added) }
                 NavigationLink { RecapView() } label: {
                     Label("Ton récap d'écoute", systemImage: "chart.bar.xaxis").frame(maxWidth: .infinity, alignment: .leading).padding()
                         .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain).padding(.horizontal)
                 if let online { ForEach(online.shelves) { ShelfView(shelf: $0) } }
-                else { ProgressView().frame(maxWidth: .infinity) }
+                else if offline {
+                    // Sans internet, la roue tournait pour toujours
+                    Text("Pas de connexion : tire vers le bas pour réessayer.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                } else { ProgressView().frame(maxWidth: .infinity) }
                 if app.library.tracks.isEmpty && app.history.stats.isEmpty {
                     Placeholder(icon: "music.note", title: "Bienvenue dans MéloDyx",
                                 text: "Cherche un titre, un album ou colle un lien YouTube, Spotify, Deezer ou Apple Music.")
@@ -47,11 +51,18 @@ struct HomeView: View {
         .navigationDestination(isPresented: $debugRecap) { RecapView() }
         .task { if CommandLine.arguments.contains("recap") { try? await Task.sleep(nanoseconds: 1_000_000_000); debugRecap = true } }
         #endif
-        .task { if online == nil { online = try? await InnerTube.shared.home() } }
+        .task { if online == nil { await loadHome() } }
+        .onChange(of: app.downloads.online) { _, on in if on && online == nil { Task { await loadHome() } } }
         .refreshable {
-            online = try? await InnerTube.shared.home()
+            await loadHome()
             await app.refreshNewReleases()
         }
+    }
+
+    /// Un échec garde ce qui est déjà affiché.
+    private func loadHome() async {
+        if let p = try? await InnerTube.shared.home() { online = p; offline = false }
+        else if !Task.isCancelled { offline = true }
     }
 
     /// Comme Musique : grandes pochettes qui défilent, titre de rubrique avec « › » vers la liste complète
@@ -150,6 +161,9 @@ struct SearchView: View {
     @State private var error: String?
     @State private var submitted = ""
     @State private var filter: Filter = .songs
+    /// Change à chaque recherche : la réponse d'une recherche dépassée est ignorée.
+    @State private var generation = 0
+    @State private var started = false
 
     enum Filter: String, CaseIterable {
         case songs = "Titres", videos = "Vidéos", albums = "Albums", artists = "Artistes", playlists = "Playlists"
@@ -208,7 +222,7 @@ struct SearchView: View {
                     }
                 }
                 if continuation != nil {
-                    ProgressView().frame(maxWidth: .infinity).task { await more() }
+                    ProgressView().frame(maxWidth: .infinity).id(continuation).onAppear { more() }
                 } else if loading {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if results.isEmpty {
@@ -221,15 +235,20 @@ struct SearchView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titre, artiste, album ou lien")
         .onSubmit(of: .search) { submit() }
         .onChange(of: query) { _, q in
-            if q.isEmpty { submitted = ""; results = [] }
+            // Texte modifié après une recherche : les suggestions reviennent
+            if q.trimmingCharacters(in: .whitespacesAndNewlines) != submitted { submitted = ""; results = []; continuation = nil; generation += 1; loading = false }
+            if q.isEmpty { suggestions = [] }
             Task {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard q == query, !q.hasPrefix("http") else { return }
-                suggestions = (try? await InnerTube.shared.suggestions(q)) ?? []
+                let found = (try? await InnerTube.shared.suggestions(q)) ?? []
+                if q == query { suggestions = found }
             }
         }
         .onAppear {
-            if let q = initial ?? app.pendingSearch { query = q; app.pendingSearch = nil; submit() }
+            // Une seule fois : au retour d'un album, la recherche n'est pas refaite
+            if let q = app.pendingSearch ?? (started ? nil : initial) { query = q; app.pendingSearch = nil; submit() }
+            started = true
         }
         .onChange(of: app.pendingSearch) { _, q in if let q { query = q; app.pendingSearch = nil; submit() } }
     }
@@ -239,6 +258,8 @@ struct SearchView: View {
         guard !q.isEmpty else { return }
         if q.contains("://") { Task { await app.open(link: q) }; return }
         submitted = q
+        generation += 1
+        let mine = generation
         results = []
         continuation = nil
         error = nil
@@ -246,18 +267,28 @@ struct SearchView: View {
         Task {
             do {
                 let page = try await InnerTube.shared.search(q, filter: filter.yt)
-                guard submitted == q else { return }
+                guard mine == generation else { return }
                 results = page.items
                 continuation = page.continuation
-            } catch { self.error = error.localizedDescription }
+            } catch {
+                guard mine == generation else { return }
+                self.error = error.localizedDescription
+            }
             loading = false
         }
     }
 
-    private func more() async {
+    private func more() {
         guard let c = continuation else { return }
+        let mine = generation
         continuation = nil
-        if let page = try? await InnerTube.shared.searchMore(c) {
+        loading = true
+        // Tâche à part : celle de la roue était annulée dès qu'elle disparaissait, et la suite n'arrivait jamais
+        Task {
+            let page = try? await InnerTube.shared.searchMore(c)
+            guard mine == generation else { return }
+            loading = false
+            guard let page else { return }
             let known = Set(results.map(\.id))
             results += page.items.filter { !known.contains($0.id) }
             continuation = page.continuation

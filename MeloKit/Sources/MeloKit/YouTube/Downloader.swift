@@ -15,6 +15,8 @@ public enum ChunkedDownload {
         try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         let part = destination.appendingPathExtension("part")
         try? fm.removeItem(at: part)
+        // Échec ou annulation : pas de fichier partiel laissé derrière
+        defer { try? fm.removeItem(at: part) }
 
         var total = stream.contentLength
         if total <= 0 { total = try await probeLength(stream, session: session) }

@@ -35,7 +35,9 @@ struct RecapView: View {
         #endif
         .task(id: period) {
             let log = app.history.listens, stats = Array(app.history.stats.values), lib = app.library.displayTracks, p = period
-            recap = await Task.detached { RecapCalculator.compute(p, log: log, stats: stats, library: lib) }.value
+            let r = await Task.detached { RecapCalculator.compute(p, log: log, stats: stats, library: lib) }.value
+            // Une autre période choisie entre-temps
+            if !Task.isCancelled { recap = r }
         }
     }
 

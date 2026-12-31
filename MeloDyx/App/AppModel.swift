@@ -94,22 +94,47 @@ final class AppModel {
         player = Player(app: self, cacheFolder: caches.appendingPathComponent("ecoute"), dataFolder: support)
         downloads = DownloadManager(app: self)
         sync = SyncCoordinator(app: self)
-        AppDelegate.onNightSync = { [weak self] in
+        AppDelegate.onNightSync = { @MainActor [weak self] in
             guard let self else { return }
+            guard self.reloadStores() else { return }
             await self.sync.start()
-            await self.sync.syncAllSoon(reason: "nuit")
+            await self.sync.syncAll(reason: "nuit")
+            if UIApplication.shared.applicationState == .background { self.sync.enterBackground() }
         }
         domotech = DomoTechCoordinator(app: self)
 
         let playerCache = caches
         Task { await YouTubeStreams.shared.setCacheFolder(playerCache) }
-        let changed: () -> Void = { [weak self] in self?.dataChanged() }
+        let changed: () -> Void = { [weak self] in self?.dataRevision &+= 1; self?.dataChanged() }
         playlists.onChange = changed
         history.onChange = changed
         library.onChange = changed
+        // Appli réveillée avant le premier déverrouillage : les fichiers se lisent dès que l'appareil est déverrouillé
+        NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.storesReady, self.reloadStores() { self.onActive() } }
+        }
         #if DEBUG
         if CommandLine.arguments.contains("-meloGuet") { HangWatch.start() }
         #endif
+    }
+
+    /// Change à chaque modification faite ici : une fusion calculée pendant ce temps est refaite.
+    @ObservationIgnored private var dataRevision = 0
+
+    /// Playlists, historique et bibliothèque bien lus. Sinon (appareil jamais déverrouillé depuis son démarrage) rien n'est
+    /// écrit, supprimé ni synchronisé : tout semblerait vide.
+    var storesReady: Bool { !playlists.unreadable && !history.unreadable && !library.unreadable && !deletedLocked && !settings.locked }
+
+    @discardableResult
+    func reloadStores() -> Bool {
+        if settings.locked { settings.reload() }
+        if playlists.unreadable { playlists.load() }
+        if history.unreadable { history.load() }
+        if library.unreadable { library.load() }
+        _ = deletedTracks
+        if deletedLocked { loadDeleted() }
+        if storesReady { sync.reloadIfNeeded(); downloads.reloadIfNeeded(); player.reloadIfNeeded() }
+        return storesReady
     }
 
     /// Versions de test seulement : `-meloTest "joue:daft punk"` cherche et joue le premier résultat,
@@ -121,6 +146,7 @@ final class AppModel {
         settings.onboardingDone = true
         Task {
             let (verb, q) = (cmd.prefix { $0 != ":" }, String(cmd.drop { $0 != ":" }.dropFirst()))
+            if verb == "audit" { await scanLibrary(); await player.debugAudit(); return }
             if verb == "local" {
                 await scanLibrary()
                 print("MELOTEST bibliothèque : \(library.tracks.map { "\($0.title) — \($0.artist) (\($0.durationSec) s)" })")
@@ -196,7 +222,7 @@ final class AppModel {
                 let wanted = await sync.debugWanted(theirs)
                 print(String(format: "MELOTEST synchro : choix des morceaux %.0f ms (%d voulus)", Date().timeIntervalSince(t) * 1000, wanted.count))
                 t = Date()
-                applyMerged(BackupData.merged(exportBackup(withCovers: false), exportBackup(withCovers: false)))
+                await applyMerged(exportBackup(withCovers: false))
                 print(String(format: "MELOTEST synchro : fusion %.0f ms", Date().timeIntervalSince(t) * 1000))
                 t = Date()
                 runAutoBackupIfDue(force: true)
@@ -490,6 +516,7 @@ final class AppModel {
                     return
                 }
                 if verb == "telecharge" {
+                    settings.sync.source = .internet
                     downloads.enqueue([first])
                     for _ in 0..<120 where !library.contains(first.id) { try await Task.sleep(nanoseconds: 500_000_000) }
                     print("MELOTEST téléchargé : \(library.contains(first.id)) \(downloads.jobs.map { "\($0.state)" })")
@@ -497,7 +524,7 @@ final class AppModel {
                 }
                 // Jusqu'au son (40 s au plus) : le temps d'attente avant le son est noté
                 let t0 = Date()
-                for _ in 0..<80 where !player.isPlaying && player.error == nil { try await Task.sleep(nanoseconds: 500_000_000) }
+                for _ in 0..<80 where (!player.isPlaying || player.isLoading) && player.error == nil { try await Task.sleep(nanoseconds: 500_000_000) }
                 print(String(format: "MELOTEST son après %.1f s", Date().timeIntervalSince(t0)))
                 print("MELOTEST lecture : en cours=\(player.isPlaying) position=\(player.position) durée=\(player.duration) erreur=\(player.error ?? "-")")
             } catch { print("MELOTEST erreur : \(error)") }
@@ -505,24 +532,46 @@ final class AppModel {
         #endif
     }
 
+    /// Passé par l'arrière-plan depuis le dernier retour : iOS a pu couper le serveur, des fichiers ont pu être déposés.
+    @ObservationIgnored var cameFromBackground = true
+    @ObservationIgnored private var lastFullStart = Date.distantPast
+    @ObservationIgnored private var starting = false
+    @ObservationIgnored private var startAgain = false
+    @ObservationIgnored private var refreshing = false
+
     /// Au lancement et à chaque retour au premier plan.
     func onActive() {
+        guard reloadStores() else { return }
         runDebugCommandOnce()
         // Au premier lancement, demandé après l'écran de bienvenue et pas par-dessus
         if settings.onboardingDone { Notifier.askPermission() }
         refreshSiriNames()
         BackgroundTransfers.shared.refresh()
         downloads.pump()
+        // Centre de contrôle ouvert puis refermé, notification… : l'appli n'a pas été quittée, inutile de tout relire et de
+        // relancer le serveur (ce qui coupait un envoi en cours)
+        guard cameFromBackground || Date().timeIntervalSince(lastFullStart) > 60 else { return }
+        cameFromBackground = false
+        lastFullStart = Date()
+        if starting { startAgain = true; return }
+        starting = true
         Task {
-            await scanLibrary()
-            // Fichiers que l'iPhone ne sait pas lire (Opus reçus tels quels d'un autre appareil avant la 1.3.5) :
-            // retirés, la synchro les redemande convertis en M4A
-            let unreadable = Set(library.tracks.filter { !Playable.canPlay($0.ext) }.map(\.id))
-            if !unreadable.isEmpty { library.delete(unreadable) }
-            removeUnusedDuplicates()
-            dropDeletedFromPlaylists()
-            runAutoBackupIfDue()
-            await sync.start()
+            repeat {
+                startAgain = false
+                await scanLibrary()
+                // Fichiers que l'iPhone ne sait pas lire (Opus reçus tels quels d'un autre appareil avant la 1.3.5) :
+                // retirés, la synchro les redemande convertis en M4A. Jamais un fichier ajouté à la main.
+                let unreadable = Set(library.tracks.filter { !Playable.canPlay($0.ext) && $0.youtubeID != nil }.map(\.id))
+                if !unreadable.isEmpty { library.delete(unreadable) }
+                await removeUnusedDuplicates()
+                dropDeletedFromPlaylists()
+                runAutoBackupIfDue()
+                await sync.start()
+            } while startAgain
+            starting = false
+            guard !refreshing else { return }
+            refreshing = true
+            defer { refreshing = false }
             await refreshSyncedPlaylists()
             await refreshNewReleases()
             await scrobbler.flush()
@@ -530,25 +579,59 @@ final class AppModel {
     }
 
     @ObservationIgnored private var debugDone = false
-    /// Copies en double (même titre, durée à 4 s près, artiste identique ou complété : « SEGA » / « SEGA 庄司 英徳 »)
-    /// qu'aucune playlist n'utilise plus, par exemple après un doublon retiré sur un autre appareil : supprimées.
-    private func removeUnusedDuplicates() {
-        let used = Set(playlists.all.flatMap { $0.entries.map(\.id) })
-        func art(_ a: String) -> String { a.lowercased().trimmingCharacters(in: .whitespaces) }
-        func sameArtist(_ a: String, _ b: String) -> Bool {
-            let (x, y) = (art(a), art(b)); let (s, l) = x.count <= y.count ? (x, y) : (y, x)
-            return !s.isEmpty && (s == l || l.hasPrefix(s + " ") || l.hasPrefix(s + "/") || l.hasPrefix(s + ","))
+
+    /// Copies en trop qu'aucune playlist n'utilise : effacées sans rien demander, donc seulement quand c'est sûr.
+    /// 1. Le même fichier deux fois, octet pour octet : la fiche qui garde son lien YouTube reste, les playlists suivent.
+    /// 2. Même titre complet, même artiste et même durée, téléchargées deux fois (jamais un fichier ajouté à la main).
+    private func removeUnusedDuplicates() async {
+        let lists = playlists.all + playlists.trash
+        var used = Set(lists.flatMap { $0.entries.map(\.id) })
+
+        // Même taille, même format et même durée : comparés en entier, hors du fil principal
+        var groups: [[LocalTrack]] = []
+        for g in Dictionary(grouping: library.tracks.filter({ $0.sizeBytes > 100_000 }), by: { "\($0.sizeBytes)|\($0.ext)" }).values where g.count > 1 {
+            // La meilleure fiche d'abord : lien YouTube, puis utilisée dans une playlist, puis la plus ancienne
+            groups.append(g.sorted { a, b in
+                func rank(_ t: LocalTrack) -> (Int, Int, Millis, String) { (t.youtubeID == nil ? 1 : 0, used.contains(t.id) ? 0 : 1, t.addedAt, t.id) }
+                return rank(a) < rank(b)
+            })
         }
-        var drop = Set<String>()
-        let byTitle = Dictionary(grouping: library.tracks) { TextTools.norm($0.title) }
-        for group in byTitle.values where group.count > 1 {
-            for t in group where !used.contains(t.id) && !drop.contains(t.id) {
-                if group.contains(where: { $0.id != t.id && !drop.contains($0.id) && abs($0.durationSec - t.durationSec) <= 4 && sameArtist($0.artist, t.artist) }) {
-                    drop.insert(t.id)
+        if !groups.isEmpty {
+            let work = groups.map { g in g.map { (id: $0.id, dur: $0.durationSec, path: library.url(of: $0).path) } }
+            let same: [(String, String)] = await Task.detached(priority: .utility) {
+                var out: [(String, String)] = []
+                for g in work {
+                    var kept: [(id: String, dur: Int, path: String)] = []
+                    for t in g {
+                        if let k = kept.first(where: { abs($0.dur - t.dur) <= 1 && FileManager.default.contentsEqual(atPath: $0.path, andPath: t.path) }) { out.append((t.id, k.id)) }
+                        else { kept.append(t) }
+                    }
                 }
+                return out
+            }.value
+            var gone = Set<String>()
+            for (old, kept) in same where library.contains(old) && library.contains(kept) {
+                // Un titre en cours d'écoute n'est pas touché : au prochain retour dans l'appli
+                guard player.current?.song.id != old else { continue }
+                if let a = library.track(old), let b = library.track(kept), let e = library.edits[a.fileName], !e.isEmpty, !library.isEdited(b.fileName) { library.setEdit(b.fileName, e) }
+                playlists.relink(old, to: kept); history.relink(old, to: kept); player.relink(old, to: kept)
+                if used.contains(old) { used.insert(kept) }
+                gone.insert(old)
+            }
+            library.delete(gone)
+        }
+
+        var drop = Set<String>()
+        for g in Dictionary(grouping: library.tracks, by: { TextTools.plain($0.title) }) where g.value.count > 1 && !g.key.isEmpty {
+            for t in g.value where !used.contains(t.id) && t.youtubeID != nil && player.current?.song.id != t.id {
+                let twin = g.value.contains { o in
+                    o.id != t.id && !drop.contains(o.id) && o.durationSec > 0 && abs(o.durationSec - t.durationSec) <= 2
+                        && !TextTools.norm(t.artist).isEmpty && TextTools.relatedArtists(TextTools.norm(o.artist), TextTools.norm(t.artist))
+                }
+                if twin { drop.insert(t.id) }
             }
         }
-        if !drop.isEmpty { library.delete(drop) }
+        library.delete(drop)
     }
 
     private func runDebugCommandOnce() { if !debugDone { debugDone = true; runDebugCommand() } }
@@ -588,24 +671,49 @@ final class AppModel {
     func localTrack(for song: Song) -> LocalTrack? { library.track(for: song).map(library.display) }
     func isDownloaded(_ song: Song) -> Bool { library.track(for: song) != nil }
 
-    /// Fichiers déposés à la main dans le dossier MeloDyx (app Fichiers, AirDrop, ordinateur…) : ajoutés.
+    @ObservationIgnored private var scanning = false
+
+    /// Fichiers déposés à la main dans le dossier MeloDyx (app Fichiers, AirDrop, ordinateur…) : ajoutés. Fichiers disparus :
+    /// oubliés, sauf ceux qui ont seulement changé de nom.
     func scanLibrary() async {
-        for url in library.unknownFiles() {
+        guard !scanning, let found = library.listing() else { return }
+        scanning = true
+        defer { scanning = false }
+        let renamed = library.followRenamed(unknown: found.unknown, missing: found.missing)
+        for url in found.unknown where !renamed.contains(url) {
+            let at = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let size = (at?[.size] as? Int64) ?? 0
+            // Encore en train d'être copié : au prochain passage
+            guard size > 0, Date().timeIntervalSince(at?[.modificationDate] as? Date ?? .distantPast) > 3 else { continue }
             let ext = url.pathExtension.lowercased()
             let info = await Tagger.read(url)
-            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
-            let id = Song.localPrefix + Covers.key(url.lastPathComponent)
-            let t = LocalTrack(id: id, fileName: url.lastPathComponent, title: info.title, artist: info.artist, album: info.album,
-                               year: info.year, durationSec: info.duration, sizeBytes: size, bitrateKbps: ext == "flac" ? 1000 : info.bitrate)
-            library.add(t)
+            let name = url.lastPathComponent
+            // Rangé (ou effacé) entre-temps par une réception ou un téléchargement
+            guard !library.unreadable, !library.tracks.contains(where: { $0.fileName == name }), FileManager.default.fileExists(atPath: url.path) else { continue }
+            library.add(LocalTrack(id: Song.localPrefix + Covers.key(name), fileName: name, title: info.title, artist: info.artist, album: info.album,
+                                   year: info.year, durationSec: info.duration, sizeBytes: size, bitrateKbps: ext == "flac" ? 1000 : info.bitrate))
         }
-        for t in library.missingFiles() { library.forget(t.id) }
+        if let gone = library.listing()?.missing, !gone.isEmpty { library.forget(Set(gone.map(\.id))) }
+        restoreIDs()
     }
 
-    /// Un morceau téléchargé remplace une copie « locale » du même titre (même nom, même artiste).
+    /// Fichiers « local:… » dont les playlists ou l'historique connaissent le lien YouTube : il est remis, sinon le titre
+    /// semble absent et il est téléchargé une deuxième fois.
+    private func restoreIDs() {
+        guard library.tracks.contains(where: { $0.youtubeID == nil }) else { return }
+        let known = playlists.all.flatMap(\.entries) + history.stats.values.sorted { $0.lastPlayed > $1.lastPlayed }.map(\.entry)
+        let found = LostTracks.match(mine: library.tracks, entries: known, taken: Set(deletedTracks.map(\.id)))
+        guard !found.isEmpty else { return }
+        library.adopt(entries: found)
+        for (old, e) in found { playlists.relink(old, to: e.id); history.relink(old, to: e.id); player.relink(old, to: e.id) }
+        downloads.prune()
+    }
+
+    /// Un morceau téléchargé remplace une copie « locale » du même titre (même version, même artiste, même durée).
     func relinkLocalCopies(of t: LocalTrack) {
-        let key = TextTools.norm(t.title) + "|" + TextTools.norm(t.artist)
-        for old in library.tracks where old.id.hasPrefix(Song.localPrefix) && TextTools.norm(old.title) + "|" + TextTools.norm(old.artist) == key {
+        let key = TextTools.titleKey(t.title), artist = TextTools.norm(t.artist)
+        for old in library.tracks where old.youtubeID == nil && TextTools.titleKey(old.title) == key && TextTools.norm(old.artist) == artist
+            && abs(old.durationSec - t.durationSec) <= 3 {
             playlists.relink(old.id, to: t.id)
             history.relink(old.id, to: t.id)
             player.relink(old.id, to: t.id)
@@ -613,14 +721,24 @@ final class AppModel {
     }
 
     /// Morceaux supprimés ces 8 derniers jours (ici ou sur un autre appareil) : transmis à la synchronisation.
-    @ObservationIgnored private(set) lazy var deletedTracks: [DeletedTrack] = {
-        let d = try? Data(contentsOf: dataFolder.appendingPathComponent("morceaux-supprimes.json"))
-        return DeletedTrack.merge(d.flatMap { try? JSONDecoder().decode([DeletedTrack].self, from: $0) } ?? [], [])
-    }()
+    @ObservationIgnored private(set) lazy var deletedTracks: [DeletedTrack] = { loadDeleted(); return loadedDeleted }()
+    @ObservationIgnored private var loadedDeleted: [DeletedTrack] = []
+    @ObservationIgnored private var deletedLocked = false
+    private var deletedFile: URL { dataFolder.appendingPathComponent("morceaux-supprimes.json") }
+
+    private func loadDeleted() {
+        let (d, locked) = Storage.loadData(deletedFile)
+        let retry = deletedLocked
+        deletedLocked = locked
+        loadedDeleted = DeletedTrack.merge(d.flatMap { try? JSONSerialization.jsonObject(with: $0) }.map { DeletedTrack.decode($0) } ?? [], [])
+        if retry && !locked { deletedTracks = loadedDeleted; deletedIndexCache = nil }
+    }
 
     private func saveDeleted() {
         deletedIndexCache = nil
-        if let d = try? JSONEncoder().encode(deletedTracks) { try? d.write(to: dataFolder.appendingPathComponent("morceaux-supprimes.json"), options: .atomic) }
+        guard !deletedLocked else { return }
+        let list = deletedTracks
+        Storage.writeLater(deletedFile) { try? JSONEncoder().encode(list) }
     }
 
     /// Les morceaux supprimés rangés pour une recherche immédiate (refait à chaque changement de la liste).
@@ -638,23 +756,25 @@ final class AppModel {
         deletedIndex.covers(id: id, title: title, artist: artist, dur: dur, added: added)
     }
 
-    /// Supprime des morceaux de l'appareil, et des autres appareils à la prochaine synchronisation.
     /// Playlists (pas intelligentes) qui contiennent ce titre, sous cet identifiant ou celui du même fichier.
     func playlistNames(containing song: Song) -> [String] {
-        let id = song.id
-        return playlists.all.filter { !$0.isSmart && !$0.isFavorites && $0.deletedAt == 0 && $0.entries.contains { $0.id == id } }.map(\.name)
+        let id = song.id, other = library.track(for: song)?.id ?? id
+        return playlists.all.filter { !$0.isSmart && !$0.isFavorites && $0.deletedAt == 0 && $0.entries.contains { $0.id == id || $0.id == other } }.map(\.name)
     }
 
     /// Titres supprimés (ici ou sur un autre appareil) qui traînent encore dans des playlists : retirés, sinon ils
     /// restent « à télécharger » pour toujours, puis sont retéléchargés en double au bout de 8 jours (souvent un doublon
     /// effacé alors que l'autre version est dans la même playlist). Le retrait est synchronisé.
     func dropDeletedFromPlaylists() {
-        var dead: [String: Millis] = [:]
-        for d in deletedTracks { dead[d.id] = max(dead[d.id] ?? 0, d.at) }
+        // Un doublon retiré (sans titre) n'est pas un morceau supprimé : sans autre copie ici, la playlist le garde
+        var dead: [String: Millis] = [:], copies = Set<String>()
+        for d in deletedTracks where d.at >= dead[d.id] ?? 0 {
+            dead[d.id] = d.at
+            if d.title.isEmpty { copies.insert(d.id) } else { copies.remove(d.id) }
+        }
         guard !dead.isEmpty else { return }
         let have = library.ids
-        let kept = library.tracks.map(library.display)
-        downloads.forget(deletedAt: dead)
+        downloads.forget(deletedAt: dead.filter { !copies.contains($0.key) })
         for p in playlists.all where !p.isSmart && p.deletedAt == 0 {
             // Remis à la main après la suppression (ajouté plus tard) : c'est un choix, il reste
             let gone = p.entries.filter { e in dead[e.id].map { e.addedAt <= $0 } == true && !have.contains(e.id) }
@@ -663,45 +783,53 @@ final class AppModel {
             // titre (avant la 1.4.3, il était retiré de toutes les playlists où la copie gardée n'était pas déjà)
             var swaps: [String: PlaylistEntry] = [:]
             for e in gone {
-                if let t = kept.first(where: { $0.id != e.id && Self.sameSong($0, e) }) {
+                if let t = library.tracks.lazy.map(library.display).first(where: { $0.id != e.id && Self.sameSong($0, e) }) {
                     swaps[e.id] = PlaylistEntry(id: t.id, title: t.title, artist: t.artist, durationSec: t.durationSec, thumbnailUrl: t.thumbnailUrl ?? e.thumbnailUrl)
                 }
             }
             playlists.swap(p.id, swaps)
-            let ids = Set(gone.map(\.id)).subtracting(swaps.keys)
+            let ids = Set(gone.map(\.id)).subtracting(swaps.keys).subtracting(copies)
             if !ids.isEmpty { playlists.remove(p.id, ids: ids) }
         }
     }
 
-    /// Même morceau : titre identique, artiste identique ou qui commence pareil (« X feat. Y »), durée à 4 s près.
+    /// Même morceau : même titre et même version, artiste identique ou qui contient l'autre (« X feat. Y »), durée à 4 s près.
     static func sameSong(_ t: LocalTrack, _ e: PlaylistEntry) -> Bool {
-        guard TextTools.norm(t.title) == TextTools.norm(e.title) else { return false }
-        let (x, y) = (TextTools.norm(t.artist), TextTools.norm(e.artist))
-        let (s, l) = x.count <= y.count ? (x, y) : (y, x)
-        guard !s.isEmpty, s == l || l.hasPrefix(s + " ") else { return false }
+        guard !TextTools.norm(e.artist).isEmpty, TextTools.titleKey(t.title) == TextTools.titleKey(e.title),
+              TextTools.relatedArtists(TextTools.norm(t.artist), TextTools.norm(e.artist)) else { return false }
         return e.durationSec == 0 || t.durationSec == 0 || abs(t.durationSec - e.durationSec) <= 4
     }
 
+    /// Supprime des morceaux de l'appareil, et des autres appareils à la prochaine synchronisation.
     func deleteTracks(_ ids: Set<String>) {
-        let remaining = library.tracks.filter { !ids.contains($0.id) }.map(library.display)
-        let gone = library.tracks.filter { ids.contains($0.id) && !$0.id.hasPrefix(Song.localPrefix) }.map { t in
+        guard storesReady else { return }
+        let targets = library.tracks.filter { ids.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        var remaining = SongIndex(tracks: library.tracks.filter { !ids.contains($0.id) })
+        for t in library.tracks where !ids.contains(t.id) && library.isEdited(t.fileName) {
             let d = library.display(t)
-            var g = DeletedTrack(id: t.id, title: d.title, artist: d.artist, dur: t.durationSec)
-            // Doublon retiré (le même son reste) : la suppression ne vaut que pour cet identifiant, sinon elle
-            // effacerait aussi la copie gardée, ici et sur les autres appareils
-            if remaining.contains(where: { g.covers(id: "", title: $0.title, artist: $0.artist, dur: $0.durationSec, added: 0) }) { g.title = ""; g.artist = "" }
-            return g
+            remaining.add(title: d.title, artist: d.artist, dur: d.durationSec)
+        }
+        // Doublon retiré (le même son reste) : la suppression ne vaut que pour cet identifiant, sinon elle effacerait aussi
+        // la copie gardée, ici et sur les autres appareils. Un « local:… » en double n'est pas annoncé du tout : ailleurs,
+        // cet identifiant peut être le seul exemplaire.
+        let gone = targets.compactMap { t -> DeletedTrack? in
+            let d = library.display(t)
+            let copy = remaining.has(title: t.title, artist: t.artist, dur: t.durationSec, size: t.sizeBytes, ext: t.ext)
+                || remaining.has(title: d.title, artist: d.artist, dur: t.durationSec)
+            if copy { return t.youtubeID == nil ? nil : DeletedTrack(id: t.id, title: "", artist: "", dur: t.durationSec) }
+            return DeletedTrack(id: t.id, title: d.title, artist: d.artist, dur: t.durationSec)
         }
         deletedTracks = DeletedTrack.merge(deletedTracks, gone)
         saveDeleted()
-        library.delete(ids)
+        library.delete(Set(targets.map(\.id)))
         dropDeletedFromPlaylists()
-        say(ids.count == 1 ? "Morceau supprimé" : "\(ids.count) morceaux supprimés")
+        say(targets.count == 1 ? "Morceau supprimé" : "\(targets.count) morceaux supprimés")
     }
 
     func playlistMosaic(_ id: String, maxPixel: Int = Covers.large) async -> UIImage? {
-        guard let p = playlists.playlist(id), let first = p.entries.first else { return nil }
-        return await covers.image(for: first.song, local: library.track(first.id), maxPixel: maxPixel)
+        guard let p = playlists.playlist(id), let first = songs(of: p).first else { return nil }
+        return await covers.image(for: first, local: library.track(for: first), maxPixel: maxPixel)
     }
 
     /// Morceaux d'une playlist intelligente ou automatique.
@@ -714,9 +842,18 @@ final class AppModel {
         switch id {
         case SmartPlaylists.autoRecent: return history.recent(SmartPlaylists.autoSize).map(\.entry.song)
         case SmartPlaylists.autoTop: return history.top(SmartPlaylists.autoSize).map(\.entry.song)
-        default: return library.displayTracks.sorted { $0.addedAt > $1.addedAt }.prefix(SmartPlaylists.autoSize).map(\.song)
+        default: return recentlyAdded(SmartPlaylists.autoSize)
         }
     }
+
+    /// Derniers morceaux ajoutés, triés une fois par changement de la bibliothèque (l'accueil les demande à chaque affichage).
+    func recentlyAdded(_ n: Int) -> [Song] {
+        if addedCache?.revision != library.revision {
+            addedCache = (library.revision, library.tracks.sorted { $0.addedAt > $1.addedAt }.prefix(max(100, SmartPlaylists.autoSize)).map { library.display($0).song })
+        }
+        return Array((addedCache?.songs ?? []).prefix(n))
+    }
+    @ObservationIgnored private var addedCache: (revision: Int, songs: [Song])?
 
     // MARK: - Imports
 
@@ -737,14 +874,18 @@ final class AppModel {
             await importLink(link)
             return
         }
-        route = .search(link)
+        // (Surtout pas une recherche : elle rouvrait le lien, sans fin)
+        say("Ce lien n'est pas reconnu")
     }
 
     func importLink(_ link: String, download: Bool = true) async {
         importProgress = ImportProgress(title: "Lecture du lien…", done: 0, total: 0)
         do {
             let imported = try await PlaylistImport.fromLink(link)
-            await importSongs(imported, sourceKey: link, download: download)
+            // Le même lien partagé deux fois porte un « ?si=… » différent : même playlist, pas une deuxième copie
+            let key = PlaylistImport.sourceKey(link)
+            let same = playlists.all.compactMap(\.sourceKey).first { PlaylistImport.source(of: $0) != nil && PlaylistImport.sourceKey($0) == key }
+            await importSongs(imported, sourceKey: same ?? key, download: download)
         } catch {
             importProgress = nil
             say(error.localizedDescription)
@@ -789,11 +930,14 @@ final class AppModel {
             if key.hasPrefix("yt:") {
                 songs = (try? await InnerTube.shared.playlist(String(key.dropFirst(3))))?.songs ?? []
             } else if PlaylistImport.source(of: key) != nil, let imported = try? await PlaylistImport.fromLink(key) {
-                let known = Set(p.entries.map { TextTools.norm($0.title) })
-                let fresh = imported.songs.filter { !known.contains(TextTools.norm($0.title)) }
+                // Aussi ceux que j'ai retirés : ils étaient recherchés sur internet à chaque passage, et revenaient parfois sous
+                // une autre vidéo
+                let known = Set((p.entries + p.removedEntries).map { TextTools.titleKey($0.title) })
+                let fresh = imported.songs.filter { !known.contains(TextTools.titleKey($0.title)) }
                 songs = await PlaylistImport.match(fresh).compactMap(\.song)
             }
-            guard !songs.isEmpty else { continue }
+            // Supprimée ou désynchronisée pendant la lecture de la source : elle serait recréée
+            guard !songs.isEmpty, playlists.all.contains(where: { $0.id == p.id && $0.sourceKey == key && $0.autoSync }) else { continue }
             let (q, added) = playlists.saveImported(name: p.name, sourceKey: key, songs: songs)
             if added > 0 && q.autoDownload { downloads.enqueue(Array(q.entries.suffix(added).map(\.song)), playlistID: q.id) }
         }
@@ -860,6 +1004,7 @@ final class AppModel {
         b.edits = library.edits
         b.downloads = library.tracks.compactMap { t in t.youtubeID.map { ($0, t.fileName) } }
         b.deletedTracks = deletedTracks
+        b.historyCleared = history.cleared
         if withCovers {
             // Seulement les pochettes qui existent (avant : une lecture ratée du disque par morceau, 2 500 à chaque sauvegarde)
             for p in b.playlists where covers.hasCustomPlaylist(p.id) { if let d = try? Data(contentsOf: covers.playlistCoverURL(p.id)) { b.playlistCovers[p.id] = d } }
@@ -870,42 +1015,80 @@ final class AppModel {
 
     /// Restaure une sauvegarde (d'un iPhone ou d'Android). `merge` : rien n'est remplacé, tout est réuni.
     func importBackup(_ b: BackupData, merge: Bool) {
+        guard storesReady else { say("Déverrouille l'\(DeviceWord.name) et réessaie"); return }
+        // Les écoutes effacées ici depuis cette sauvegarde doivent revenir : c'est elle qu'on veut
+        history.undoCleared()
         if merge {
-            applyMerged(BackupData.merged(exportBackup(withCovers: false), b))
+            commitMerged(BackupData.merged(exportBackup(withCovers: false), b))
         } else {
             settings.importJSON(b.prefs)
             playlists.importReplacing(PlaylistCodec.encode(b.playlists))
-            history.merge(stats: b.stats, listens: b.listens)
-            library.replaceEdits(library.edits.merging(b.edits) { _, new in new })
+            history.merge(stats: b.stats, listens: b.listens, known: library.ids)
+            library.replaceEdits(library.edits.merging(b.edits.mapValues { var e = $0; e.at = nowMillis(); return e }) { _, new in new })
         }
-        for (id, d) in b.playlistCovers where !FileManager.default.fileExists(atPath: covers.playlistCoverURL(id).path) {
-            covers.setPlaylistCover(id, UIImage(data: d))
+        for (id, d) in b.playlistCovers where !covers.hasCustomPlaylist(id) {
+            if let img = UIImage(data: d) { covers.setPlaylistCover(id, img) }
         }
-        for (name, d) in b.trackCovers where !FileManager.default.fileExists(atPath: covers.trackCoverURL(name).path) {
-            covers.setTrackCover(name, UIImage(data: d))
+        for (name, d) in b.trackCovers where !covers.hasCustomTrack(name) {
+            if let img = UIImage(data: d) { covers.setTrackCover(name, img) }
         }
         // Liens YouTube des fichiers : chaque fichier est retrouvé par son nom
-        for (id, name) in b.downloads {
-            if let t = library.tracks.first(where: { $0.fileName == name }), t.id != id, t.id.hasPrefix(Song.localPrefix) {
-                library.forget(t.id)
-                var n = t; n.id = id
-                library.add(n)
-                playlists.relink(t.id, to: id)
-                history.relink(t.id, to: id)
-            }
+        let byName = Dictionary(library.tracks.filter { $0.youtubeID == nil }.map { ($0.fileName, $0) }, uniquingKeysWith: { a, _ in a })
+        var found: [String: PlaylistEntry] = [:]
+        for (id, name) in b.downloads where !library.contains(id) && !id.hasPrefix(Song.localPrefix) {
+            if let t = byName[name] { found[t.id] = PlaylistEntry(id: id, title: t.title, artist: t.artist, durationSec: t.durationSec) }
         }
+        library.adopt(entries: found)
+        for (old, e) in found where library.contains(e.id) { playlists.relink(old, to: e.id); history.relink(old, to: e.id); player.relink(old, to: e.id) }
+        dataRevision &+= 1
+        dataChanged()
     }
 
-    /// Résultat d'une fusion (synchronisation ou import fusionné).
-    func applyMerged(_ m: BackupData) {
+    /// Résultat d'une synchronisation, réuni avec l'état d'ici AU MOMENT de l'enregistrer : l'échange dure plusieurs secondes, et
+    /// un titre ajouté, retiré ou écouté pendant ce temps était perdu. Le calcul se fait hors du fil principal.
+    func applyMerged(_ m: BackupData) async {
+        guard storesReady else { return }
+        let theirs = UncheckedBox(m)
+        for _ in 0..<3 {
+            let revision = dataRevision
+            let mine = UncheckedBox(exportBackup(withCovers: false))
+            let out = await Task.detached(priority: .userInitiated) { UncheckedBox(BackupData.merged(mine.value, theirs.value)) }.value
+            if revision == dataRevision { commitMerged(out.value); return }
+        }
+        commitMerged(BackupData.merged(exportBackup(withCovers: false), m))
+    }
+
+    private func commitMerged(_ m: BackupData) {
+        guard storesReady else { return }
+        dataRevision &+= 1
         playlists.replaceAll(m.playlists, tombstones: m.tombstones)
-        history.merge(stats: m.stats, listens: m.listens)
+        history.merge(stats: m.stats, listens: m.listens, cleared: m.historyCleared, known: library.ids)
         library.replaceEdits(m.edits)
         // Morceaux supprimés sur un autre appareil : supprimés ici aussi (s'ils étaient là avant)
-        deletedTracks = DeletedTrack.merge(deletedTracks, m.deletedTracks)
-        saveDeleted()
-        let gone = Set(library.tracks.filter { t in wasDeleted(id: t.id, title: t.title, artist: t.artist, dur: t.durationSec, added: t.addedAt) }.map(\.id))
-        if !gone.isEmpty { library.delete(gone) }
+        let all = DeletedTrack.merge(deletedTracks, m.deletedTracks)
+        if all != deletedTracks { deletedTracks = all; saveDeleted() }
+        let index = deletedIndex
+        if !index.isEmpty {
+            var gone = Set<String>(), copies: [LocalTrack] = []
+            for t in library.tracks {
+                let d = library.display(t)
+                guard index.covers(id: t.id, title: t.title, artist: t.artist, dur: t.durationSec, added: t.addedAt)
+                    || index.covers(id: t.id, title: d.title, artist: d.artist, dur: t.durationSec, added: t.addedAt) else { continue }
+                // Retiré ailleurs comme doublon : effacé ici seulement si l'autre copie y est aussi. Avant, un appareil qui
+                // n'avait que cet exemplaire perdait le morceau.
+                if index.onlyAsCopy(id: t.id, title: t.title, artist: t.artist, dur: t.durationSec, added: t.addedAt) { copies.append(t) }
+                else { gone.insert(t.id) }
+            }
+            if !copies.isEmpty {
+                let ids = Set(copies.map(\.id))
+                var kept = SongIndex(tracks: library.tracks.filter { !gone.contains($0.id) && !ids.contains($0.id) })
+                for t in copies {
+                    if kept.has(title: t.title, artist: t.artist, dur: t.durationSec, size: t.sizeBytes, ext: t.ext) { gone.insert(t.id) }
+                    else { kept.add(title: t.title, artist: t.artist, dur: t.durationSec, size: t.sizeBytes, ext: t.ext) }
+                }
+            }
+            library.delete(gone)
+        }
         dropDeletedFromPlaylists()
     }
 
@@ -915,7 +1098,7 @@ final class AppModel {
     /// (réveil en arrière-plan).
     @discardableResult
     func runAutoBackupIfDue(force: Bool = false) -> Task<Void, Never>? {
-        guard settings.autoBackup || force, !backupRunning else { return nil }
+        guard settings.autoBackup || force, !backupRunning, storesReady else { return nil }
         let name = DomoTechClient.fileName(device: DeviceWord.name)
         let folder = backupFolder
         let target = folder.appendingPathComponent(name)

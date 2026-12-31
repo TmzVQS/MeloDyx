@@ -37,15 +37,26 @@ public final class HistoryStore {
     private let logFile: URL
     public var onChange: (() -> Void)?
 
+    /// Effacements de l'historique : transmis aux autres appareils (voir [Merge.Cleared]).
+    public private(set) var cleared: [Merge.Cleared] = []
+    private let clearedFile: URL
+    /// Fichiers présents mais illisibles pour l'instant (appareil pas encore déverrouillé) : rien n'est écrit par-dessus.
+    public private(set) var unreadable = false
+
     public init(folder: URL) {
         file = folder.appendingPathComponent("history.json")
         logFile = folder.appendingPathComponent("listens.tsv")
-        if let arr = Storage.readJSON(file) as? [Any] {
-            stats = Dictionary(HistoryCodec.decodeStats(arr).map { ($0.entry.id, $0) }, uniquingKeysWith: { a, _ in a })
-        }
-        if let text = try? String(contentsOf: logFile, encoding: .utf8) {
-            listens = HistoryCodec.parseTSV(text).sorted { $0.at < $1.at }
-        }
+        clearedFile = folder.appendingPathComponent("historique-efface.json")
+        load()
+    }
+
+    public func load() {
+        let s = Storage.load(file), l = Storage.loadData(logFile), c = Storage.load(clearedFile)
+        unreadable = s.locked || l.locked || c.locked
+        stats = Dictionary(HistoryCodec.decodeStats(s.json as? [Any] ?? []).map { ($0.entry.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Un caractère abîmé ne fait perdre que sa ligne, pas tout le journal
+        listens = l.data.map { HistoryCodec.parseTSV(String(decoding: $0, as: UTF8.self)).sorted { $0.at < $1.at } } ?? []
+        cleared = Merge.Cleared.decode(c.json)
     }
 
     public func record(_ entry: PlaylistEntry, at: Millis = nowMillis()) {
@@ -75,10 +86,17 @@ public final class HistoryStore {
     public func listens(from: Millis, to: Millis = .max) -> [Listen] { listens.filter { $0.at >= from && $0.at <= to } }
 
     public func relink(_ oldID: String, to newID: String) {
-        guard oldID != newID, let old = stats[oldID] else { return }
+        guard oldID != newID else { return }
+        guard let old = stats[oldID] else {
+            // Total absent mais écoutes datées encore là : elles suivent aussi
+            guard listens.contains(where: { $0.id == oldID }) else { return }
+            listens = listens.map { var l = $0; if l.id == oldID { l.id = newID }; return l }
+            rewriteLog()
+            return
+        }
         if var cur = stats[newID] {
             cur.count += old.count
-            cur.firstPlayed = min(cur.firstPlayed, old.firstPlayed)
+            cur.firstPlayed = [cur.firstPlayed, old.firstPlayed].filter { $0 > 0 }.min() ?? 0
             cur.lastPlayed = max(cur.lastPlayed, old.lastPlayed)
             stats[newID] = cur
         } else {
@@ -107,6 +125,8 @@ public final class HistoryStore {
             }
         }
         if from <= 0 { listens = [] }
+        cleared = Merge.Cleared.merge(cleared, [Merge.Cleared(from: from, to: nowMillis())])
+        saveCleared()
         rewriteLog()
         persistStats()
         onChange?()
@@ -119,33 +139,47 @@ public final class HistoryStore {
     public func exportListens() -> [[Any]] { listens.map { [$0.at, $0.id, $0.title, $0.artist, $0.durationSec] } }
 
     /// Fusion d'écoutes venues d'ailleurs : celles déjà présentes (même date, même titre) ne sont pas doublées.
-    public func merge(stats incoming: [PlayStat], listens incomingListens: [Listen]) {
+    /// Rien n'est réécrit si rien ne change ; [onChange] n'est pas prévenu (ce n'est pas une écoute faite ici).
+    public func merge(stats incoming: [PlayStat], listens incomingListens: [Listen], cleared newCleared: [Merge.Cleared] = [], known: Set<String> = []) {
+        let ranges = Merge.Cleared.merge(cleared, newCleared)
+        if ranges != cleared { cleared = ranges; saveCleared() }
         let merged = Merge.history(local: Array(stats.values), localListens: listens,
-                                   remote: incoming, remoteListens: incomingListens)
-        stats = Dictionary(merged.stats.map { ($0.entry.id, $0) }, uniquingKeysWith: { a, _ in a })
-        if merged.listens.count != listens.count {
-            listens = merged.listens
-            rewriteLog()
-        }
-        persistStats()
-        onChange?()
+                                   remote: incoming, remoteListens: incomingListens, known: known, cleared: cleared)
+        let byID = Dictionary(merged.stats.map { ($0.entry.id, $0) }, uniquingKeysWith: { a, _ in a })
+        if byID != stats { stats = byID; persistStats() }
+        if merged.listens != listens { listens = merged.listens; rewriteLog() }
     }
 
+    /// Avant l'import d'une sauvegarde : ses écoutes doivent revenir, même celles effacées depuis.
+    public func undoCleared() {
+        guard cleared.contains(where: { !$0.undone }) else { return }
+        cleared = cleared.map { var c = $0; c.undone = true; return c }
+        saveCleared()
+    }
+
+    private func saveCleared() {
+        guard !unreadable else { return }
+        let c = cleared
+        Storage.writeLater(clearedFile) { try? JSONSerialization.data(withJSONObject: Merge.Cleared.encode(c)) }
+    }
+
+    /// Écritures hors du fil principal, dans l'ordre : le journal d'une année d'écoutes se réécrit sans bloquer l'appli.
     private func append(_ list: [Listen]) {
-        let text = list.map(HistoryCodec.tsvLine).joined()
-        if let h = try? FileHandle(forWritingTo: logFile) {
-            h.seekToEndOfFile(); h.write(Data(text.utf8)); try? h.close()
-        } else {
-            try? FileManager.default.createDirectory(at: logFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? Data(text.utf8).write(to: logFile, options: .atomic)
-        }
+        guard !unreadable else { return }
+        Storage.appendRaw(logFile, Data(list.map(HistoryCodec.tsvLine).joined().utf8))
     }
 
     private func rewriteLog() {
-        try? Data(listens.map(HistoryCodec.tsvLine).joined().utf8).write(to: logFile, options: .atomic)
+        guard !unreadable else { return }
+        let l = listens
+        Storage.replaceLater(logFile) { Data(l.map(HistoryCodec.tsvLine).joined().utf8) }
     }
 
-    private func persistStats() { Storage.writeJSON(HistoryCodec.encodeStats(Array(stats.values)), to: file) }
+    private func persistStats() {
+        guard !unreadable else { return }
+        let s = Array(stats.values)
+        Storage.writeLater(file) { try? JSONSerialization.data(withJSONObject: HistoryCodec.encodeStats(s), options: [.sortedKeys]) }
+    }
 }
 
 public enum HistoryCodec {

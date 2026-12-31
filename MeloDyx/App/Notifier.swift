@@ -10,7 +10,7 @@ enum Notifier {
     static func askPermission() {
         #if DEBUG
         // Captures du simulateur : pas de demande d'autorisation par-dessus l'écran.
-        if CommandLine.arguments.contains("-meloEcran") { return }
+        if CommandLine.arguments.contains("-meloEcran") || CommandLine.arguments.contains("-meloTest") { return }
         #endif
         center.getNotificationSettings { s in
             guard s.authorizationStatus == .notDetermined else { return }

@@ -125,8 +125,9 @@ public actor Scrobbler {
     }
 
     private func sendListenBrainz() async {
+        var size = 100
         while true {
-            let batch = queue.filter { !$0.lbDone }.prefix(100)
+            let batch = queue.filter { !$0.lbDone }.prefix(size)
             guard !batch.isEmpty else { return }
             let payload: [[String: Any]] = batch.map { p in
                 var meta: [String: Any] = ["artist_name": p.artist, "track_name": p.track]
@@ -141,7 +142,10 @@ public actor Scrobbler {
             r.setValue("Token \(accounts.listenBrainzToken)", forHTTPHeaderField: "Authorization")
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try? JSONSerialization.data(withJSONObject: ["listen_type": batch.count == 1 ? "single" : "import", "payload": payload])
-            guard let (_, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else {
+            let code = ((try? await URLSession.shared.data(for: r))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+            // Une écoute refusée (400) bloquait toutes les suivantes pour toujours : envoyées une par une, la fautive est laissée
+            if code == 400, batch.count > 1 { size = 1; continue }
+            guard code == 200 || code == 400 else {
                 lastError = "ListenBrainz injoignable"
                 return
             }

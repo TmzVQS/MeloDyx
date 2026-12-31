@@ -48,6 +48,19 @@ public enum PlaylistImport {
         return nil
     }
 
+    /// Le lien sans ce qui change d'un partage à l'autre (« ?si=… », « /intl-fr/ », « / » final) ; le titre d'un album Apple
+    /// Music (« ?i=… ») est gardé.
+    public static func sourceKey(_ link: String) -> String {
+        let t = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard source(of: t) != nil, var c = URLComponents(string: t) else { return t }
+        let track = c.queryItems?.first { $0.name == "i" }
+        c.queryItems = track.map { [$0] }
+        c.fragment = nil
+        c.path = c.path.replacingOccurrences(of: #"^/intl-[a-z-]+/"#, with: "/", options: [.regularExpression, .caseInsensitive])
+        while c.path.count > 1, c.path.hasSuffix("/") { c.path.removeLast() }
+        return c.string ?? t
+    }
+
     public static func fromLink(_ url: String) async throws -> ImportedPlaylist {
         switch source(of: url) {
         case .apple: return try await fromAppleMusic(url)
@@ -239,7 +252,8 @@ public enum PlaylistImport {
             if let t = d["title"] as? String, let a = d["artistName"] as? String, !t.isEmpty, !a.isEmpty, d["duration"] != nil {
                 out.append(((d["id"] as? String) ?? "", SongRef(title: t, artist: a)))
             }
-            for v in d.values { collectSongs(JSON(v), into: &out) }
+            // Par nom : l'ordre des titres ne change pas d'un import à l'autre
+            for k in d.keys.sorted() { collectSongs(JSON(d[k]), into: &out) }
         } else {
             for v in j.array { collectSongs(v, into: &out) }
         }
@@ -252,7 +266,7 @@ public enum PlaylistImport {
                 let artist = by["name"].string ?? by.array.compactMap { $0["name"].string }.joined(separator: ", ")
                 out.append(SongRef(title: unescape(t), artist: unescape(artist)))
             }
-            for v in d.values { collectLD(JSON(v), into: &out) }
+            for k in d.keys.sorted() { collectLD(JSON(d[k]), into: &out) }
         } else {
             for v in j.array { collectLD(v, into: &out) }
         }

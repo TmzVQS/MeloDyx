@@ -28,7 +28,7 @@ public struct DeletedTrack: Codable, Hashable, Sendable {
     public func covers(id other: String, title t: String, artist a: String, dur d: Int, added: Millis) -> Bool {
         guard added < at else { return false }
         if other == id { return true }
-        return !title.isEmpty && TextTools.norm(t) == TextTools.norm(title) && TextTools.norm(a) == TextTools.norm(artist)
+        return !title.isEmpty && TextTools.titleKey(t) == TextTools.titleKey(title) && TextTools.norm(a) == TextTools.norm(artist)
             && (d == 0 || dur == 0 || abs(d - dur) <= 3)
     }
 
@@ -36,8 +36,9 @@ public struct DeletedTrack: Codable, Hashable, Sendable {
     public static func merge(_ a: [DeletedTrack], _ b: [DeletedTrack], now: Millis = nowMillis()) -> [DeletedTrack] {
         let limit = now - keepDays * 86_400_000
         var out: [DeletedTrack] = []
+        var place: [String: Int] = [:]
         for d in a + b where d.at >= limit && !d.id.isEmpty {
-            if let i = out.firstIndex(where: { $0.id == d.id }) { if d.at > out[i].at { out[i] = d } } else { out.append(d) }
+            if let i = place[d.id] { if d.at > out[i].at { out[i] = d } } else { place[d.id] = out.count; out.append(d) }
         }
         return out
     }
@@ -62,17 +63,26 @@ public struct DeletedIndex: Sendable {
     private var byID: [String: Millis] = [:]
     /// Par titre et artiste normalisés : (date, durée) de chaque suppression qui a un titre.
     private var byKey: [String: [(at: Millis, dur: Int)]] = [:]
+    /// Doublons retirés (sans titre) : la suppression ne vaut que si une autre copie est là.
+    private var copies: [String: Millis] = [:]
     public let isEmpty: Bool
 
     public init(_ list: [DeletedTrack]) {
         isEmpty = list.isEmpty
         for d in list {
             byID[d.id] = max(byID[d.id] ?? .min, d.at)
+            if d.title.isEmpty { copies[d.id] = max(copies[d.id] ?? .min, d.at) }
             if !d.title.isEmpty { byKey[Self.key(d.title, d.artist), default: []].append((d.at, d.dur)) }
         }
     }
 
-    private static func key(_ t: String, _ a: String) -> String { TextTools.norm(t) + "|" + TextTools.norm(a) }
+    private static func key(_ t: String, _ a: String) -> String { TextTools.titleKey(t) + "|" + TextTools.norm(a) }
+
+    /// Supprimé seulement comme doublon : à n'effacer ici que si une autre copie du même son y est aussi.
+    public func onlyAsCopy(id: String, title: String, artist: String, dur: Int, added: Millis) -> Bool {
+        guard let c = copies[id], added < c, byID[id] == c else { return false }
+        return !(byKey[Self.key(title, artist)] ?? []).contains { added < $0.at && (dur == 0 || $0.dur == 0 || abs(dur - $0.dur) <= 3) }
+    }
 
     public func covers(id: String, title: String, artist: String, dur: Int, added: Millis) -> Bool {
         if isEmpty { return false }

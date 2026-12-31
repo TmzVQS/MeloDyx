@@ -36,6 +36,8 @@ public final class InnerTube: @unchecked Sendable {
     public var language = "fr"
     public var region = "FR"
     private var visitorData: String?
+    /// Identifiants de visiteur dont YouTube refuse le son.
+    private var refusedVisitors: Set<String> = []
     private let lock = NSLock()
 
     public init(session: URLSession? = nil) {
@@ -82,12 +84,11 @@ public final class InnerTube: @unchecked Sendable {
         host: "https://www.youtube.com",
         extra: ["deviceMake": "Apple", "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471"], sendsVisitor: true)
 
-    /// Client téléviseur Samsung (comme yt-dlp) : adresses à déchiffrer avec le lecteur « tv ».
-    static let tvSamsung = Client(
+    /// Client téléviseur (comme yt-dlp) : adresses à déchiffrer avec le lecteur « tcl ».
+    static let tv = Client(
         name: "TVHTML5", version: "5.20260707", id: "7",
-        userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
-        host: "https://www.youtube.com",
-        extra: ["deviceMake": "Samsung", "deviceModel": "UKS9800", "osName": "Tizen", "osVersion": "2.4.0"], sendsVisitor: true)
+        userAgent: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+        host: "https://www.youtube.com", sendsVisitor: true)
 
     static let androidVR = Client(
         name: "ANDROID_VR", version: "1.65.10", id: "28",
@@ -136,7 +137,7 @@ public final class InnerTube: @unchecked Sendable {
             try await Task.sleep(nanoseconds: UInt64(attempt) * 600_000_000)
         }
         let json = try JSON(data: data)
-        if let v = json.at("responseContext.visitorData").string { lock.withLock { if visitorData == nil { visitorData = v } } }
+        if let v = json.at("responseContext.visitorData").string { lock.withLock { if visitorData == nil && !refusedVisitors.contains(v) { visitorData = v } } }
         return json
     }
 
@@ -146,6 +147,20 @@ public final class InnerTube: @unchecked Sendable {
         _ = try await call("music/get_search_suggestions", body: ["input": "a"])
         guard let v = lock.withLock({ visitorData }) else { throw Failure.badResponse }
         return v
+    }
+
+    var currentVisitor: String? { lock.withLock { visitorData } }
+
+    /// YouTube refuse le son (403) à certains identifiants de visiteur, environ un sur quatre, et pour tous les titres. Gardé
+    /// jusqu'à la fermeture de l'appli, un mauvais faisait échouer tous les téléchargements : on en demande un autre.
+    /// `used` : celui qui vient d'être refusé (un autre téléchargement l'a peut-être déjà remplacé).
+    func renewVisitor(_ used: String?) {
+        lock.withLock {
+            guard let used, visitorData == used else { return }
+            refusedVisitors.insert(used)
+            visitorData = nil
+            streamCache.removeAll()
+        }
     }
 
     // MARK: - Recherche
@@ -182,13 +197,21 @@ public final class InnerTube: @unchecked Sendable {
         return try await call("browse", body: body)
     }
 
-    public func album(_ browseId: String) async throws -> OnlinePage { YTParse.collection(try await browse(browseId)) }
+    public func album(_ browseId: String) async throws -> OnlinePage { try await allSongs(YTParse.collection(try await browse(browseId))) }
 
     /// Playlist YouTube (identifiant « PL… », « OLAK… », « RD… » ou « VL… »), avec toutes ses pages.
     public func playlist(_ id: String, maxSongs: Int = 5000) async throws -> OnlinePage {
         let browseId = id.hasPrefix("VL") ? id : "VL" + id
-        var page = YTParse.collection(try await browse(browseId))
+        var page = try await allSongs(YTParse.collection(try await browse(browseId)), max: maxSongs)
         if page.playlistId == nil { page.playlistId = String(browseId.dropFirst(2)) }
+        var seen = Set<String>()
+        page.songs = page.songs.filter { seen.insert($0.id).inserted }
+        return page
+    }
+
+    /// Suit les pages suivantes d'une longue liste.
+    private func allSongs(_ first: OnlinePage, max maxSongs: Int = 5000) async throws -> OnlinePage {
+        var page = first
         var token = page.continuation
         var guardCount = 0
         while let t = token, page.songs.count < maxSongs, guardCount < 200 {
@@ -199,8 +222,6 @@ public final class InnerTube: @unchecked Sendable {
             token = next
         }
         page.continuation = nil
-        var seen = Set<String>()
-        page.songs = page.songs.filter { seen.insert($0.id).inserted }
         return page
     }
 
@@ -345,7 +366,7 @@ public final class InnerTube: @unchecked Sendable {
 
     /// Flux du client téléviseur (comme yt-dlp) : adresses déchiffrées avec la variante « tv » du lecteur.
     public func tvPlayer(_ videoId: String, script: PlayerScript) async throws -> AudioStream {
-        let json = try await call("player", client: InnerTube.tvSamsung, body: [
+        let json = try await call("player", client: InnerTube.tv, body: [
             "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true,
             "playbackContext": ["contentPlaybackContext": ["signatureTimestamp": script.signatureTimestamp, "html5Preference": "HTML5_PREF_WANTS"]],
         ])
@@ -360,7 +381,7 @@ public final class InnerTube: @unchecked Sendable {
         return AudioStream(url: url, contentLength: Int64(best["contentLength"].string ?? "") ?? 0, mimeType: best["mimeType"].string ?? "audio/mp4",
                            bitrate: best["bitrate"].int ?? 0, itag: best["itag"].int ?? 0,
                            loudnessDb: json.at("playerConfig.audioConfig.loudnessDb").raw as? Double,
-                           expiresAt: Date().addingTimeInterval(5 * 3600), song: song, userAgent: InnerTube.tvSamsung.userAgent)
+                           expiresAt: Date().addingTimeInterval(5 * 3600), song: song, userAgent: InnerTube.tv.userAgent)
     }
 
     public func forget(_ videoId: String) { lock.withLock { _ = streamCache.removeValue(forKey: videoId) } }

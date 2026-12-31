@@ -17,6 +17,8 @@ public struct BackupData {
     public var trackCovers: [String: Data] = [:]
     /// Morceaux supprimés ces 8 derniers jours, à supprimer aussi sur les autres appareils.
     public var deletedTracks: [DeletedTrack] = []
+    /// Effacements de l'historique, à refaire sur les autres appareils.
+    public var historyCleared: [Merge.Cleared] = []
 
     public init() {}
 
@@ -43,6 +45,7 @@ public struct BackupData {
         if let device { o["device"] = device.json }
         if !tombstones.isEmpty { o["tombstones"] = tombstones }
         if !deletedTracks.isEmpty { o["deletedTracks"] = deletedTracks.map(\.json) }
+        if !historyCleared.isEmpty { o["historyCleared"] = Merge.Cleared.encode(historyCleared) }
         return o
     }
 
@@ -66,6 +69,7 @@ public struct BackupData {
         b.playlistCovers = (o["playlistCovers"].dict ?? [:]).compactMapValues { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
         b.trackCovers = (o["trackCovers"].dict ?? [:]).compactMapValues { ($0 as? String).flatMap { Data(base64Encoded: $0) } }
         b.deletedTracks = DeletedTrack.decode(o["deletedTracks"].raw)
+        b.historyCleared = Merge.Cleared.decode(o["historyCleared"].raw)
         return b
     }
 
@@ -75,7 +79,9 @@ public struct BackupData {
         let pl = Merge.playlists(local: a.playlists, localTombs: a.tombstones, remote: b.playlists, remoteTombs: b.tombstones)
         out.playlists = pl.playlists
         out.tombstones = pl.tombstones
-        let h = Merge.history(local: a.stats, localListens: a.listens, remote: b.stats, remoteListens: b.listens)
+        let h = Merge.history(local: a.stats, localListens: a.listens, remote: b.stats, remoteListens: b.listens,
+                              known: Set((a.downloads + b.downloads).map(\.id)), cleared: Merge.Cleared.merge(a.historyCleared, b.historyCleared))
+        out.historyCleared = Merge.Cleared.merge(a.historyCleared, b.historyCleared)
         out.stats = h.stats
         out.listens = h.listens
         out.edits = Merge.edits(a.edits, b.edits)

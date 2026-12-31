@@ -142,7 +142,7 @@ struct DevicesView: View {
             }
             if !app.sync.log.isEmpty {
                 Section("Journal") {
-                    ForEach(app.sync.log, id: \.self) { Text($0).font(.caption.monospaced()) }
+                    ForEach(Array(app.sync.log.enumerated()), id: \.offset) { Text($1).font(.caption.monospaced()) }
                 }
             }
         }
@@ -229,7 +229,7 @@ struct EqualizerView: View {
             }
             Section("Vitesse") {
                 Slider(value: $s.speed, in: 0.5...2, step: 0.05) { Text("Vitesse") }
-                Text(String(format: "%.2g× (la hauteur de la voix ne change pas)", s.speed)).font(.caption).foregroundStyle(.secondary)
+                Text(String(format: "%.3g× (la hauteur de la voix ne change pas)", s.speed)).font(.caption).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Égaliseur")
@@ -428,12 +428,13 @@ struct StorageView: View {
     @Environment(AppModel.self) private var app
     @State private var cache: Int64 = 0
     @State private var free: Int64 = 0
+    @State private var dups = 0
+    @State private var unused: [LocalTrack] = []
+    @State private var askFree = false
 
     var body: some View {
         let tracks = app.library.tracks
         let byFormat = Dictionary(grouping: tracks, by: \.formatLabel).mapValues { $0.reduce(Int64(0)) { $0 + $1.sizeBytes } }
-        let dups = DuplicateGroup.find(app.library.displayTracks).count
-        let unused = freeable()
         List {
             Section("Espace") {
                 LabeledContent("Morceaux (\(tracks.count))", value: app.library.totalBytes.fileSize)
@@ -450,12 +451,20 @@ struct StorageView: View {
             Section {
                 Text("\(unused.count) morceaux plus écoutés depuis 6 mois et dans aucune playlist (\(unused.reduce(Int64(0)) { $0 + $1.sizeBytes }.fileSize)).")
                 if !unused.isEmpty {
-                    Button("Libérer de la place", role: .destructive) { app.deleteTracks(Set(unused.map(\.id))) }
+                    Button("Libérer de la place", role: .destructive) { askFree = true }
                 }
             } header: { Text("Libérer de la place") }
         }
         .navigationTitle("Stockage")
+        .confirmationDialog("Supprimer ces \(unused.count) morceaux ?", isPresented: $askFree, titleVisibility: .visible) {
+            Button("Supprimer", role: .destructive) { app.deleteTracks(Set(unused.map(\.id))) }
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("Ils seront aussi supprimés de tes appareils jumelés.") }
         .task { await measure() }
+        .task(id: app.library.revision) {
+            dups = DuplicateGroup.find(app.library.displayTracks).count
+            unused = freeable()
+        }
     }
 
     private func measure() async {
@@ -464,7 +473,9 @@ struct StorageView: View {
     }
 
     private func freeable() -> [LocalTrack] {
-        let inPlaylists = Set(app.playlists.all.flatMap { $0.entries.map(\.id) })
+        // Playlists de la corbeille comprises (on peut encore les restaurer), et le même son sous un autre identifiant
+        let songs = (app.playlists.all + app.playlists.trash).flatMap { $0.entries.map(\.song) }
+        let inPlaylists = Set(songs.map(\.id)).union(songs.compactMap { app.library.track(for: $0)?.id })
         let limit = nowMillis() - 182 * 86_400_000
         return app.library.tracks.filter { t in
             !inPlaylists.contains(t.id) && t.addedAt < limit && (app.history.stat(t.id)?.lastPlayed ?? 0) < limit
@@ -516,7 +527,7 @@ struct DuplicatesView: View {
         } message: {
             Text("Ils seront aussi effacés de tes appareils jumelés. Tes playlists et ton historique passent sur le fichier gardé.")
         }
-        .task(id: app.library.tracks.map(\.id)) { refresh() }
+        .task(id: app.library.revision) { refresh() }
     }
 
     private func row(_ t: LocalTrack, in g: DuplicateGroup) -> some View {

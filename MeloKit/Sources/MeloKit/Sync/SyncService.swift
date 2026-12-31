@@ -80,11 +80,18 @@ public final class SyncService: @unchecked Sendable {
             guard let self else { return .text("", status: 500) }
             return await self.handle(req)
         }
+        // Gros envoi : signature vérifiée avant de recevoir le fichier, pas après l'avoir écrit
+        s.admit = { [weak self] req in await self?.admits(req) ?? false }
         try s.start(port: port, serviceName: me.name, txt: ["id": me.id, "pf": me.platform, "v": String(SyncProtocol.version)])
         server = s
     }
 
     public func stopServer() { server?.stop(); server = nil }
+
+    private func admits(_ req: MiniHTTPServer.Request) async -> Bool {
+        guard let host, let key = await host.syncPeers().first(where: { $0.id == req.header("x-melo-device") ?? "" })?.key else { return false }
+        return signed(req, key: key)
+    }
 
     func handle(_ req: MiniHTTPServer.Request) async -> MiniHTTPServer.Response {
         guard let host else { return .text("", status: 500) }
@@ -131,7 +138,7 @@ public final class SyncService: @unchecked Sendable {
                 return try sealedData(try JSONEncoder().encode(list), key: key)
 
             case ("POST", "/v1/souhaits"):
-                let theirs = try JSONDecoder().decode([TrackInfo].self, from: try SyncProtocol.open(req.body, key: key))
+                let theirs = try TrackInfo.decodeList(try SyncProtocol.open(req.body, key: key))
                 // L'autre appareil envoie ses fichiers tels quels (PUT) : on ne lui demande que ceux qu'on sait lire.
                 // Le reste (Opus…) arrive converti quand c'est nous qui le demandons (GET ?formats=).
                 let wanted = receiveFrom ? await host.syncWanted(from: theirs).filter { playable.contains($0.ext.lowercased()) }.map(\.id) : []
@@ -149,8 +156,8 @@ public final class SyncService: @unchecked Sendable {
             case ("PUT", let p) where p.hasPrefix("/v1/morceaux/"):
                 guard let infoText = req.header("x-melo-info"), let infoData = Data(base64URL: infoText),
                       let info = try? JSONDecoder().decode(TrackInfo.self, from: infoData) else { return .text("", status: 400) }
-                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("melo-recu-\(UUID().uuidString).\(info.ext)")
-                if let f = req.bodyFile { try FileManager.default.copyItem(at: f, to: tmp) } else { try req.body.write(to: tmp) }
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("melo-recu-\(UUID().uuidString).\(info.ext.filter { $0.isLetter || $0.isNumber }.prefix(5))")
+                if let f = req.bodyFile { try FileManager.default.moveItem(at: f, to: tmp) } else { try req.body.write(to: tmp) }
                 let ok = receiveFrom ? await host.syncReceive(info, file: tmp) : false
                 try? FileManager.default.removeItem(at: tmp)
                 return .text(ok ? "reçu" : "refusé", status: ok ? 201 : 409)
@@ -164,15 +171,20 @@ public final class SyncService: @unchecked Sendable {
     }
 
     private func verify(_ req: MiniHTTPServer.Request, key: Data) -> Bool {
+        guard signed(req, key: key), let bodySHA = req.header("x-body-sha256") else { return false }
+        let actual: String
+        if let f = req.bodyFile { actual = (try? Data(contentsOf: f, options: .mappedIfSafe)).map(SyncProtocol.sha256Hex) ?? "" }
+        else { actual = SyncProtocol.sha256Hex(req.body) }
+        return actual == bodySHA.lowercased()
+    }
+
+    /// Signature et heure (sans relire le corps, dont l'empreinte annoncée fait partie de la signature).
+    private func signed(_ req: MiniHTTPServer.Request, key: Data) -> Bool {
         guard let time = req.header("x-melo-time"), let ms = Double(time), let sig = req.header("x-melo-sig"),
               let bodySHA = req.header("x-body-sha256") else { return false }
         let skew = req.path.hasPrefix("/v1/morceaux/") ? SyncProtocol.maxTransferDelay : SyncProtocol.maxClockSkew
         guard abs(Date().timeIntervalSince1970 - ms / 1000) < skew else { return false }
-        let actual: String
-        if let f = req.bodyFile { actual = (try? Data(contentsOf: f, options: .mappedIfSafe)).map(SyncProtocol.sha256Hex) ?? "" }
-        else { actual = SyncProtocol.sha256Hex(req.body) }
-        guard actual == bodySHA.lowercased() else { return false }
-        return SyncProtocol.signature(key: key, method: req.method, path: req.target, time: time, bodySHA: bodySHA.lowercased()) == sig
+        return SyncProtocol.same(SyncProtocol.signature(key: key, method: req.method, path: req.target, time: time, bodySHA: bodySHA.lowercased()), sig)
     }
 
     private func sealed(_ o: Any, key: Data) throws -> MiniHTTPServer.Response {
@@ -195,7 +207,7 @@ public final class SyncService: @unchecked Sendable {
             let time = String(Int64(Date().timeIntervalSince1970 * 1000))
             let sha = SyncProtocol.sha256Hex(body)
             r.setValue(me, forHTTPHeaderField: "X-Melo-Device")
-            r.setValue(String(SyncProtocol.iPhonePort), forHTTPHeaderField: "X-Melo-Port")
+            r.setValue(String(port > 0 ? port : SyncProtocol.iPhonePort), forHTTPHeaderField: "X-Melo-Port")
             r.setValue(time, forHTTPHeaderField: "X-Melo-Time")
             r.setValue(sha, forHTTPHeaderField: "X-Body-SHA256")
             r.setValue(SyncProtocol.signature(key: key, method: method, path: target, time: time, bodySHA: sha), forHTTPHeaderField: "X-Melo-Sig")
@@ -207,8 +219,13 @@ public final class SyncService: @unchecked Sendable {
                 guard (200..<300).contains(h.statusCode) else { throw Failure.refused(h.statusCode) }
                 return (data, h)
             } catch let e as Failure {
-                throw e
+                // Cette adresse est peut-être devenue celle d'un autre appareil : on essaie aussi la suivante
+                guard case .refused(401) = e else { throw e }
+                lastError = e
+            } catch where Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
             } catch {
+                if lastError is Failure, case .refused = lastError as! Failure { continue }
                 lastError = error
             }
         }
@@ -222,7 +239,7 @@ public final class SyncService: @unchecked Sendable {
         r.httpMethod = method
         let time = String(Int64(Date().timeIntervalSince1970 * 1000))
         r.setValue(me, forHTTPHeaderField: "X-Melo-Device")
-        r.setValue(String(SyncProtocol.iPhonePort), forHTTPHeaderField: "X-Melo-Port")
+        r.setValue(String(port > 0 ? port : SyncProtocol.iPhonePort), forHTTPHeaderField: "X-Melo-Port")
         r.setValue(time, forHTTPHeaderField: "X-Melo-Time")
         r.setValue(bodySHA, forHTTPHeaderField: "X-Body-SHA256")
         r.setValue(SyncProtocol.signature(key: peer.key, method: method, path: target, time: time, bodySHA: bodySHA), forHTTPHeaderField: "X-Melo-Sig")
@@ -320,7 +337,7 @@ public final class SyncService: @unchecked Sendable {
 
         // Morceaux que je veux chez l'autre
         let (mdata, _) = try await request(peer, me: me.id, key: peer.key, method: "GET", target: "/v1/morceaux")
-        let theirs = try JSONDecoder().decode([TrackInfo].self, from: try SyncProtocol.open(mdata, key: peer.key))
+        let theirs = try TrackInfo.decodeList(try SyncProtocol.open(mdata, key: peer.key))
         var wanted = peer.receive ? await host.syncWanted(from: theirs) : []
         if let transfers {
             let busy = await transfers.pending()
@@ -349,10 +366,13 @@ public final class SyncService: @unchecked Sendable {
                 info.size = Int64(file.count)
                 if await host.syncReceive(info, file: tmp) { report.received += 1 } else { report.failed += 1 }
                 try? FileManager.default.removeItem(at: tmp)
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 report.failed += 1
             }
         }
+        try Task.checkCancellation()
 
         // Morceaux que l'autre veut chez moi
         let manifest = peer.send ? await host.syncManifest() : []
