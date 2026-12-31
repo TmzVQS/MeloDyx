@@ -11,6 +11,26 @@ public struct DuplicateGroup: Identifiable, Sendable {
     public var id: String { tracks.map(\.id).sorted().joined(separator: "|") }
     public var best: LocalTrack { tracks[0] }
 
+    /// Copies en trop qu'aucune playlist n'utilise : même titre complet, même artiste, même album (ou inconnu), même durée à
+    /// 2 s près. Copie à effacer → copie gardée. Jamais un fichier ajouté à la main, ni le morceau en cours.
+    public static func unusedCopies(_ tracks: [LocalTrack], used: Set<String>, playing: String?) -> [String: String] {
+        var drop: [String: String] = [:]
+        for g in Dictionary(grouping: tracks, by: { TextTools.plain($0.title) }) where g.value.count > 1 && !g.key.isEmpty {
+            for t in g.value where !used.contains(t.id) && t.youtubeID != nil && playing != t.id {
+                let artist = TextTools.norm(t.artist)
+                guard !artist.isEmpty else { continue }
+                let twin = g.value.first { o in
+                    // Même titre sur deux albums différents (« Intro »…) : deux morceaux
+                    o.id != t.id && drop[o.id] == nil && (o.album.isEmpty || t.album.isEmpty || TextTools.norm(o.album) == TextTools.norm(t.album))
+                        && o.durationSec > 0 && abs(o.durationSec - t.durationSec) <= 2 && TextTools.relatedArtists(TextTools.norm(o.artist), artist)
+                }
+                if let twin { drop[t.id] = twin.id }
+            }
+        }
+        // Gardée puis effacée à son tour : jusqu'à la copie qui reste vraiment
+        return drop.mapValues { k in var k = k; while let n = drop[k] { k = n }; return k }
+    }
+
     /// Même titre (sans les parenthèses) et même artiste principal, ou le même fichier sous deux noms (« しずく - Shizuku »
     /// et « Shizuku » : taille et durée identiques), que les infos du fichier écrivent autrement.
     public static func find(_ tracks: [LocalTrack]) -> [DuplicateGroup] {

@@ -74,6 +74,25 @@ final class Audit3112Tests: XCTestCase {
         XCTAssertEqual(h.listens.map(\.id).sorted(), ["y1", "y1", "y1", "y2"])
     }
 
+    /// Effacé à l'ouverture comme copie, puis redemandé à la synchronisation : une boucle sans fin.
+    func testCopieEffaceePasRedemandee() {
+        func t(_ id: String, _ title: String, album: String = "") -> LocalTrack { LocalTrack(id: id, fileName: "\(id).m4a", title: title, artist: "A", album: album, durationSec: 200, sizeBytes: 3_000_000 + Int64(id.count)) }
+        let mac = [t("aaaaaaaaaaa", "Titre (Live)"), t("bbbbbbbbbbbb", "Titre - Live")].map { TrackInfo($0) }
+        var ipad = [t("aaaaaaaaaaa", "Titre (Live)")], known: [String: String] = [:], recus = 0
+        for _ in 0..<5 {
+            for x in SyncWants.wanted(scope: .all, mine: Set(ipad.map(\.id)), songs: SongIndex(tracks: ipad), theirs: mac.filter { known[$0.id] == nil }, playlists: []) {
+                ipad.append(x.localTrack(fileName: "\(x.id).m4a", size: x.size)); recus += 1
+            }
+            let drop = DuplicateGroup.unusedCopies(ipad, used: [], playing: nil)
+            known.merge(drop) { $1 }
+            ipad.removeAll { drop[$0.id] != nil }
+        }
+        XCTAssertEqual(ipad.count, 1); XCTAssertEqual(recus, 1, "reçu une seule fois")
+        XCTAssertTrue(DuplicateGroup.unusedCopies([t("a1", "Intro", album: "X"), t("b1", "Intro", album: "Y")], used: [], playing: nil).isEmpty)
+        let trois = DuplicateGroup.unusedCopies([t("a1", "T"), t("b1", "T"), t("c1", "T")], used: [], playing: nil)
+        XCTAssertEqual(trois.count, 2); XCTAssertTrue(trois.values.allSatisfy { trois[$0] == nil }, "toujours une copie gardée")
+    }
+
     func testSuppressionsGardeesUnAn() {
         XCTAssertEqual(DeletedTrack.keepDays, 365)
         XCTAssertNotEqual(TextTools.titleKey("Prélude (Op. 28 No. 4)"), TextTools.titleKey("Prélude (Op. 28 No. 7)"))

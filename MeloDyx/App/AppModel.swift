@@ -620,18 +620,11 @@ final class AppModel {
             library.delete(gone)
         }
 
-        var drop = Set<String>()
-        for g in Dictionary(grouping: library.tracks, by: { TextTools.plain($0.title) }) where g.value.count > 1 && !g.key.isEmpty {
-            for t in g.value where !used.contains(t.id) && t.youtubeID != nil && player.current?.song.id != t.id {
-                let twin = g.value.contains { o in
-                    // Même titre sur deux albums différents (« Intro »…) : deux morceaux
-                    o.id != t.id && !drop.contains(o.id) && (o.album.isEmpty || t.album.isEmpty || TextTools.norm(o.album) == TextTools.norm(t.album)) && o.durationSec > 0 && abs(o.durationSec - t.durationSec) <= 2
-                        && !TextTools.norm(t.artist).isEmpty && TextTools.relatedArtists(TextTools.norm(o.artist), TextTools.norm(t.artist))
-                }
-                if twin { drop.insert(t.id) }
-            }
-        }
-        library.delete(drop)
+        // Retenu : sinon une copie au titre écrit autrement (« Titre (Live) » et « Titre - Live ») était redemandée à l'autre
+        // appareil à chaque synchronisation, puis effacée à chaque ouverture
+        let drop = DuplicateGroup.unusedCopies(library.tracks, used: used, playing: player.current?.song.id)
+        noteAlreadyHere(drop)
+        library.delete(Set(drop.keys))
     }
 
     private func runDebugCommandOnce() { if !debugDone { debugDone = true; runDebugCommand() } }
