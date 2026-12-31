@@ -90,20 +90,24 @@ public actor YouTubeStreams {
             }
         }
         try Task.checkCancellation()
-        // Client téléviseur (comme yt-dlp), puis client web avec jetons BotGuard (comme NewPipe)
-        var tvStream: InnerTube.AudioStream?
-        do { tvStream = try await youtube.tvPlayer(videoId, script: PlayerScript.load(cacheFolder: cacheFolder, tv: true)) } catch { note(error) }
-        if let tv = tvStream {
+        // Client web avec jetons BotGuard (comme yt-dlp) : jeton lié à la vidéo, ou au visiteur selon les sessions
+        for bound in [true, false] {
             do {
-                try await ChunkedDownload.fetch(tv, to: destination, progress: progress)
-                return tv
-            } catch { firstError = firstError ?? error }
+                let web = try await webStream(videoId, boundToVideo: bound)
+                try await ChunkedDownload.fetch(web, to: destination, progress: progress)
+                return web
+            } catch {
+                try Task.checkCancellation()
+                note(error)
+                firstError = firstError ?? error
+                guard case InnerTube.Failure.http(403) = error else { break }
+            }
         }
-        try Task.checkCancellation()
+        // En dernier, le client téléviseur
         do {
-            let web = try await webStream(videoId)
-            try await ChunkedDownload.fetch(web, to: destination, progress: progress)
-            return web
+            let tv = try await youtube.tvPlayer(videoId, script: PlayerScript.load(cacheFolder: cacheFolder, tv: true))
+            try await ChunkedDownload.fetch(tv, to: destination, progress: progress)
+            return tv
         } catch {
             note(error)
             throw refusal ?? firstError ?? error
@@ -111,26 +115,28 @@ public actor YouTubeStreams {
     }
 
     /// Flux du client web (jetons et déchiffrement).
-    public func webStream(_ videoId: String) async throws -> InnerTube.AudioStream {
+    public func webStream(_ videoId: String, boundToVideo: Bool = true) async throws -> InnerTube.AudioStream {
         let script = try await PlayerScript.load(cacheFolder: cacheFolder)
-        do { return try await webStream(videoId, script: script) } catch is PoTokenGenerator.Failure {
+        do { return try await webStream(videoId, script: script, boundToVideo: boundToVideo) } catch is PoTokenGenerator.Failure {
             // iOS ferme parfois la page invisible en arrière-plan : le générateur gardé est mort, il faut en refaire un.
             // Avant, tous les titres passant par là échouaient jusqu'à son expiration, des heures plus tard.
             generator = nil
             visitorPot = nil
-            return try await webStream(videoId, script: script)
+            return try await webStream(videoId, script: script, boundToVideo: boundToVideo)
         }
     }
 
-    private func webStream(_ videoId: String, script: PlayerScript) async throws -> InnerTube.AudioStream {
+    private func webStream(_ videoId: String, script: PlayerScript, boundToVideo: Bool) async throws -> InnerTube.AudioStream {
         let gen = try await currentGenerator()
-        let visitor = try await youtube.visitorData()
-        let streaming: String
-        if let v = visitorPot, v.visitor == visitor { streaming = v.token } else {
-            streaming = try await gen.mint(visitor)
-            visitorPot = (visitor, streaming)
-        }
         let player = try await gen.mint(videoId)
+        var streaming = player
+        if !boundToVideo {
+            let visitor = try await youtube.visitorData()
+            if let v = visitorPot, v.visitor == visitor { streaming = v.token } else {
+                streaming = try await gen.mint(visitor)
+                visitorPot = (visitor, streaming)
+            }
+        }
         return try await youtube.webPlayer(videoId, script: script, playerPoToken: player, streamingPoToken: streaming)
     }
 

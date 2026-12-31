@@ -49,7 +49,7 @@ public final class PlayerScript: @unchecked Sendable {
     /// Analyse le lecteur (environ 3 s, 5 Mo) : le résultat est gardé sur disque.
     static func solve(_ code: String) throws -> String {
         guard let sts = match(#"signatureTimestamp[=:](\d+)"#, code) else { throw Failure.parse("horodatage") }
-        #if os(iOS)
+        #if os(iOS) && !targetEnvironment(simulator)
         // L'analyse prend jusqu'à 280 Mo un court instant : pas en arrière-plan ni quand il en reste peu, iOS fermerait l'appli
         guard os_proc_available_memory() > 450 << 20 else { throw Failure.js("pas assez de mémoire") }
         #endif

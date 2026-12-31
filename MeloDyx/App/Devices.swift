@@ -308,7 +308,8 @@ final class SyncCoordinator {
             // (sauf ce qui arrive déjà par le Wi-Fi)
             if app.settings.sync.source == .both {
                 let busy = await BackgroundTransfers.shared.pending()
-                app.downloads.enqueue(missingFromPlaylists().filter { !busy.contains($0.id) })
+                let stop = app.downloads.breaker.runaways(now: nowMillis())
+                app.downloads.enqueue(missingFromPlaylists().filter { !busy.contains($0.id) && !stop.contains($0.id) })
             }
         } catch {
             states[p.id] = Task.isCancelled || error is CancellationError ? .unknown : .failed(error.localizedDescription)

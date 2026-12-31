@@ -23,11 +23,14 @@ public final class PoTokenGenerator: NSObject, WKNavigationDelegate {
 
     static let apiKey = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw" // clé publique de la page web de BotGuard
     static let requestKey = "O43z0dpjhgX20SCx4KAo"
-    static let userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"
+    // Le vrai moteur de la page (Safari) : annoncée comme Chrome sous Windows, elle est repérée et ses jetons sont refusés (403)
+    static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
     private let webView: WKWebView
     private var loaded: CheckedContinuation<Void, Error>?
     public private(set) var expiresAt = Date.distantPast
+    /// Défi pris sur la page d'accueil (jetons acceptés), et non par l'ancien service.
+    private(set) var fromHomepage = false
 
     private override init() {
         let config = WKWebViewConfiguration()
@@ -54,8 +57,11 @@ public final class PoTokenGenerator: NSObject, WKNavigationDelegate {
             loaded = c
             webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
         }
-        let challenge = try await Self.service("Create", body: "[ \"\(Self.requestKey)\" ]")
-        let data = try Self.parseChallenge(challenge)
+        // Le défi de la page d'accueil ; l'ancien service (« Create ») donne des jetons que YouTube refuse après 1 Mo (403)
+        let data: [String: Any]
+        if let home = try? await homepageChallenge() { data = home; fromHomepage = true } else {
+            data = try Self.parseChallenge(await Self.service("Create", body: "[ \"\(Self.requestKey)\" ]"))
+        }
         let response = try await webView.callAsyncJavaScript(
             "const r = await runBotGuard(data); globalThis.webPoSignalOutput = r.webPoSignalOutput; return r.botguardResponse;",
             arguments: ["data": data], contentWorld: .page)
@@ -95,6 +101,37 @@ public final class PoTokenGenerator: NSObject, WKNavigationDelegate {
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         expiresAt = .distantPast
         loaded?.resume(throwing: Failure.load("fermée par iOS")); loaded = nil
+    }
+
+    /// Défi BotGuard de la page d'accueil de YouTube, avec la configuration de cette page (BotGuard y lit EVENT_ID), comme
+    /// bgutil-ytdlp-pot-provider.
+    private func homepageChallenge() async throws -> [String: Any] {
+        func get(_ url: URL) async throws -> String {
+            var r = URLRequest(url: url)
+            r.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+            r.setValue("en-US,en;q=0.7", forHTTPHeaderField: "Accept-Language")
+            let (d, resp) = try await URLSession.shared.data(for: r)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 else { throw Failure.http(code) }
+            return String(decoding: d, as: UTF8.self)
+        }
+        let page = try await get(URL(string: "https://www.youtube.com/")!)
+        guard let config = PlayerScript.match(#"(?s)ytcfg\.set\((\{.+?\})\);"#, page),
+              let attestation = PlayerScript.match(#"window\.ytAtN\(\s*(\{[\s\S]*?\})\s*\)"#, page) else { throw Failure.botguard("défi absent de la page") }
+        let found = try await webView.callAsyncJavaScript("""
+            window.yt = { config_: JSON.parse(config) };
+            let r = new Function("return (" + attestation + ")")().R;
+            if (typeof r === "string") r = JSON.parse(r);
+            const c = r.bgChallenge;
+            return { program: c.program, globalName: c.globalName, url: c.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue };
+            """, arguments: ["config": config, "attestation": attestation], contentWorld: .page)
+        guard let c = found as? [String: Any], let program = c["program"] as? String, let name = c["globalName"] as? String,
+              let path = c["url"] as? String, let url = URL(string: path.hasPrefix("//") ? "https:" + path : path),
+              url.scheme == "https", let host = url.host, host == "www.google.com" || host.hasSuffix(".google.com") || host.hasSuffix(".youtube.com") else {
+            throw Failure.botguard("défi illisible")
+        }
+        return ["program": program, "globalName": name,
+                "interpreterJavascript": ["privateDoNotAccessOrElseSafeScriptWrappedValue": try await get(url)]]
     }
 
     // MARK: - Outils

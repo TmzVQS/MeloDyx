@@ -165,6 +165,9 @@ final class DownloadManager {
     func isQueued(_ id: String) -> Bool { jobs.contains { $0.id == id } }
     func job(_ id: String) -> DownloadJob? { jobs.first { $0.id == id } }
 
+    /// Pas plus de 2 téléchargements automatiques du même titre par 24 h.
+    @ObservationIgnored let breaker = DownloadGuard(folder: URL.applicationSupportDirectory.appendingPathComponent("MeloDyx", isDirectory: true))
+
     /// Ajoute des morceaux (ceux déjà sur l'appareil ou déjà en file sont ignorés). Renvoie le nombre ajoutés.
     @discardableResult
     func enqueue(_ songs: [Song], playlistID: String? = nil) -> Int {
@@ -383,6 +386,7 @@ final class DownloadManager {
                                bitrateKbps: info.map { $0.bitrate / 1000 } ?? Int(Double(size) * 8 / 1000 / max(1, seconds)), thumbnailUrl: thumb,
                                albumId: meta.albumId, artistId: meta.artistId, gainDb: gain)
         app.library.add(track)
+        breaker.noteDone(id, now: nowMillis())
         app.relinkLocalCopies(of: track)
     }
 

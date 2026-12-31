@@ -125,22 +125,14 @@ final class LiveYouTubeTests: XCTestCase {
     }
 
     @MainActor
+    /// Voie de secours seule (client web, jeton BotGuard), jusqu'au dernier octet.
     func testWebDownload() async throws {
-        let script = try await PlayerScript.load()
-        print("LECTEUR \(script.hash) sts=\(script.signatureTimestamp) n(test)=\((try? script.transformN("abcdefghijklmnop")) ?? "échec")")
-        let g = try await PoTokenGenerator.make()
-        let visitor = try await yt.visitorData()
-        let streaming = try await g.mint(visitor), player = try await g.mint("wU26xVT_vBU")
-        let stream = try await yt.webPlayer("wU26xVT_vBU", script: script, playerPoToken: player, streamingPoToken: streaming)
-        print("FLUX WEB itag=\(stream.itag) \(stream.contentLength) octets")
-        let comps = URLComponents(url: stream.url, resolvingAgainstBaseURL: false)!
-        print("PARAMS", comps.queryItems!.map { "\($0.name)=\(($0.value ?? "").prefix(10))" }.joined(separator: " "))
+        let stream = try await YouTubeStreams.shared.webStream("wU26xVT_vBU")
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent("melo-web.m4a")
-        let start = Date()
-        do { try await ChunkedDownload.fetch(stream, to: dest) } catch { print("ERREUR TÉLÉCHARGEMENT \(type(of: error)) \(error)"); throw error }
-        withExtendedLifetime(g) {}
+        defer { try? FileManager.default.removeItem(at: dest) }
+        do { try await ChunkedDownload.fetch(stream, to: dest) } catch { print("VRAIE ERREUR", error); throw error }
         let size = try FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64
-        print("WEB téléchargé en \(Date().timeIntervalSince(start)) s : \(size ?? 0) octets")
+        print("WEB téléchargé :", size ?? 0, "octets sur", stream.contentLength)
         XCTAssertEqual(size, stream.contentLength)
     }
 
