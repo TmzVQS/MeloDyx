@@ -125,7 +125,7 @@ public final class SyncService: @unchecked Sendable {
                 return try sealed(["device": me.json], key: key)
 
             case ("POST", "/v1/synchro"):
-                let theirs = try BackupData.parse(try SyncProtocol.open(req.body, key: key))
+                let theirs = try BackupData.parse(try SyncProtocol.open(try whole(req), key: key))
                 let mine = await host.syncExport()
                 let merged = BackupData.merged(mine, theirs)
                 await host.syncApply(merged)
@@ -138,7 +138,7 @@ public final class SyncService: @unchecked Sendable {
                 return try sealedData(try JSONEncoder().encode(list), key: key)
 
             case ("POST", "/v1/souhaits"):
-                let theirs = try TrackInfo.decodeList(try SyncProtocol.open(req.body, key: key))
+                let theirs = try TrackInfo.decodeList(try SyncProtocol.open(try whole(req), key: key))
                 // L'autre appareil envoie ses fichiers tels quels (PUT) : on ne lui demande que ceux qu'on sait lire.
                 // Le reste (Opus…) arrive converti quand c'est nous qui le demandons (GET ?formats=).
                 let wanted = receiveFrom ? await host.syncWanted(from: theirs).filter { playable.contains($0.ext.lowercased()) }.map(\.id) : []
@@ -185,6 +185,12 @@ public final class SyncService: @unchecked Sendable {
         let skew = req.path.hasPrefix("/v1/morceaux/") ? SyncProtocol.maxTransferDelay : SyncProtocol.maxClockSkew
         guard abs(Date().timeIntervalSince1970 - ms / 1000) < skew else { return false }
         return SyncProtocol.same(SyncProtocol.signature(key: key, method: req.method, path: req.target, time: time, bodySHA: bodySHA.lowercased()), sig)
+    }
+
+    /// Le corps entier : au-delà de 8 Mo il arrive dans un fichier (avant, la synchronisation d'un très gros historique échouait).
+    private func whole(_ req: MiniHTTPServer.Request) throws -> Data {
+        if let f = req.bodyFile { return try Data(contentsOf: f) }
+        return req.body
     }
 
     private func sealed(_ o: Any, key: Data) throws -> MiniHTTPServer.Response {

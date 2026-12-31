@@ -52,10 +52,11 @@ struct SongRow: View {
 }
 
 struct DownloadBadge: View {
+    @Environment(AppModel.self) private var app
     let job: DownloadJob
     var body: some View {
         switch job.state {
-        case .downloading(let p): ProgressView(value: p).frame(width: 30)
+        case .downloading: ProgressView(value: app.downloads.progress[job.id] ?? 0).frame(width: 30)
         case .tagging: Image(systemName: "tag").font(.caption2)
         case .failed: Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
         default: Image(systemName: "arrow.down.circle").font(.caption2)

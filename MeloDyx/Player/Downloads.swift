@@ -48,6 +48,13 @@ final class DownloadManager {
     private(set) var onWiFi = true
     private(set) var online = true
     private var running: Set<String> = []
+    /// Avancement de chaque titre, à part de la liste : sinon tout ce qui affiche la liste était recalculé à chaque 2 %.
+    private(set) var progress: [String: Double] = [:]
+    /// YouTube bloque cette connexion (« confirme que tu n'es pas un robot ») : la file attend jusque-là.
+    private(set) var blockedUntil: Date?
+    @ObservationIgnored private var blocks = 0
+    /// Acceptés par un autre appareil après un refus de YouTube : plus retentés ici en même temps.
+    @ObservationIgnored private var handedOver = Set<String>()
     private let monitor = NWPathMonitor()
     unowned let app: AppModel
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -133,6 +140,8 @@ final class DownloadManager {
     /// Titres que l'ordinateur n'arrive pas à télécharger, avec la raison : avant, ils restaient « Demandé à … » pour toujours.
     func markFailed(_ reasons: [String: String], by name: String) {
         guard !reasons.isEmpty else { return }
+        // Noté une fois par échec : la prochaine synchronisation ne le relance pas aussitôt
+        for j in jobs where !j.failed && reasons[j.id] != nil && !running.contains(j.id) { breaker.noteFailure(j.id, now: nowMillis()) }
         change { l in
             for i in l.indices where !running.contains(l[i].id) {
                 if let r = reasons[l[i].id] { l[i].state = .failed("\(name) n'y arrive pas (\(r))") }
@@ -169,9 +178,14 @@ final class DownloadManager {
     @ObservationIgnored let breaker = DownloadGuard(folder: URL.applicationSupportDirectory.appendingPathComponent("MeloDyx", isDirectory: true))
 
     /// Ajoute des morceaux (ceux déjà sur l'appareil ou déjà en file sont ignorés). Renvoie le nombre ajoutés.
+    /// `automatic` : personne ne l'a demandé à l'instant (synchronisation, playlist synchronisée) ; un titre qui vient
+    /// d'échouer, ou déjà téléchargé 2 fois aujourd'hui, attend.
     @discardableResult
-    func enqueue(_ songs: [Song], playlistID: String? = nil) -> Int {
+    func enqueue(_ songs: [Song], playlistID: String? = nil, automatic: Bool = false) -> Int {
         let have = app.library.ids
+        let stop = automatic ? breaker.runaways(now: nowMillis()).union(breaker.resting(now: nowMillis())) : []
+        let songs = songs.filter { !stop.contains($0.id) }
+        if !automatic, !songs.isEmpty { unblock() }
         var added = 0
         change { l in
             var at = Dictionary(l.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -205,13 +219,24 @@ final class DownloadManager {
     /// Retiré de la liste ; un téléchargement en cours est vraiment arrêté.
     func cancel(_ id: String) {
         tasks[id]?.cancel()
+        handedOver.remove(id)
         change { $0.removeAll { $0.id == id } }
     }
+    private func unblock() { blockedUntil = nil }
+    /// Un seul titre en échec, relancé à la main.
+    func retry(_ id: String) {
+        guard let s = job(id)?.song else { return }
+        handedOver.remove(id)
+        enqueue([s])
+    }
     func cancelAll() {
+        handedOver = []
         tasks.values.forEach { $0.cancel() }
         change { $0.removeAll() }
     }
     func retryFailed() {
+        unblock()
+        handedOver = []
         change { l in for i in l.indices { if case .failed = l[i].state { l[i].state = .waiting } } }
         pump()
         if app.settings.sync.source != .internet { Task { await app.sync.askComputers(force: true) } }
@@ -225,6 +250,7 @@ final class DownloadManager {
         change { l in
             for i in l.indices where !running.contains(l[i].id) {
                 if case .failed = l[i].state { continue }
+                if handedOver.contains(l[i].id) { continue }
                 if s.sync.source == .wifi {
                     if case .requested = l[i].state {} else { l[i].state = .waitingForDevice }
                     continue
@@ -234,8 +260,10 @@ final class DownloadManager {
         }
         if UIApplication.shared.applicationState != .background { cutOff = false }
         defer { releaseIfIdle() }
+        if let b = blockedUntil, b > Date() { return }
         guard !cutOff, app.storesReady, !s.downloadsPaused, online, !(s.wifiOnly && !onWiFi), s.sync.source != .wifi else { return }
-        while running.count < max(1, min(6, s.parallelDownloads)),
+        // Après un blocage : un seul titre pour voir, puis tous
+        while running.count < (blocks > 0 ? 1 : max(1, min(6, s.parallelDownloads))),
               let next = jobs.first(where: { $0.state == .waiting && !running.contains($0.id) }) {
             start(next)
         }
@@ -262,23 +290,47 @@ final class DownloadManager {
                     Task { @MainActor in self.progressed(job.id, p) }
                 }
                 change { $0.removeAll { $0.id == job.id } }
+                blocks = 0
+                blockedUntil = nil
             } catch {
                 if Task.isCancelled {
                     // Annulé : déjà retiré de la liste (ou remis en file depuis)
-                } else if error is URLError && (started < (backgroundedAt ?? .distantPast) || cutOff || !online) {
+                } else if (started < (backgroundedAt ?? .distantPast) || cutOff || !online) {
                     // Coupé par iOS quand l'appli a été quittée, ou plus de réseau : il attend son tour et reprend
                     set(job.id, .waiting)
-                } else if await app.sync.askPeers([job.song]) {
-                    // YouTube refuse ce titre à l'iPhone : un autre appareil (ordinateur, Android) le télécharge pour lui
-                    set(job.id, .waitingForDevice)
                 } else {
-                    set(job.id, .failed(error.localizedDescription))
+                    var robot = false
+                    if case InnerTube.Failure.robot = error { robot = true; pauseForRobot() }
+                    if await app.sync.askPeers([job.song]) {
+                        // YouTube refuse ce titre à l'iPhone : un autre appareil (ordinateur, Android) le télécharge pour lui
+                        handedOver.insert(job.id)
+                        set(job.id, .waitingForDevice)
+                    } else if robot {
+                        set(job.id, .waiting)
+                    } else {
+                        breaker.noteFailure(job.id, now: nowMillis())
+                        set(job.id, .failed(error.localizedDescription))
+                    }
                 }
             }
+            progress[job.id] = nil
             running.remove(job.id)
             tasks[job.id] = nil
             pump()
             if running.isEmpty { announceFailures() }
+        }
+    }
+
+    /// YouTube bloque la connexion : la file s'arrête 30 min, puis 1 h, 2 h, 4 h… au lieu d'essayer chaque titre et de
+    /// prolonger le blocage.
+    private func pauseForRobot() {
+        if let b = blockedUntil, b > Date() { return }
+        blocks += 1
+        let wait = min(6 * 3600, 1800 * pow(2, Double(blocks - 1)))
+        blockedUntil = Date().addingTimeInterval(wait)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait + 1) * 1_000_000_000)
+            self?.pump()
         }
     }
 
@@ -299,8 +351,9 @@ final class DownloadManager {
 
     /// Avancement, ignoré s'il arrive après la fin (sinon le titre repassait de « Rangement » à « 100 % »).
     private func progressed(_ id: String, _ p: Double) {
-        guard running.contains(id), let j = job(id), case .downloading = j.state else { return }
-        set(id, .downloading(p))
+        // Affiché tous les 2 %, pas à chaque paquet reçu
+        guard running.contains(id), p - (progress[id] ?? 0) >= 0.02, let j = job(id), case .downloading = j.state else { return }
+        progress[id] = p
     }
 
     private func endBackground() {
@@ -309,8 +362,6 @@ final class DownloadManager {
 
     private func set(_ id: String, _ state: DownloadJob.State) {
         guard let i = jobs.firstIndex(where: { $0.id == id }) else { return }
-        // Avancement : affiché tous les 2 %, pas à chaque paquet reçu
-        if case .downloading(let new) = state, case .downloading(let old) = jobs[i].state, new > old, new - old < 0.02 { return }
         let before = jobs[i].requestedBy
         jobs[i].state = state
         if jobs[i].requestedBy != before { save() }
@@ -377,7 +428,17 @@ final class DownloadManager {
         // À partir d'ici, aucune attente : la vérification et le rangement se font d'un bloc.
         // Arrivé entre-temps par le Wi-Fi (ou une autre file) : pas de deuxième copie
         guard !app.library.contains(id), app.library.track(for: song) == nil, app.library.track(for: meta) == nil,
-              !app.library.songIndex.has(title: meta.title, artist: meta.artist, dur: meta.durationSec) else { return }
+              !app.library.songIndex.has(title: meta.title, artist: meta.artist, dur: meta.durationSec) else {
+            // Compté quand même, et la playlist pointe vers la copie déjà là : sinon le titre semblait toujours manquer et était
+            // retéléchargé puis jeté à chaque synchronisation
+            breaker.noteDone(id, now: nowMillis())
+            if !app.library.contains(id), let here = app.library.track(for: song) ?? app.library.track(for: meta)
+                ?? app.library.tracks.first(where: { SongIndex(tracks: [$0]).has(title: meta.title, artist: meta.artist, dur: meta.durationSec) }) {
+                app.playlists.relink(id, to: here.id)
+                app.history.relink(id, to: here.id)
+            }
+            return
+        }
         let name = app.library.freeName(stem: (meta.fileName(extension: "m4a") as NSString).deletingPathExtension, ext: "m4a")
         try fm.moveItem(at: ready, to: app.library.musicFolder.appendingPathComponent(name))
         let gain = (info?.loudnessDb ?? loudness).map { -$0 }

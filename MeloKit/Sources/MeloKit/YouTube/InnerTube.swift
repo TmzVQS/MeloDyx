@@ -9,6 +9,9 @@ public final class InnerTube: @unchecked Sendable {
         static func refusal(_ json: JSON) -> Failure {
             let status = json.at("playabilityStatus.status").string ?? ""
             let reason = json.at("playabilityStatus.reason").string ?? ""
+            // « Confirme que tu n'es pas un robot » : même statut que la limite d'âge, seule la raison change
+            let why = reason.lowercased()
+            if ["bot", "robot", "ロボット", "로봇", "机器人", "機器人", "робот"].contains(where: why.contains) { return .robot }
             if status == "LOGIN_REQUIRED" || status.hasPrefix("AGE_") || status == "CONTENT_CHECK_REQUIRED" {
                 return .restricted(status: status, reason: reason)
             }
@@ -16,6 +19,8 @@ public final class InnerTube: @unchecked Sendable {
         }
 
         case http(Int), unplayable(String), noAudio, badResponse
+        /// YouTube bloque cette connexion pour un moment.
+        case robot
         /// Refus qui demande un compte (limite d'âge, connexion) : statut de YouTube, qui ne dépend pas de la langue.
         case restricted(status: String, reason: String)
 
@@ -24,6 +29,7 @@ public final class InnerTube: @unchecked Sendable {
             case .http(let c): return "YouTube a répondu \(c)."
             case .unplayable(let why): return why.isEmpty ? "Ce titre n'est pas disponible." : why
             case .restricted(_, let why): return why.isEmpty ? "Ce titre demande une connexion (limite d'âge)." : why
+            case .robot: return "YouTube demande de confirmer que tu n'es pas un robot. Ça passe d'habitude tout seul au bout d'un moment."
             case .noAudio: return "Aucun flux audio pour ce titre."
             case .badResponse: return "Réponse de YouTube illisible."
             }

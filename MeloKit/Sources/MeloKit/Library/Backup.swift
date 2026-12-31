@@ -15,7 +15,7 @@ public struct BackupData {
     public var downloads: [(id: String, name: String)] = []
     public var playlistCovers: [String: Data] = [:]
     public var trackCovers: [String: Data] = [:]
-    /// Morceaux supprimés ces 8 derniers jours, à supprimer aussi sur les autres appareils.
+    /// Morceaux supprimés depuis moins d'un an, à supprimer aussi sur les autres appareils.
     public var deletedTracks: [DeletedTrack] = []
     /// Effacements de l'historique, à refaire sur les autres appareils.
     public var historyCleared: [Merge.Cleared] = []

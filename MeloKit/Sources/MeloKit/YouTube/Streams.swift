@@ -8,6 +8,7 @@ public actor YouTubeStreams {
     public static let shared = YouTubeStreams()
 
     private var generator: PoTokenGenerator?
+    private var making: Task<PoTokenGenerator, Error>?
     private var visitorPot: (visitor: String, token: String)?
     private let youtube = InnerTube.shared
     private var cacheFolder: URL?
@@ -71,7 +72,11 @@ public actor YouTubeStreams {
         var firstError: Error?
         // Refus « connexion requise / limite d'âge » d'un des clients : c'est lui qu'on signale à la fin
         var refusal: Error?
-        func note(_ e: Error) { if Self.isAgeRestricted(e) { refusal = refusal ?? e } }
+        var robot = false
+        func note(_ e: Error) {
+            if case InnerTube.Failure.robot = e { robot = true; refusal = e }
+            if Self.isAgeRestricted(e) { refusal = refusal ?? e }
+        }
         // Adresses directes, avec un autre identifiant de visiteur à chaque refus (403) : c'est lui que YouTube refuse
         for attempt in 0..<5 {
             try Task.checkCancellation()
@@ -100,9 +105,12 @@ public actor YouTubeStreams {
                 try Task.checkCancellation()
                 note(error)
                 firstError = firstError ?? error
-                guard case InnerTube.Failure.http(403) = error else { break }
+                // Bloqué pour les deux clients : insister ne ferait que prolonger le blocage
+                if case InnerTube.Failure.robot = error { throw error }
+                guard !robot, case InnerTube.Failure.http(403) = error else { break }
             }
         }
+        if robot { throw InnerTube.Failure.robot }
         // En dernier, le client téléviseur
         do {
             let tv = try await youtube.tvPlayer(videoId, script: PlayerScript.load(cacheFolder: cacheFolder, tv: true))
@@ -142,7 +150,12 @@ public actor YouTubeStreams {
 
     private func currentGenerator() async throws -> PoTokenGenerator {
         if let g = generator, await !g.isExpired { return g }
-        let g = try await PoTokenGenerator.make()
+        // Plusieurs titres à la fois : une seule page BotGuard pour tous
+        if let m = making { return try await m.value }
+        let m = Task { try await PoTokenGenerator.make() }
+        making = m
+        defer { making = nil }
+        let g = try await m.value
         generator = g
         visitorPot = nil
         return g

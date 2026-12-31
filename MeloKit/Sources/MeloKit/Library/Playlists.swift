@@ -172,7 +172,14 @@ public final class PlaylistStore {
     public static let trashDays = 30
 
     /// Favoris en tête, puis les autres par date de modification.
-    public private(set) var all: [LocalPlaylist] = []
+    public private(set) var all: [LocalPlaylist] = [] {
+        didSet {
+            let ids = Set(all.first { $0.isFavorites }?.entries.map(\.id) ?? [])
+            if ids != favoriteIDs { favoriteIDs = ids }
+        }
+    }
+    /// Les favoris, pour savoir tout de suite si un titre en est (demandé à chaque ligne affichée).
+    public private(set) var favoriteIDs: Set<String> = []
     /// Corbeille : playlists supprimées depuis moins de 30 jours.
     public private(set) var trash: [LocalPlaylist] = []
     /// Playlists effacées pour de bon (identifiant → date), pour qu'une synchronisation ne les ramène pas.
@@ -229,15 +236,17 @@ public final class PlaylistStore {
 
     /// Enregistre une collection importée. Si elle existe déjà (même source), les nouveaux titres sont
     /// ajoutés à la fin et ceux que l'utilisateur a retirés ne reviennent pas. Renvoie la playlist et le nombre ajoutés.
+    /// `refresh` : mise à jour automatique d'une playlist synchronisée, pas une action de l'utilisateur.
     @discardableResult
-    public func saveImported(name: String, sourceKey: String?, songs: [Song], autoDownload: Bool? = nil) -> (LocalPlaylist, Int) {
+    public func saveImported(name: String, sourceKey: String?, songs: [Song], autoDownload: Bool? = nil, refresh: Bool = false) -> (LocalPlaylist, Int) {
         let now = nowMillis()
         let incoming = unique(songs.map { PlaylistEntry($0, addedAt: now) })
         if let key = sourceKey, var existing = all.first(where: { $0.sourceKey == key }) {
             let known = Set(existing.entries.map(\.id))
             let added = incoming.filter { !known.contains($0.id) && !existing.removed.contains($0.id) }
             existing.entries += added
-            if !added.isEmpty { existing.updatedAt = now }
+            // Juste après la version connue, pas « maintenant » : sinon une playlist supprimée ailleurs entre-temps revenait
+            if !added.isEmpty { existing.updatedAt = refresh ? existing.updatedAt + 1 : now }
             existing.lastSync = now
             if let autoDownload { existing.autoDownload = autoDownload }
             commit([existing] + all.filter { $0.id != existing.id })
@@ -358,8 +367,16 @@ public final class PlaylistStore {
         trash.removeAll { $0.id == id }
         if let key = p.sourceKey, var twin = all.first(where: { $0.sourceKey == key }) {
             let known = Set(twin.entries.map(\.id))
-            twin.entries += p.entries.filter { !known.contains($0.id) }
-            twin.updatedAt = nowMillis()
+            let now = nowMillis()
+            // Remis : les anciens retraits ne comptent plus, sinon ces titres disparaissaient à la synchronisation suivante
+            let back = p.entries.filter { !known.contains($0.id) }.map { e in var e = e; e.addedAt = now; return e }
+            let ids = Set(back.map(\.id))
+            twin.removed.subtract(ids)
+            for id in ids { twin.removedAt[id] = nil }
+            twin.removedEntries.removeAll { ids.contains($0.id) }
+            twin.entries += back
+            twin.updatedAt = max(now, twin.updatedAt + 1)
+            tombstones[p.id] = max(now, p.updatedAt)
             commit(all.map { $0.id == twin.id ? twin : $0 })
         } else {
             p.deletedAt = 0
@@ -376,6 +393,7 @@ public final class PlaylistStore {
         for p in gone { tombstones[p.id] = max(now, p.updatedAt) }
         trash = []
         persist()
+        onChange?()
         return gone
     }
 
@@ -383,6 +401,7 @@ public final class PlaylistStore {
         tombstones[id] = max(nowMillis(), playlist(id)?.updatedAt ?? 0)
         trash.removeAll { $0.id == id }
         persist()
+        onChange?()
     }
 
     /// Le même titre change d'identifiant (fichier retrouvé sur YouTube…) : partout dans les playlists.
@@ -454,7 +473,7 @@ public final class PlaylistStore {
 
     // MARK: - Favoris
 
-    public func isFavorite(_ id: String) -> Bool { favorites.entries.contains { $0.id == id } }
+    public func isFavorite(_ id: String) -> Bool { favoriteIDs.contains(id) }
 
     @discardableResult
     public func toggleFavorite(_ entry: PlaylistEntry) -> Bool {

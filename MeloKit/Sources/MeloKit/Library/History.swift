@@ -85,15 +85,25 @@ public final class HistoryStore {
 
     public func listens(from: Millis, to: Millis = .max) -> [Listen] { listens.filter { $0.at >= from && $0.at <= to } }
 
-    public func relink(_ oldID: String, to newID: String) {
-        guard oldID != newID else { return }
-        guard let old = stats[oldID] else {
-            // Total absent mais écoutes datées encore là : elles suivent aussi
-            guard listens.contains(where: { $0.id == oldID }) else { return }
-            listens = listens.map { var l = $0; if l.id == oldID { l.id = newID }; return l }
+    public func relink(_ oldID: String, to newID: String) { relink([oldID: newID]) }
+
+    /// Plusieurs identifiants d'un coup : le journal (des milliers de lignes) n'est réécrit qu'une fois.
+    public func relink(_ map: [String: String]) {
+        let map = map.filter { $0.key != $0.value }
+        guard !map.isEmpty else { return }
+        // Total absent mais écoutes datées encore là : elles suivent aussi
+        if listens.contains(where: { map[$0.id] != nil }) {
+            listens = listens.map { var l = $0; if let n = map[l.id] { l.id = n }; return l }
             rewriteLog()
-            return
         }
+        let moved = map.filter { stats[$0.key] != nil }
+        guard !moved.isEmpty else { return }
+        for (old, new) in moved { moveStats(old, to: new) }
+        persistStats()
+    }
+
+    private func moveStats(_ oldID: String, to newID: String) {
+        guard let old = stats[oldID] else { return }
         if var cur = stats[newID] {
             cur.count += old.count
             cur.firstPlayed = [cur.firstPlayed, old.firstPlayed].filter { $0 > 0 }.min() ?? 0
@@ -103,9 +113,6 @@ public final class HistoryStore {
             var s = old; s.entry.id = newID; stats[newID] = s
         }
         stats[oldID] = nil
-        listens = listens.map { var l = $0; if l.id == oldID { l.id = newID }; return l }
-        rewriteLog()
-        persistStats()
     }
 
     /// Efface les écoutes depuis `from` ; renvoie le nombre effacé.

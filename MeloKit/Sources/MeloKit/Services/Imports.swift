@@ -18,6 +18,8 @@ public struct ImportedPlaylist: Sendable {
 public struct ImportMatch: Sendable {
     public var ref: SongRef
     public var song: Song?
+    /// La recherche n'a pas abouti (réseau, YouTube) : ça ne veut pas dire que le titre est introuvable.
+    public var searchFailed = false
 }
 
 public enum ImportError: LocalizedError {
@@ -100,13 +102,13 @@ public enum PlaylistImport {
                 let i = next, ref = songs[i]
                 next += 1
                 group.addTask {
-                    var found: Song?
+                    var found: Song?, failed = false
                     for attempt in 0..<4 {
                         if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000) }
-                        do { found = try await bestMatch(ref, youtube: youtube); break } catch { continue }
+                        do { found = try await bestMatch(ref, youtube: youtube); failed = false; break } catch { failed = true; continue }
                     }
                     progress?(await counter.increment())
-                    return (i, ImportMatch(ref: ref, song: found))
+                    return (i, ImportMatch(ref: ref, song: found, searchFailed: failed))
                 }
             }
             for _ in 0..<min(4, songs.count) { add() }

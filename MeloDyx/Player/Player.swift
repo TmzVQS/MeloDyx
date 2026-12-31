@@ -326,6 +326,8 @@ final class Player {
         cancelIdleRelease()
         interrupted = false
         resumeAfterInterruption = false
+        // Minuterie dépassée depuis longtemps (la musique était déjà en pause) : elle ne doit pas couper cette nouvelle écoute
+        if let s = sleepAt, s.timeIntervalSinceNow < -60 { sleepAt = nil }
         // Sans moteur, lancer une voie ferme l'appli
         guard startEngine() else {
             isPlaying = false
@@ -341,7 +343,14 @@ final class Player {
 
     private func cancelIdleRelease() { idleTask?.cancel(); idleTask = nil; endReleaseTask() }
 
+    /// Titres d'affilée qui n'ont pas pu être lus.
+    @ObservationIgnored private var failures = 0
+    /// Passage au titre suivant dans un instant (le précédent est illisible) : « pause » l'annule.
+    @ObservationIgnored private var skipping = false
+    @ObservationIgnored private var lastLoad: Date?
+
     func pause() {
+        skipping = false
         guard isPlaying else { return }
         position = currentPosition()
         stopFade()
@@ -489,6 +498,9 @@ final class Player {
         guard queue.indices.contains(i) else { return }
         token += 1
         let myToken = token
+        skipping = false
+        let hurried = lastLoad.map { Date().timeIntervalSince($0) < 1 } ?? false
+        lastLoad = Date()
         let previousNode = active
         // Fondu seulement si le suivant est prêt : sinon l'ancien continuait de jouer sous le nom du nouveau
         let crossfading = isPlaying && file != nil && fadingOut == nil && app.settings.crossfadeSec > 0 && i == index + 1
@@ -509,6 +521,11 @@ final class Player {
         updateNowPlaying()
         Task {
             do {
+                // « Suivant » appuyé plusieurs fois de suite : on attend d'être arrivé, au lieu de lancer dix téléchargements
+                if hurried, app.library.track(for: song) == nil {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    guard myToken == token else { return }
+                }
                 let url = try await resolve(song)
                 guard myToken == token else { return }
                 guard let f = try? AVAudioFile(forReading: url), f.length > 0 else {
@@ -524,6 +541,7 @@ final class Player {
                 let db = await gain(for: song)
                 guard myToken == token else { return }
                 file = f
+                failures = 0
                 let rate = f.processingFormat.sampleRate
                 duration = Double(f.length) / rate
                 isLoading = false
@@ -554,10 +572,16 @@ final class Player {
                 isPlaying = false
                 stopTicker()
                 updateNowPlaying()
-                guard wanted, index + 1 < queue.count else { engine.pause(); scheduleIdleRelease(); return }
+                // Trois de suite (hors ligne, YouTube bloqué) : on s'arrête là, au lieu de parcourir toute la file
+                failures += 1
+                guard wanted, index + 1 < queue.count, failures < 3 else { failures = 0; engine.pause(); scheduleIdleRelease(); return }
+                skipping = true
                 // Morceau illisible : on passe au suivant au lieu de s'arrêter
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                if myToken == token, index + 1 < queue.count { load(index: index + 1, autoplay: true) }
+                guard myToken == token else { return }
+                let go = skipping
+                skipping = false
+                if go, index + 1 < queue.count { load(index: index + 1, autoplay: true) }
             }
         }
     }

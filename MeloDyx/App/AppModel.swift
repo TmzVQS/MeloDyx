@@ -559,10 +559,6 @@ final class AppModel {
             repeat {
                 startAgain = false
                 await scanLibrary()
-                // Fichiers que l'iPhone ne sait pas lire (Opus reçus tels quels d'un autre appareil avant la 1.3.5) :
-                // retirés, la synchro les redemande convertis en M4A. Jamais un fichier ajouté à la main.
-                let unreadable = Set(library.tracks.filter { !Playable.canPlay($0.ext) && $0.youtubeID != nil }.map(\.id))
-                if !unreadable.isEmpty { library.delete(unreadable) }
                 await removeUnusedDuplicates()
                 dropDeletedFromPlaylists()
                 runAutoBackupIfDue()
@@ -609,15 +605,18 @@ final class AppModel {
                 }
                 return out
             }.value
-            var gone = Set<String>()
+            var gone = Set<String>(), moved: [String: String] = [:]
             for (old, kept) in same where library.contains(old) && library.contains(kept) {
                 // Un titre en cours d'écoute n'est pas touché : au prochain retour dans l'appli
                 guard player.current?.song.id != old else { continue }
                 if let a = library.track(old), let b = library.track(kept), let e = library.edits[a.fileName], !e.isEmpty, !library.isEdited(b.fileName) { library.setEdit(b.fileName, e) }
-                playlists.relink(old, to: kept); history.relink(old, to: kept); player.relink(old, to: kept)
+                playlists.relink(old, to: kept); player.relink(old, to: kept)
+                moved[old] = kept
                 if used.contains(old) { used.insert(kept) }
                 gone.insert(old)
             }
+            history.relink(moved)
+            noteAlreadyHere(moved)
             library.delete(gone)
         }
 
@@ -625,7 +624,8 @@ final class AppModel {
         for g in Dictionary(grouping: library.tracks, by: { TextTools.plain($0.title) }) where g.value.count > 1 && !g.key.isEmpty {
             for t in g.value where !used.contains(t.id) && t.youtubeID != nil && player.current?.song.id != t.id {
                 let twin = g.value.contains { o in
-                    o.id != t.id && !drop.contains(o.id) && o.durationSec > 0 && abs(o.durationSec - t.durationSec) <= 2
+                    // Même titre sur deux albums différents (« Intro »…) : deux morceaux
+                    o.id != t.id && !drop.contains(o.id) && (o.album.isEmpty || t.album.isEmpty || TextTools.norm(o.album) == TextTools.norm(t.album)) && o.durationSec > 0 && abs(o.durationSec - t.durationSec) <= 2
                         && !TextTools.norm(t.artist).isEmpty && TextTools.relatedArtists(TextTools.norm(o.artist), TextTools.norm(t.artist))
                 }
                 if twin { drop.insert(t.id) }
@@ -659,7 +659,8 @@ final class AppModel {
     func recordListen(_ song: Song) {
         let local = library.track(for: song).map(library.display)
         var e = PlaylistEntry(song)
-        if let local { e.title = local.title; e.artist = local.artist; if e.durationSec == 0 { e.durationSec = local.durationSec } }
+        // Sous l'identifiant du fichier : sinon « Libérer de la place » le croyait jamais écouté
+        if let local { e.id = local.id; e.title = local.title; e.artist = local.artist; if e.durationSec == 0 { e.durationSec = local.durationSec } }
         history.record(e)
         Task { await scrobbler.onListen(title: e.title, artist: e.artist, album: local?.album ?? song.album ?? "", durationSec: e.durationSec) }
     }
@@ -705,7 +706,8 @@ final class AppModel {
         let found = LostTracks.match(mine: library.tracks, entries: known, taken: Set(deletedTracks.map(\.id)))
         guard !found.isEmpty else { return }
         library.adopt(entries: found)
-        for (old, e) in found { playlists.relink(old, to: e.id); history.relink(old, to: e.id); player.relink(old, to: e.id) }
+        for (old, e) in found { playlists.relink(old, to: e.id); player.relink(old, to: e.id) }
+        history.relink(found.mapValues(\.id))
         downloads.prune()
     }
 
@@ -720,7 +722,7 @@ final class AppModel {
         }
     }
 
-    /// Morceaux supprimés ces 8 derniers jours (ici ou sur un autre appareil) : transmis à la synchronisation.
+    /// Morceaux supprimés depuis moins d'un an (ici ou sur un autre appareil) : transmis à la synchronisation.
     @ObservationIgnored private(set) lazy var deletedTracks: [DeletedTrack] = { loadDeleted(); return loadedDeleted }()
     @ObservationIgnored private var loadedDeleted: [DeletedTrack] = []
     @ObservationIgnored private var deletedLocked = false
@@ -756,6 +758,28 @@ final class AppModel {
         deletedIndex.covers(id: id, title: title, artist: artist, dur: dur, added: added)
     }
 
+    /// À ne pas reprendre tout seul : supprimé, sauf un doublon dont l'autre copie n'est plus là, ou un titre remis à la main
+    /// dans une playlist depuis (mêmes règles que sur l'ordinateur).
+    func refused(id: String, title: String, artist: String, dur: Int, added: Millis = 0) -> Bool {
+        guard deletedIndex.covers(id: id, title: title, artist: artist, dur: dur, added: added) else { return false }
+        if deletedIndex.onlyAsCopy(id: id, title: title, artist: artist, dur: dur, added: added),
+           !library.songIndex.has(title: title, artist: artist, dur: dur) { return false }
+        if let gone = deletedIndex.deletedAt(id), playlists.all.contains(where: { $0.entries.contains { $0.id == id && $0.addedAt > gone } }) { return false }
+        return true
+    }
+
+    /// Morceaux d'un autre appareil reconnus ici sous un autre identifiant (le même fichier, au titre écrit autrement).
+    @ObservationIgnored private lazy var alreadyHere: [String: String] =
+        (try? Data(contentsOf: dataFolder.appendingPathComponent("deja-la.json"))).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    func isAlreadyHere(_ id: String) -> Bool { alreadyHere[id].map(library.contains) ?? false }
+    func noteAlreadyHere(_ map: [String: String]) {
+        guard !map.isEmpty else { return }
+        alreadyHere.merge(map) { $1 }
+        alreadyHere = alreadyHere.filter { library.contains($0.value) }
+        let m = alreadyHere
+        Storage.writeLater(dataFolder.appendingPathComponent("deja-la.json")) { try? JSONEncoder().encode(m) }
+    }
+
     /// Playlists (pas intelligentes) qui contiennent ce titre, sous cet identifiant ou celui du même fichier.
     func playlistNames(containing song: Song) -> [String] {
         let id = song.id, other = library.track(for: song)?.id ?? id
@@ -763,7 +787,7 @@ final class AppModel {
     }
 
     /// Titres supprimés (ici ou sur un autre appareil) qui traînent encore dans des playlists : retirés, sinon ils
-    /// restent « à télécharger » pour toujours, puis sont retéléchargés en double au bout de 8 jours (souvent un doublon
+    /// restent « à télécharger » pour toujours, puis sont retéléchargés en double plus tard (souvent un doublon
     /// effacé alors que l'autre version est dans la même playlist). Le retrait est synchronisé.
     func dropDeletedFromPlaylists() {
         // Un doublon retiré (sans titre) n'est pas un morceau supprimé : sans autre copie ici, la playlist le garde
@@ -823,6 +847,9 @@ final class AppModel {
         deletedTracks = DeletedTrack.merge(deletedTracks, gone)
         saveDeleted()
         library.delete(Set(targets.map(\.id)))
+        // Vraiment supprimé (pas un doublon) : sa correction part avec lui, sinon un futur fichier du même nom en hériterait
+        let real = Set(gone.filter { !$0.title.isEmpty }.map(\.id))
+        for t in targets where real.contains(t.id) && library.isEdited(t.fileName) { library.resetEdit(t.fileName) }
         dropDeletedFromPlaylists()
         say(targets.count == 1 ? "Morceau supprimé" : "\(targets.count) morceaux supprimés")
     }
@@ -924,24 +951,43 @@ final class AppModel {
 
     /// Playlists synchronisées avec leur source : les nouveaux titres arrivent (toutes les 12 h).
     func refreshSyncedPlaylists(force: Bool = false) async {
+        if !force, let b = downloads.blockedUntil, b > Date() { return }
+        // Titres de la source déjà cherchés sur YouTube : trouvés (plus jamais), ou introuvables (de nouveau après 7 jours)
+        let file = dataFolder.appendingPathComponent("sources-cherchees.json")
+        var seen = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Millis].self, from: $0) } ?? [:]
         for p in playlists.all where p.autoSync && p.canSync && !p.isSmart {
-            guard force || nowMillis() - p.lastSync > 12 * 3_600_000, let key = p.sourceKey else { continue }
+            // Au plus un essai par heure et par playlist, même raté
+            guard force || (nowMillis() - p.lastSync > 12 * 3_600_000 && nowMillis() - (triedSources[p.id] ?? 0) > 3_600_000), let key = p.sourceKey else { continue }
+            triedSources[p.id] = nowMillis()
             var songs: [Song] = []
             if key.hasPrefix("yt:") {
-                songs = (try? await InnerTube.shared.playlist(String(key.dropFirst(3))))?.songs ?? []
-            } else if PlaylistImport.source(of: key) != nil, let imported = try? await PlaylistImport.fromLink(key) {
+                guard let page = try? await InnerTube.shared.playlist(String(key.dropFirst(3))) else { continue }
+                songs = page.songs
+            } else if PlaylistImport.source(of: key) != nil {
+                guard let imported = try? await PlaylistImport.fromLink(key) else { continue }
                 // Aussi ceux que j'ai retirés : ils étaient recherchés sur internet à chaque passage, et revenaient parfois sous
                 // une autre vidéo
+                func mark(_ r: SongRef) -> String { p.id + "|" + TextTools.titleKey(r.title) + "|" + TextTools.norm(r.artist) }
                 let known = Set((p.entries + p.removedEntries).map { TextTools.titleKey($0.title) })
-                let fresh = imported.songs.filter { !known.contains(TextTools.titleKey($0.title)) }
-                songs = await PlaylistImport.match(fresh).compactMap(\.song)
-            }
+                let fresh = imported.songs.filter { !known.contains(TextTools.titleKey($0.title)) && nowMillis() - (seen[mark($0)] ?? 0) > 7 * 86_400_000 }
+                let matches = await PlaylistImport.match(fresh)
+                for m in matches where !m.searchFailed { seen[mark(m.ref)] = m.song == nil ? nowMillis() : .max / 2 }
+                // Titre arrivé d'un autre appareil pendant la recherche : pas ajouté sous une seconde vidéo
+                let now = playlists.playlist(p.id).map { Set(($0.entries + $0.removedEntries).map { TextTools.titleKey($0.title) }) } ?? []
+                songs = matches.compactMap(\.song).filter { !now.contains(TextTools.titleKey($0.title)) }
+                let s = seen
+                Storage.writeLater(file) { try? JSONEncoder().encode(s) }
+                // YouTube n'a pas répondu à tout : le reste au prochain essai
+                if songs.isEmpty && matches.contains(where: \.searchFailed) { continue }
+            } else { continue }
             // Supprimée ou désynchronisée pendant la lecture de la source : elle serait recréée
-            guard !songs.isEmpty, playlists.all.contains(where: { $0.id == p.id && $0.sourceKey == key && $0.autoSync }) else { continue }
-            let (q, added) = playlists.saveImported(name: p.name, sourceKey: key, songs: songs)
-            if added > 0 && q.autoDownload { downloads.enqueue(Array(q.entries.suffix(added).map(\.song)), playlistID: q.id) }
+            guard playlists.all.contains(where: { $0.id == p.id && $0.sourceKey == key && $0.autoSync }) else { continue }
+            // Même sans rien de nouveau : la date est notée, sinon la source était relue à chaque ouverture
+            let (q, added) = playlists.saveImported(name: p.name, sourceKey: key, songs: songs, refresh: true)
+            if added > 0 && q.autoDownload { downloads.enqueue(Array(q.entries.suffix(added).map(\.song)), playlistID: q.id, automatic: true) }
         }
     }
+    @ObservationIgnored private var triedSources: [String: Millis] = [:]
 
     func recordMissing(sourceKey: String?, collection: String, missing new: [SongRef], found: [SongRef]) {
         func key(_ t: String, _ a: String) -> String { (sourceKey ?? "") + "|" + TextTools.norm(t) + "|" + TextTools.norm(a) }
@@ -1039,7 +1085,9 @@ final class AppModel {
             if let t = byName[name] { found[t.id] = PlaylistEntry(id: id, title: t.title, artist: t.artist, durationSec: t.durationSec) }
         }
         library.adopt(entries: found)
-        for (old, e) in found where library.contains(e.id) { playlists.relink(old, to: e.id); history.relink(old, to: e.id); player.relink(old, to: e.id) }
+        let here = found.filter { library.contains($0.value.id) }
+        for (old, e) in here { playlists.relink(old, to: e.id); player.relink(old, to: e.id) }
+        history.relink(here.mapValues(\.id))
         dataRevision &+= 1
         dataChanged()
     }

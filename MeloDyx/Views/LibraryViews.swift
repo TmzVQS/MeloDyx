@@ -770,7 +770,7 @@ struct PlaylistDetailView: View {
                     }
                     Toggle("Télécharger les nouveaux titres", isOn: Binding(get: { p.autoDownload }, set: { app.playlists.setSyncOptions(p.id, autoSync: p.autoSync, autoDownload: $0) }))
                     Button { app.player.addToQueue(songs) } label: { Label("Ajouter à la file", systemImage: "text.append") }
-                    ShareLink(item: app.m3u(p), preview: SharePreview("\(p.name).m3u")) { Label("Exporter en M3U", systemImage: "doc.text") }
+                    ShareLink(item: M3UExport { app.m3u(p) }, preview: SharePreview("\(p.name).m3u")) { Label("Exporter en M3U", systemImage: "doc.text") }
                     if !p.isFavorites {
                         Button(role: .destructive) { app.playlists.delete(p.id); app.say("Playlist mise à la corbeille (30 jours)") } label: {
                             Label("Supprimer", systemImage: "trash")

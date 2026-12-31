@@ -56,30 +56,33 @@ public final class PoTokenGenerator: NSObject, WKNavigationDelegate {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             loaded = c
             webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                self?.loaded?.resume(throwing: Failure.load("trop long")); self?.loaded = nil
+            }
         }
         // Le défi de la page d'accueil ; l'ancien service (« Create ») donne des jetons que YouTube refuse après 1 Mo (403)
         let data: [String: Any]
         if let home = try? await homepageChallenge() { data = home; fromHomepage = true } else {
             data = try Self.parseChallenge(await Self.service("Create", body: "[ \"\(Self.requestKey)\" ]"))
         }
-        let response = try await webView.callAsyncJavaScript(
+        let response = try await run(
             "const r = await runBotGuard(data); globalThis.webPoSignalOutput = r.webPoSignalOutput; return r.botguardResponse;",
-            arguments: ["data": data], contentWorld: .page)
+            arguments: ["data": data])
         guard let botguardResponse = response as? String else { throw Failure.botguard("pas de réponse") }
         let it = try await Self.service("GenerateIT", body: "[ \"\(Self.requestKey)\", \"\(botguardResponse)\" ]")
         let parsed = try JSON(data: Data(it.utf8))
         guard let tokenB64 = parsed[0].string, let token = Self.youtubeBase64(tokenB64) else { throw Failure.botguard("jeton d'intégrité illisible") }
         let ttl = parsed[1].int ?? 3600
         expiresAt = Date().addingTimeInterval(Double(ttl) - 600)
-        _ = try await webView.callAsyncJavaScript("globalThis.integrityToken = new Uint8Array(bytes); return true;",
-                                                  arguments: ["bytes": token.map { Int($0) }], contentWorld: .page)
+        _ = try await run("globalThis.integrityToken = new Uint8Array(bytes); return true;", arguments: ["bytes": token.map { Int($0) }])
     }
 
     /// Jeton pour un identifiant (visitorData pour les flux, identifiant de vidéo pour le lecteur).
     public func mint(_ identifier: String) async throws -> String {
-        let r = try? await webView.callAsyncJavaScript(
+        let r = try? await run(
             "const t = obtainPoToken(webPoSignalOutput, integrityToken, new TextEncoder().encode(id)); return Array.from(t);",
-            arguments: ["id": identifier], contentWorld: .page)
+            arguments: ["id": identifier])
         guard let bytes = r as? [Any] else { throw Failure.botguard("jeton non généré") }
         let data = Data(bytes.compactMap { ($0 as? NSNumber)?.uint8Value })
         return data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
@@ -118,13 +121,13 @@ public final class PoTokenGenerator: NSObject, WKNavigationDelegate {
         let page = try await get(URL(string: "https://www.youtube.com/")!)
         guard let config = PlayerScript.match(#"(?s)ytcfg\.set\((\{.+?\})\);"#, page),
               let attestation = PlayerScript.match(#"window\.ytAtN\(\s*(\{[\s\S]*?\})\s*\)"#, page) else { throw Failure.botguard("défi absent de la page") }
-        let found = try await webView.callAsyncJavaScript("""
+        let found = try await run("""
             window.yt = { config_: JSON.parse(config) };
             let r = new Function("return (" + attestation + ")")().R;
             if (typeof r === "string") r = JSON.parse(r);
             const c = r.bgChallenge;
             return { program: c.program, globalName: c.globalName, url: c.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue };
-            """, arguments: ["config": config, "attestation": attestation], contentWorld: .page)
+            """, arguments: ["config": config, "attestation": attestation])
         guard let c = found as? [String: Any], let program = c["program"] as? String, let name = c["globalName"] as? String,
               let path = c["url"] as? String, let url = URL(string: path.hasPrefix("//") ? "https:" + path : path),
               url.scheme == "https", let host = url.host, host == "www.google.com" || host.hasSuffix(".google.com") || host.hasSuffix(".youtube.com") else {
@@ -135,6 +138,21 @@ public final class PoTokenGenerator: NSObject, WKNavigationDelegate {
     }
 
     // MARK: - Outils
+
+    /// Un script de la page, 30 s au plus : une promesse jamais tenue bloquait le téléchargement (et sa place) pour toujours.
+    private func run(_ js: String, arguments: [String: Any]) async throws -> Any? {
+        final class Once { var c: CheckedContinuation<Any?, Error>?; init(_ c: CheckedContinuation<Any?, Error>) { self.c = c } }
+        return try await withCheckedThrowingContinuation { (c: CheckedContinuation<Any?, Error>) in
+            let once = Once(c)
+            webView.callAsyncJavaScript(js, arguments: arguments, in: nil, in: .page) { r in
+                once.c?.resume(with: r.map { $0 as Any? }); once.c = nil
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                once.c?.resume(throwing: Failure.botguard("pas de réponse en 30 s")); once.c = nil
+            }
+        }
+    }
 
     static func service(_ method: String, body: String) async throws -> String {
         var r = URLRequest(url: URL(string: "https://www.youtube.com/api/jnn/v1/\(method)")!)

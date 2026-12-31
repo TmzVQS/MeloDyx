@@ -36,7 +36,7 @@ public enum TextTools {
         "english", "japanese", "korean", "spanish", "french", "german", "italian", "chinese",
         "anglais", "anglaise", "francais", "francaise", "japonais", "japonaise", "espagnol", "espagnole",
     ]
-    private static let parts = try! NSRegularExpression(pattern: #"\b(?:part|pt|partie|vol|volume|chapter|chapitre|act|acte)\s+([0-9]+|[ivx]+)\b"#)
+    private static let parts = try! NSRegularExpression(pattern: #"\b(?:part|pt|partie|vol|volume|chapter|chapitre|act|acte|op|opus|no|n)\s+([0-9]+|[ivx]+)\b"#)
     private static let inBrackets = try! NSRegularExpression(pattern: #"[(\[](.*?)[)\]]"#)
 
     /// La version dite entre parenthèses, que `norm` retire : « Titre (Live) » → « live », « Titre (2011 Remaster) » → «  ».

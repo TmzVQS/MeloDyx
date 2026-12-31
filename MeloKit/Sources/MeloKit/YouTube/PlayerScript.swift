@@ -122,6 +122,39 @@ public final class PlayerScript: @unchecked Sendable {
 
     /// `tv` : variante « téléviseur » du lecteur (client TVHTML5, comme yt-dlp).
     public static func load(cacheFolder: URL? = nil, session: URLSession = .shared, tv: Bool = false) async throws -> PlayerScript {
+        try await Loader.shared.get(cacheFolder: cacheFolder, session: session, tv: tv)
+    }
+
+    /// Un seul chargement à la fois, partagé par tous les titres qui l'attendent : chacun analysait le lecteur de son côté
+    /// (jusqu'à 280 Mo de mémoire chacun). Gardé une heure, échec compris (dix minutes).
+    private actor Loader {
+        static let shared = Loader()
+        private var running: [String: Task<PlayerScript, Error>] = [:]
+        private var done: [String: (at: Date, result: Result<PlayerScript, Error>)] = [:]
+        private var last: Task<PlayerScript, Error>?
+
+        func get(cacheFolder: URL?, session: URLSession, tv: Bool) async throws -> PlayerScript {
+            let key = (tv ? "tv" : "web") + (session === URLSession.shared ? "" : "\(ObjectIdentifier(session))")
+            if let d = done[key] {
+                switch d.result {
+                case .success(let p): if Date().timeIntervalSince(d.at) < 3600 { return p }
+                case .failure(let e): if Date().timeIntervalSince(d.at) < 600 { throw e }
+                }
+            }
+            if let t = running[key] { return try await t.value }
+            let before = last
+            let t = Task { _ = await before?.result; return try await PlayerScript.fetch(cacheFolder: cacheFolder, session: session, tv: tv) }
+            running[key] = t
+            last = t
+            let r = await t.result
+            running[key] = nil
+            // Une coupure du réseau ne dit rien du lecteur : réessayé au prochain titre
+            if case .failure(let e) = r, e is URLError || e is CancellationError {} else { done[key] = (Date(), r) }
+            return try r.get()
+        }
+    }
+
+    private static func fetch(cacheFolder: URL?, session: URLSession, tv: Bool) async throws -> PlayerScript {
         let (data, _) = try await session.data(from: URL(string: "https://www.youtube.com/iframe_api")!)
         guard let hash = match(#"player\\?/([a-z0-9]{8})\\?/"#, String(decoding: data, as: UTF8.self)) else { throw Failure.download }
         let variant = tv ? "tv" : "web"

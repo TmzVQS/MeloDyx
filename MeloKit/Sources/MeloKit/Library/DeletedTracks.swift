@@ -1,7 +1,7 @@
 import Foundation
 
 /// Morceau supprimé par l'utilisateur, transmis aux autres appareils pour qu'ils le suppriment aussi
-/// (« deletedTracks » des sauvegardes, même format sur ordinateur et Android). Oublié au bout de 8 jours.
+/// (« deletedTracks » des sauvegardes, même format sur ordinateur et Android). Oublié au bout d'un an.
 public struct DeletedTrack: Codable, Hashable, Sendable {
     public var id: String
     public var title: String
@@ -9,7 +9,8 @@ public struct DeletedTrack: Codable, Hashable, Sendable {
     public var dur: Int
     public var at: Millis
 
-    public static let keepDays: Int64 = 8
+    /// Un an : après 8 jours, un appareil resté éteint plus longtemps ramenait les morceaux supprimés sur tous les autres.
+    public static let keepDays: Int64 = 365
 
     public init(id: String, title: String, artist: String, dur: Int, at: Millis = nowMillis()) {
         self.id = id; self.title = title; self.artist = artist; self.dur = dur; self.at = at
@@ -32,7 +33,7 @@ public struct DeletedTrack: Codable, Hashable, Sendable {
             && (d == 0 || dur == 0 || abs(d - dur) <= 3)
     }
 
-    /// Deux listes réunies (la suppression la plus récente par morceau), sans celles de plus de 8 jours.
+    /// Deux listes réunies (la suppression la plus récente par morceau), sans celles de plus d'un an.
     public static func merge(_ a: [DeletedTrack], _ b: [DeletedTrack], now: Millis = nowMillis()) -> [DeletedTrack] {
         let limit = now - keepDays * 86_400_000
         var out: [DeletedTrack] = []
@@ -77,6 +78,8 @@ public struct DeletedIndex: Sendable {
     }
 
     private static func key(_ t: String, _ a: String) -> String { TextTools.titleKey(t) + "|" + TextTools.norm(a) }
+
+    public func deletedAt(_ id: String) -> Millis? { byID[id] }
 
     /// Supprimé seulement comme doublon : à n'effacer ici que si une autre copie du même son y est aussi.
     public func onlyAsCopy(id: String, title: String, artist: String, dur: Int, added: Millis) -> Bool {

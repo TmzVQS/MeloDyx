@@ -1,3 +1,4 @@
+import CoreTransferable
 import Foundation
 import MeloKit
 import UIKit
@@ -90,4 +91,10 @@ extension AppModel {
         }
         return out
     }
+}
+
+/// La playlist en M3U, écrite seulement au moment du partage (et plus à chaque affichage de la page).
+struct M3UExport: Transferable {
+    let text: @MainActor @Sendable () -> String
+    static var transferRepresentation: some TransferRepresentation { ProxyRepresentation { (e: M3UExport) in await e.text() } }
 }

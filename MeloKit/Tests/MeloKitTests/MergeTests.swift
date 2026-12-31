@@ -103,7 +103,7 @@ final class DeletedTracksTests: XCTestCase {
     func testMergeExpiryAndCover() throws {
         let now = nowMillis()
         let d = { (id: String, at: Millis) in DeletedTrack(id: id, title: "Sh-Boom", artist: "The Chords", dur: 147, at: at) }
-        let m = DeletedTrack.merge([d("a", now - 10), d("b", now - 9 * 86_400_000)], [d("a", now)], now: now)
+        let m = DeletedTrack.merge([d("a", now - 10), d("b", now - (DeletedTrack.keepDays + 1) * 86_400_000)], [d("a", now)], now: now)
         XCTAssertEqual(m.count, 1)
         XCTAssertEqual(m[0].at, now)
         XCTAssertTrue(m[0].covers(id: "x", title: "Sh-Boom (Remastered)", artist: "the chords", dur: 149, added: now - 1000))

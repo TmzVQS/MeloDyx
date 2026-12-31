@@ -308,8 +308,7 @@ final class SyncCoordinator {
             // (sauf ce qui arrive déjà par le Wi-Fi)
             if app.settings.sync.source == .both {
                 let busy = await BackgroundTransfers.shared.pending()
-                let stop = app.downloads.breaker.runaways(now: nowMillis())
-                app.downloads.enqueue(missingFromPlaylists().filter { !busy.contains($0.id) && !stop.contains($0.id) })
+                app.downloads.enqueue(missingFromPlaylists().filter { !busy.contains($0.id) }, automatic: true)
             }
         } catch {
             states[p.id] = Task.isCancelled || error is CancellationError ? .unknown : .failed(error.localizedDescription)
@@ -366,7 +365,7 @@ final class SyncCoordinator {
         for p in app.playlists.all where p.autoDownload && !p.isSmart {
             for e in p.entries where !have.contains(e.id) && !e.isLocalOnly && app.library.track(for: e.song) == nil && seen.insert(e.id).inserted { out.append(e.song) }
         }
-        return out.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.durationSec) }
+        return out.filter { !app.refused(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.durationSec) }
     }
 
     #if DEBUG
@@ -437,12 +436,14 @@ final class SyncCoordinator {
                 let found = LostTracks.match(mine: app.library.tracks, theirs: theirs)
                 if !found.isEmpty {
                     app.library.adopt(found)
-                    for (old, t) in found { app.playlists.relink(old, to: t.id); app.history.relink(old, to: t.id); app.player.relink(old, to: t.id) }
+                    for (old, t) in found { app.playlists.relink(old, to: t.id); app.player.relink(old, to: t.id) }
+                    app.history.relink(found.mapValues(\.id))
                     app.downloads.prune()
                 }
                 guard app.settings.sync.source != .internet else { return [] }
                 // Pas ce qu'on a supprimé (ici ou ailleurs) depuis que l'autre appareil l'a
-                let theirs = theirs.filter { !app.wasDeleted(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.dur, added: $0.added) }
+                // Ni ceux déjà reçus une fois et reconnus comme une copie d'un morceau d'ici : ils repassaient en entier à chaque fois
+                let theirs = theirs.filter { !app.refused(id: $0.id, title: $0.title, artist: $0.artist, dur: $0.dur, added: $0.added) && !app.isAlreadyHere($0.id) }
                 var songs = app.library.songIndex
                 var out = SyncWants.wanted(scope: coordinator?.forceAll == true ? .all : app.settings.sync.scope, mine: app.library.ids, songs: songs, theirs: theirs,
                                            playlists: app.playlists.all)
@@ -467,7 +468,11 @@ final class SyncCoordinator {
                 // Format illisible sur iPhone (Opus…) : refusé, l'iPhone le redemandera en M4A (l'autre appareil le convertit)
                 guard Playable.canPlay(info.ext) || Playable.canPlay((info.name as NSString).pathExtension) else { return false }
                 // Déjà là sous un autre identifiant (même titre, artiste et durée) : pas de copie
-                if app.library.songIndex.has(info) { app.downloads.prune(); return true }
+                if app.library.songIndex.has(info) {
+                    if let t = app.library.tracks.first(where: { SongIndex(tracks: [$0]).has(info) }) { app.noteAlreadyHere([info.id: t.id]) }
+                    app.downloads.prune()
+                    return true
+                }
                 let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
                 guard size > 0 else { return false }
                 // Le nom vient de l'autre appareil : jamais de dossier, ni de caractère interdit

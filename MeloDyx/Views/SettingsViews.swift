@@ -305,6 +305,7 @@ private struct IncomingTracksView: View {
 /// en attendant, chaque titre s'écoute en ligne.
 struct DownloadsView: View {
     @Environment(AppModel.self) private var app
+    @State private var givingUp: DownloadJob?
     var body: some View {
         let d = app.downloads!
         let byComputer = app.settings.sync.source != .internet
@@ -312,6 +313,13 @@ struct DownloadsView: View {
         let waiting = t.waiting(d.jobs)
         List {
             if !t.remaining.isEmpty || t.sending > 0 { TransfersSection() }
+            if let b = d.blockedUntil, b > Date(), !d.jobs.isEmpty {
+                Section {
+                    Label("YouTube demande de confirmer que tu n'es pas un robot. Nouvel essai tout seul à \(b.formatted(date: .omitted, time: .shortened)).", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange)
+                    Button("Réessayer maintenant") { d.retryFailed() }
+                }
+            }
             Section {
                 if byComputer {
                     if app.sync.downloaders.isEmpty {
@@ -359,7 +367,7 @@ struct DownloadsView: View {
                                 Text("\(j.song.artist) · \(label(j.state))").font(.caption).foregroundStyle(j.failed ? Color.orange : .secondary).lineLimit(3)
                             }
                             Spacer()
-                            if case .downloading(let p) = j.state { ProgressView(value: p).frame(width: 60) }
+                            if case .downloading = j.state { ProgressView(value: d.progress[j.id] ?? 0).frame(width: 60) }
                         }
                     }
                     .buttonStyle(.plain)
@@ -367,9 +375,9 @@ struct DownloadsView: View {
                     .swipeActions { Button("Retirer", role: .destructive) { d.cancel(j.id) } }
                     if j.failed {
                         HStack(spacing: 20) {
-                            Button("Réessayer") { d.retryFailed() }
+                            Button("Réessayer") { d.retry(j.id) }
                             Spacer()
-                            Button("Ne plus demander", role: .destructive) { d.giveUp(j.id) }
+                            Button("Ne plus demander", role: .destructive) { givingUp = j }
                         }
                         .font(.subheadline).buttonStyle(.borderless)
                     }
@@ -378,6 +386,10 @@ struct DownloadsView: View {
                 if !waiting.isEmpty { Text("À télécharger · \(waiting.count) titre(s)") }
             }
         }
+        .confirmationDialog("Ne plus demander « \(givingUp?.song.title ?? "") » ?", isPresented: Binding(get: { givingUp != nil }, set: { if !$0 { givingUp = nil } }),
+                            titleVisibility: .visible, presenting: givingUp) { j in
+            Button("Retirer de mes playlists", role: .destructive) { d.giveUp(j.id) }
+        } message: { _ in Text("Il est retiré de toutes tes playlists et de tes favoris, ici et sur tes autres appareils.") }
         .navigationTitle("À télécharger")
         .toolbar {
             if !d.jobs.isEmpty {
@@ -411,7 +423,7 @@ struct DownloadsView: View {
     private func label(_ s: DownloadJob.State) -> String {
         switch s {
         case .waiting: "En attente"
-        case .downloading(let p): "\(Int(p * 100)) %"
+        case .downloading: "En cours"
         case .tagging: "Pochette et infos…"
         case .failed(let e): "Échec : \(e)"
         case .waitingForDevice: "Attend ton ordinateur"
@@ -462,7 +474,10 @@ struct StorageView: View {
         } message: { Text("Ils seront aussi supprimés de tes appareils jumelés.") }
         .task { await measure() }
         .task(id: app.library.revision) {
-            dups = DuplicateGroup.find(app.library.displayTracks).count
+            let all = app.library.displayTracks
+            let n = await Task.detached(priority: .userInitiated) { DuplicateGroup.find(all).count }.value
+            guard !Task.isCancelled else { return }
+            dups = n
             unused = freeable()
         }
     }
@@ -527,7 +542,7 @@ struct DuplicatesView: View {
         } message: {
             Text("Ils seront aussi effacés de tes appareils jumelés. Tes playlists et ton historique passent sur le fichier gardé.")
         }
-        .task(id: app.library.revision) { refresh() }
+        .task(id: app.library.revision) { await refresh() }
     }
 
     private func row(_ t: LocalTrack, in g: DuplicateGroup) -> some View {
@@ -567,9 +582,11 @@ struct DuplicatesView: View {
     }
 
     /// Les choix déjà faits restent quand la bibliothèque change.
-    private func refresh() {
+    private func refresh() async {
+        let all = app.library.displayTracks
+        let found = await Task.detached(priority: .userInitiated) { DuplicateGroup.find(all) }.value
+        guard !Task.isCancelled else { return }
         let known = Set((groups ?? []).flatMap(\.tracks).map(\.id))
-        let found = DuplicateGroup.find(app.library.displayTracks)
         var next = Set<String>()
         for g in found {
             let ids = Set(g.tracks.map(\.id))
