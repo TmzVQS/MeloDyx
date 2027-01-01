@@ -24,6 +24,14 @@ public enum TextTools {
 
     /// Texte complet simplifié (parenthèses gardées) : pour n'effacer que des titres vraiment identiques.
     public static func plain(_ s: String) -> String {
+        if let v = plainCache.get(s) { return v }
+        let v = computePlain(s)
+        plainCache.set(s, v)
+        return v
+    }
+    private static let plainCache = NormCache()
+
+    private static func computePlain(_ s: String) -> String {
         s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
             .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
@@ -122,6 +130,29 @@ public enum TextTools {
         }
         let artist = !na.isEmpty && !sa.isEmpty && (sa.contains(na) || na.contains(sa)) ? 3 : 0
         return (title, artist)
+    }
+}
+
+/// Texte tapé dans un champ de recherche. Au contraire de `TextTools.norm`, tout compte, parenthèses comprises :
+/// « oblivion » trouve « Harvest Dawn (Oblivion) ». Chaque mot tapé doit se trouver dans l'un des textes, dans
+/// n'importe quel ordre, sans tenir compte des accents ni des majuscules (mêmes règles sur ordinateur et Android).
+public struct SearchText {
+    private let raw: String
+    private let words: [String]
+
+    public init(_ query: String) {
+        raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        words = TextTools.plain(raw).split(separator: " ").map(String.init)
+    }
+
+    public var isEmpty: Bool { raw.isEmpty }
+
+    public func matches(_ fields: String...) -> Bool {
+        if raw.isEmpty { return true }
+        // Rien que des signes (« 🎸 ») : cherchés tels quels
+        if words.isEmpty { return fields.contains { $0.localizedCaseInsensitiveContains(raw) } }
+        let hay = TextTools.plain(fields.joined(separator: " "))
+        return words.allSatisfy { hay.contains($0) }
     }
 }
 

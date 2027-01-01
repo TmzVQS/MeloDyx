@@ -17,7 +17,8 @@ struct AddToPlaylistSheet: View {
     var body: some View {
         let all = app.playlists.all.filter { !$0.isSmart }
         let q = query.trimmingCharacters(in: .whitespaces)
-        let shown = q.isEmpty ? all : all.filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        let search = SearchText(q)
+        let shown = all.filter { search.matches($0.name) }
         NavigationStack {
             List {
                 Button { app.sheet = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.sheet = .newPlaylist(songs) } } label: {

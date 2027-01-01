@@ -365,7 +365,8 @@ struct AlbumsList: View {
     @Environment(AppModel.self) private var app
     let filter: String
     var body: some View {
-        let albums = app.localAlbums.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) || $0.artist.localizedCaseInsensitiveContains(filter) }
+        let search = SearchText(filter)
+        let albums = app.localAlbums.filter { search.matches($0.name, $0.artist) }
         List(albums) { a in
             NavigationLink { LocalAlbumView(album: a) } label: {
                 HStack(spacing: 12) {
@@ -386,7 +387,8 @@ struct ArtistsGrid: View {
     @Environment(AppModel.self) private var app
     let filter: String
     var body: some View {
-        let list = app.localArtists.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+        let search = SearchText(filter)
+        let list = app.localArtists.filter { search.matches($0.name) }
         ScrollView {
             if list.isEmpty { Placeholder(icon: "person.2", title: "Aucun artiste") }
             TileGrid {
@@ -406,7 +408,8 @@ struct PlaylistsGrid: View {
     @Environment(AppModel.self) private var app
     let filter: String
     var body: some View {
-        let lists = app.playlists.all.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+        let search = SearchText(filter)
+        let lists = app.playlists.all.filter { search.matches($0.name) }
         ScrollView {
             HStack {
                 Button { app.sheet = .newPlaylist([]) } label: { Label("Nouvelle", systemImage: "plus").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
@@ -475,9 +478,8 @@ extension AppModel {
         let plays = sort == .MOST_PLAYED ? history.stats.values.reduce(0) { $0 + $1.count } : 0
         let key = "\(library.revision)|\(sort.rawValue)|\(plays)|\(filter)"
         if let c = songsCache, c.key == key { return c.tracks }
-        let list = SongsList.sorted(library.displayTracks.filter { t in
-            filter.isEmpty || [t.title, t.artist, t.album].contains { $0.localizedCaseInsensitiveContains(filter) }
-        }, app: self)
+        let search = SearchText(filter)
+        let list = SongsList.sorted(library.displayTracks.filter { search.matches($0.title, $0.artist, $0.album) }, app: self)
         songsCache = (key, list)
         return list
     }
@@ -514,7 +516,8 @@ struct AlbumsGrid: View {
     @Environment(AppModel.self) private var app
     let filter: String
     var body: some View {
-        let albums = app.localAlbums.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) || $0.artist.localizedCaseInsensitiveContains(filter) }
+        let search = SearchText(filter)
+        let albums = app.localAlbums.filter { search.matches($0.name, $0.artist) }
         ScrollView {
             if albums.isEmpty { Placeholder(icon: "square.stack", title: "Aucun album") }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
@@ -567,7 +570,8 @@ struct ArtistsList: View {
     @Environment(AppModel.self) private var app
     let filter: String
     var body: some View {
-        let list = app.localArtists.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+        let search = SearchText(filter)
+        let list = app.localArtists.filter { search.matches($0.name) }
         List(list, id: \.name) { a in
             NavigationLink { LocalArtistView(name: a.name, tracks: a.tracks) } label: {
                 HStack {
@@ -624,7 +628,8 @@ struct PlaylistsList: View {
     @State private var askFolder = false
 
     var body: some View {
-        let lists = app.playlists.all.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+        let search = SearchText(filter)
+        let lists = app.playlists.all.filter { search.matches($0.name) }
         List {
             Section {
                 Button { app.sheet = .newPlaylist([]) } label: { Label("Nouvelle playlist", systemImage: "plus") }
@@ -726,9 +731,9 @@ struct PlaylistDetailView: View {
         if let p = app.playlists.playlist(playlistID) {
             let songs: [Song] = p.smart.map { app.smartTracks($0).map(\.song) } ?? p.entries.map(\.song)
             let missing = songs.filter { !app.isDownloaded($0) && !$0.isLocalOnly }
-            let q = TextTools.norm(filter)
+            let q = SearchText(filter)
             // Pendant une recherche : seuls les titres trouvés, mais la lecture enchaîne sur toute la playlist
-            let shown: [(Int, Song)] = Array(songs.enumerated()).filter { q.isEmpty || TextTools.norm($0.element.title + " " + $0.element.artist + " " + ($0.element.album ?? "")).contains(q) }
+            let shown: [(Int, Song)] = Array(songs.enumerated()).filter { q.matches($0.element.title, $0.element.artist, $0.element.album ?? "") }
             List {
                 CollectionHeader(playlistID: p.id, title: p.name,
                                  detail: "\(songs.count) titres · \((songs.reduce(0) { $0 + $1.durationSec } / 60).listenTime)",
