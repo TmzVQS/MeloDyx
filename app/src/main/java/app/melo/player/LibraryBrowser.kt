@@ -10,6 +10,7 @@ import app.melo.data.LibraryRepo
 import app.melo.data.LocalTrack
 import app.melo.data.PlaylistEntry
 import app.melo.data.PlaylistImport
+import app.melo.data.TitleNorm
 import app.melo.data.SmartPlaylists
 import app.melo.data.Track
 import app.melo.net.Endpoints
@@ -99,16 +100,16 @@ object LibraryBrowser {
 
     /** Recherche vocale ou texte : titres, artistes et albums du téléphone. */
     fun search(query: String): List<PlayerConnection.Source> {
-        val q = PlaylistImport.norm(query)
+        val q = TitleNorm.plain(query)
         if (q.isBlank()) return emptyList()
         val local = app.library.tracks.value
-        val byArtist = local.filter { PlaylistImport.norm(it.artist).contains(q) }
-        val byTitle = local.filter { PlaylistImport.norm(it.title).contains(q) }
-        val byAlbum = local.filter { PlaylistImport.norm(it.album).contains(q) }
+        val byArtist = local.filter { TitleNorm.plain(it.artist).contains(q) }
+        val byTitle = local.filter { TitleNorm.plain(it.title).contains(q) }
+        val byAlbum = local.filter { TitleNorm.plain(it.album).contains(q) }
         // Mots séparés : « queen bohemian » → artiste + titre
         val words = q.split(' ').filter { it.isNotBlank() }
         val byWords = local.filter { t ->
-            val hay = PlaylistImport.norm("${t.artist} ${t.title} ${t.album}")
+            val hay = TitleNorm.plain("${t.artist} ${t.title} ${t.album}")
             words.all { hay.contains(it) }
         }
         return (byTitle + byArtist + byAlbum + byWords).distinctBy { it.id }.map { PlayerConnection.Source.Local(it) }

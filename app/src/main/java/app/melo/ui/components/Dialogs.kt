@@ -53,7 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.melo.R
 import app.melo.data.LocalTrack
 import app.melo.data.PlaylistEntry
-import app.melo.data.PlaylistImport
+import app.melo.data.TitleNorm
 import app.melo.data.formatDuration
 import app.melo.ui.AppViewModel
 import app.melo.ui.theme.Melo
@@ -86,8 +86,7 @@ fun AddToPlaylistDialog(vm: AppViewModel, entries: List<PlaylistEntry>, onDone: 
     // Recherche : un bout de nom suffit (« 8 » trouve « 80s »), sans tenir compte des majuscules ni des accents
     var filter by remember { mutableStateOf("") }
     val shown = remember(playlists, filter) {
-        val f = PlaylistImport.norm(filter.trim())
-        if (f.isEmpty()) playlists else playlists.filter { PlaylistImport.norm(it.playlist.name).contains(f) }
+        playlists.filter { TitleNorm.matches(filter, it.playlist.name) }
     }
 
     fun added(name: String, n: Int) {
@@ -189,10 +188,7 @@ fun TrackPickerDialog(
     var filter by rememberSaveable { mutableStateOf("") }
     var picked by remember { mutableStateOf(setOf<Long>()) }
     val shown = remember(all, filter) {
-        if (filter.isBlank()) all else {
-            val f = PlaylistImport.norm(filter)
-            all.filter { PlaylistImport.norm(it.title).contains(f) || PlaylistImport.norm(it.artist).contains(f) }
-        }
+        if (filter.isBlank()) all else all.filter { TitleNorm.matches(filter, it.title, it.artist) }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(c.background).statusBarsPadding().navigationBarsPadding()) {
@@ -255,10 +251,7 @@ fun AlbumCoverDialog(vm: AppViewModel, playlist: app.melo.ui.ResolvedPlaylist, o
     }
     val shown = remember(albums, inPlaylist, filter) {
         val sorted = albums.sortedWith(compareBy({ it.key !in inPlaylist }, { it.name.lowercase() }))
-        if (filter.isBlank()) sorted else {
-            val f = PlaylistImport.norm(filter)
-            sorted.filter { PlaylistImport.norm(it.name).contains(f) || PlaylistImport.norm(it.artist).contains(f) }
-        }
+        if (filter.isBlank()) sorted else sorted.filter { TitleNorm.matches(filter, it.name, it.artist) }
     }
     AlertDialog(
         onDismissRequest = onDone,

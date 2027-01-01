@@ -86,7 +86,6 @@ import app.melo.data.SmartPlaylists
 import app.melo.data.SmartRules
 import app.melo.data.LocalTrack
 import app.melo.data.PlaylistEntry
-import app.melo.data.PlaylistImport
 import app.melo.ui.AppViewModel
 import app.melo.ui.ResolvedPlaylist
 import app.melo.ui.components.AddToPlaylistDialog
@@ -613,9 +612,4 @@ fun PlaylistCover(p: ResolvedPlaylist, size: Dp, corner: Dp = 8.dp) {
  * dans n'importe quel ordre, sans tenir compte des accents ni des majuscules.
  * « the pogue » trouve donc aussi « Pogues, The », et « pogues fairytale » le bon morceau.
  */
-fun matchesQuery(query: String, vararg fields: String): Boolean {
-    val words = PlaylistImport.norm(query).split(' ').filter { it.isNotEmpty() }
-    if (words.isEmpty()) return true
-    val hay = fields.joinToString(" ") { PlaylistImport.norm(it) }
-    return words.all { hay.contains(it) }
-}
+fun matchesQuery(query: String, vararg fields: String): Boolean = app.melo.data.TitleNorm.matches(query, *fields)
